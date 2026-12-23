@@ -8,6 +8,7 @@
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import puppeteer from "puppeteer-core";
@@ -16,12 +17,13 @@ import { option, startWorld } from "./world.mjs";
 const engine = path.resolve(option("engine", "android/build/payload"));
 const data = path.resolve(option("data", "android/build/world"));
 const shots = path.resolve(option("shots", "android/build/shots"));
+const { KIT } = createRequire(import.meta.url)("../runtime/plugin/AndroidStarterKit.plugin.js");
 const NAME = "Wayfarer";
 const LOGGED_IN = 30;
 fs.mkdirSync(shots, { recursive: true });
 
 const lines = [];
-const world = startWorld({ engine, data, log: (line) => lines.push(line), config: { owner: NAME, population: 25 } });
+const world = startWorld({ engine, data, log: (line) => lines.push(line), config: { owner: NAME, population: 25, tutorial: false } });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let browser;
 try {
@@ -64,6 +66,8 @@ try {
         await shoot("1-loading");
         await until((now) => now?.game >= LOGGED_IN && now.game < 40, "The login", 240_000);
         console.log(`In the world ${((Date.now() - started) / 1000).toFixed(1)} s after opening the client`);
+        const pack = await page.evaluate(() => window.osrsClient.inventory.getSlots().filter((slot) => slot.itemId > 0).map((slot) => slot.quantity));
+        assert.deepEqual(pack, KIT.map(([, amount = 1]) => amount), "a new character has the basic equipment");
         await sleep(15_000);
         await shoot("2-in-world");
         assert.equal(await page.evaluate(() => new URLSearchParams(location.search).has("password")), false, "the client drops the password from the address");
