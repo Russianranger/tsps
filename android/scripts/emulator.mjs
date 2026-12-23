@@ -56,7 +56,8 @@ export class Page {
         return pages.filter((page) => page.type === "page");
     }
 
-    static async open(prefix, limitMs = 60_000) {
+    /** Waits for the page to be there, as long as `mayCome` says that it still can. */
+    static async open(prefix, limitMs = 60_000, mayCome = () => true) {
         const deadline = Date.now() + limitMs;
         for (;;) {
             const found = (await Page.list().catch(() => [])).find((page) => page.url.startsWith(prefix));
@@ -74,7 +75,7 @@ export class Page {
                 page.socket.onclose = () => { page.gone = true; for (const answer of page.waiting.values()) answer({}); };
                 return page;
             }
-            if (Date.now() > deadline) throw new Error(`No page at ${prefix}`);
+            if (Date.now() > deadline || !mayCome()) throw new Error(`No page at ${prefix}`);
             await sleep(1000);
         }
     }
@@ -119,16 +120,23 @@ export async function until(what, test, limitMs, everyMs = 1000) {
  */
 export class Launcher {
     async open() {
-        shell(`am start -W -n ${APP}/.LauncherActivity`);
-        await sleep(1500);
-        // Android brings back the screen it was on: with the game open that is the game, and Back leads to the launcher.
-        if (/ResumedActivity.*GameActivity/.test(shellOr("dumpsys activity activities"))) shell("input keyevent KEYCODE_BACK");
-        await this.attach();
+        for (let tries = 1; ; tries++) {
+            shell(`am start -W -n ${APP}/.LauncherActivity`);
+            await sleep(1500);
+            // Android brings back the screen it was on: with the game open that is the game, and Back leads to the launcher.
+            if (/ResumedActivity.*GameActivity/.test(shellOr("dumpsys activity activities"))) shell("input keyevent KEYCODE_BACK");
+            try {
+                this.page = await Page.open("https://appassets.androidplatform.net/", 60_000, () => processOf() !== "");
+                return await until("the launcher", () => this.page.run("!!window.tsps?.ready"), 30_000);
+            } catch (error) {
+                if (processOf() || tries === 3) throw error;
+                this.sayItEnded();
+            }
+        }
     }
 
-    async attach() {
-        this.page = await Page.open("https://appassets.androidplatform.net/");
-        await until("the launcher", () => this.page.run("!!window.tsps?.ready"), 30_000);
+    sayItEnded() {
+        say(`Android ended the app's screens (${shellOr(`dumpsys activity exit-info ${APP}`).match(new RegExp(`process=${APP} reason=\\d+ \\(([^)]+)\\)`))?.[1] ?? "?"}); opening the app again`);
     }
 
     async run(expression) {
@@ -137,7 +145,7 @@ export class Launcher {
         } catch (error) {
             await sleep(1500);
             if (processOf()) throw error;
-            say(`Android ended the app's screens (${shellOr(`dumpsys activity exit-info ${APP}`).match(new RegExp(`process=${APP} reason=\\d+ \\(([^)]+)\\)`))?.[1] ?? "?"}); opening the app again`);
+            this.sayItEnded();
             await this.open();
             return this.page.run(expression);
         }
