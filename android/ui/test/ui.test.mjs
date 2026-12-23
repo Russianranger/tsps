@@ -31,7 +31,7 @@ test("a report says what ran, where, and how it went", async () => {
     const { report } = await load("report.ts");
     const tick = { count: 100, avg: 37.3, p50: 35, p95: 65, max: 199, late: 0 };
     const text = report({
-        ready: true, gameOpen: false, lines: ["[Server] up"],
+        ready: true, lines: ["[Server] up"],
         app: { version: "0.1.9", engine: { id: "abc", commit: "0123456789abcdef", cacheTarget: "osrs-243_2026-12-09", bytes: 1 }, hasGameData: true, device: { model: "AYN Thor", android: "13", chip: "QCS8550", memoryMb: 11400, cores: 8 }, webView: "146" },
         settings: { character: "Wayfarer", ownerPowers: true, tutorial: false, population: 25, xpRate: 1, heapMb: 1536 },
         world: { state: "running", ready: { bootMs: 14200 }, trial: { state: "done", steps: [25], index: 0, target: 25, phase: "measuring", progress: 1, rows: [{ target: 25, bots: 25, players: 1, seconds: 60, tick, cpu: 0.2, memory: { rss: 1, heapUsed: 1, heapTotal: 1, peakRss: 1490 * 1048576 }, failing: 0, errors: [], verdict: "comfortable", device: { freeMb: 4100, lowMemory: false, thermal: 1, batteryPercent: 70, batteryCelsius: 33.4, charging: false, gameFps: 30 } }] } },

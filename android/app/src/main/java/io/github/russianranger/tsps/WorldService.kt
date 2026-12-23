@@ -148,6 +148,7 @@ class WorldService : Service() {
             }
             Wire.UNREGISTER -> listeners.remove(message.replyTo)
             Wire.STOP -> stopWorld()
+            Wire.LINE -> if (json != null) onLine(json)
             Wire.COMMAND -> if (json != null) process?.send(JSONObject(json))
             Wire.GAME -> if (json != null) {
                 gameSeen = SystemClock.elapsedRealtime()

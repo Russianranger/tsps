@@ -21,6 +21,7 @@ object Wire {
     const val COMMAND = 3
     const val STOP = 4
     const val GAME = 5
+    const val LINE = 6
     const val STATE = 10
     const val LINES = 11
     const val JSON = "json"
@@ -71,6 +72,9 @@ class WorldLink(
     fun command(command: JSONObject) = send(Wire.message(Wire.COMMAND, command.toString()))
 
     fun reportGame(stats: String) = send(Wire.message(Wire.GAME, stats))
+
+    /** A line for the world's log. */
+    fun log(line: String) = send(Wire.message(Wire.LINE, line))
 
     private fun send(message: Message) {
         try {

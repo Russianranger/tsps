@@ -10,6 +10,7 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <application
+        android:name=".App"
         android:allowBackup="false"
         android:appCategory="game"
         android:icon="@mipmap/ic_launcher"
@@ -33,6 +34,7 @@
             android:name=".GameActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
+            android:process=":game"
             android:screenOrientation="userLandscape"
             android:windowSoftInputMode="adjustNothing" />
 

@@ -180,15 +180,15 @@ jobs:
           retention-days: 14
       - run: ./gradlew --no-daemon :app:assembleDebug
         working-directory: android
-      - name: Say where the app is
+      - name: Name the app after its version
         run: |
-          size=$(du -m android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk | cut -f1)
-          printf '## TSPS for Android\n\nThe app is **TSPS-android-arm64** under Artifacts on this page (%s MB): unzip it and open the APK on the device.\n' "$size" >> "$GITHUB_STEP_SUMMARY"
-          ls -l android/app/build/outputs/apk/debug
+          mkdir app
+          mv android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk "app/TSPS-0.1.$GITHUB_RUN_NUMBER.apk"
+          printf '## TSPS 0.1.%s for Android\n\nThe app is **TSPS-android-arm64** under Artifacts on this page (%s MB): unzip it and open the APK on the device.\n' "$GITHUB_RUN_NUMBER" "$(du -m app | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: TSPS-android-arm64
-          path: android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          path: app/
           compression-level: 0
           retention-days: 30
       - uses: actions/upload-artifact@v4

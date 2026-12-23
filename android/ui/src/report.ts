@@ -11,7 +11,7 @@ function rowLine({ bots, tick, cpu, memory, device, verdict }: TrialRow): string
 export const reportName = (what: "trial" | "log"): string => `tsps-${what}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.txt`;
 
 /** Everything needed to see how the world runs on this device, as plain text to send to someone. */
-export function report({ app, settings, world, lines }: AppState, { withLog = true, gameLines = [] as string[] } = {}): string {
+export function report({ app, settings, world, lines }: AppState, { withLog = true } = {}): string {
     const { trial } = world;
     const parts = [
         app && [
@@ -24,7 +24,6 @@ export function report({ app, settings, world, lines }: AppState, { withLog = tr
             line(["bots", "tick", "95%", "max", "late", "cpu", "world", "free", "fps", "thermal", "battery", "result"]),
             ...trial.rows.map(rowLine),
         ].join("\n"),
-        withLog && gameLines.length > 0 && `Game client\n${gameLines.join("\n")}`,
         withLog && lines.length > 0 && `World log\n${lines.join("\n")}`,
     ];
     return `${parts.filter(Boolean).join("\n\n")}\n`;

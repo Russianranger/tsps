@@ -115,7 +115,6 @@ export interface Hello {
     settings: Settings;
     world: World;
     lines: string[];
-    game: boolean;
 }
 
 export type Command =
@@ -133,7 +132,6 @@ export interface Requests {
     command: [args: Command, result: null];
     play: [args: void, result: null];
     panel: [args: void, result: null];
-    gameLines: [args: void, result: string[]];
     copy: [args: { text: string }, result: null];
     share: [args: { name: string; text: string }, result: null];
     open: [args: { url: string }, result: null];
@@ -142,8 +140,7 @@ export interface Requests {
 /** What the app says unasked. */
 export type News =
     | { event: "world"; data: World }
-    | { event: "log"; data: { fromStart: boolean; lines: string[] } }
-    | { event: "game"; data: boolean };
+    | { event: "log"; data: { fromStart: boolean; lines: string[] } };
 
 /** The object Android puts on the page, or the pretend device of a PC browser (mock.ts). */
 export interface NativePort {

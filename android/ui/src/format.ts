@@ -1,5 +1,4 @@
 /** Numbers and times as people read them. */
-export const megabytes = (bytes: number): string => Math.round(bytes / 1048576).toLocaleString("en-US");
 /** Downloads count in millions, as shops and data plans do. */
 export const millions = (bytes: number): string => Math.round(bytes / 1e6).toLocaleString("en-US");
 export const gigabytes = (mb: number): string => `${(mb / 1024).toFixed(1)} GB`;

@@ -14,6 +14,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import org.json.JSONObject
 
 /**
  * The game: the real web client, served by the world on this device and signed in through its address. Back goes to
@@ -23,18 +24,21 @@ class GameActivity : Activity() {
     private lateinit var game: WebView
     private lateinit var link: WorldLink
     private val clock = Handler(Looper.getMainLooper())
+    private var run = 0L
+    private var told = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        current = this
-        synchronized(lines) { lines.clear() }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        link = WorldLink(this, { state -> if (state.optString("state") != WorldState.RUNNING) finish() })
+        // Connected as long as the game is open, on screen or not, so that it closes with the world.
+        link = WorldLink(this, ::onWorld)
+        link.connect()
         game = localWebView()
         game.setBackgroundColor(Color.BLACK)
         game.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(message: ConsoleMessage): Boolean {
-                if (message.messageLevel() != ConsoleMessage.MessageLevel.DEBUG) remember("${message.messageLevel()}: ${message.message().take(400)}")
+                val level = message.messageLevel()
+                if (level == ConsoleMessage.MessageLevel.WARNING || level == ConsoleMessage.MessageLevel.ERROR) tell(message.message())
                 return true
             }
         }
@@ -47,12 +51,12 @@ class GameActivity : Activity() {
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (!request.isForMainFrame) return
-                remember("The client did not load: ${error.description}")
-                clock.postDelayed({ if (!isDestroyed) game.loadUrl(intent.data.toString()) }, 1_500)
+                tell("It did not load: ${error.description}")
+                clock.postDelayed({ if (!isDestroyed) load() }, 1_500)
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                remember(if (detail.didCrash()) "The client crashed" else "Android closed the client to free memory")
+                tell(if (detail.didCrash()) "It crashed" else "Android closed it to free memory")
                 finish()
                 return true
             }
@@ -60,23 +64,30 @@ class GameActivity : Activity() {
         setContentView(game)
         fillScreen()
         game.requestFocus()
-        game.loadUrl(intent.data.toString())
+        load()
+    }
+
+    private fun load() = game.loadUrl(intent.data.toString())
+
+    private fun onWorld(state: JSONObject) {
+        if (state.optString("state") != WorldState.RUNNING) return finish()
+        val now = state.optLong("since")
+        if (run != 0L && run != now) load() // the world was started again while the game was out of sight
+        run = now
     }
 
     override fun onStart() {
         super.onStart()
-        link.connect()
         clock.postDelayed(::measure, MEASURE_EVERY_MS)
     }
 
     override fun onStop() {
         clock.removeCallbacksAndMessages(null)
-        link.disconnect()
         super.onStop()
     }
 
     override fun onDestroy() {
-        if (current === this) current = null
+        link.disconnect()
         game.discard()
         super.onDestroy()
     }
@@ -99,24 +110,14 @@ class GameActivity : Activity() {
         clock.postDelayed(::measure, MEASURE_EVERY_MS)
     }
 
+    /** What goes wrong in the client belongs in the world's log, for whoever reads one problem report. */
+    private fun tell(line: String) {
+        if (told++ < TOLD_AT_MOST) link.log("[client] ${line.take(400)}")
+    }
+
     companion object {
         private const val MEASURE_EVERY_MS = 4_000L
+        private const val TOLD_AT_MOST = 150
         private const val STATS = "(() => { const c = window.osrsClient; return c ? { state: c.gameState, fps: Math.round(c.renderer?.stats?.frameTimeFps ?? 0) } : null; })()"
-        private var current: GameActivity? = null
-
-        /** What the client wrote to its console, for a problem report. */
-        val lines = ArrayList<String>()
-
-        val isOpen: Boolean get() = current != null
-
-        fun close() {
-            current?.finish()
-            current = null
-        }
-
-        private fun remember(line: String) = synchronized(lines) {
-            lines.add(line)
-            if (lines.size > 300) lines.removeAt(0)
-        }
     }
 }

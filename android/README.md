@@ -38,9 +38,9 @@ WorldService, a foreground service in its own process               │ on 127.0
 The engine (server, client and data) is unpacked once for each build into `files/engine/<id>`. The world (characters,
 game data, logs) lives in `files/world`, which no update touches.
 
-The world has a process of its own and outlives the screens. Android ends any app with a web view when Google Play
-services restarts, for one; the world goes on, and the launcher finds it again when it is opened. Swiping the app away
-saves the world and stops it.
+The launcher, the game and the world each have a process of their own, so that none can stall another or take it down.
+Android ends any app with a web view when Google Play services restarts, for one; the world goes on, and the launcher
+finds it again when it is opened. Swiping the app away saves the world and stops it.
 
 ## The interface
 

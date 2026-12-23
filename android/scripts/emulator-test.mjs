@@ -44,19 +44,26 @@ function screenshot(name) {
     fs.writeFileSync(path.join(shots, `${String(++shot).padStart(2, "0")}-${name}.png`), png);
 }
 
+/** The launcher's process, or the game's with `:game`; "" when there is none. */
+const processOf = (part = "") => shellOr(`pidof ${APP}${part}`);
+
 /** A web page inside the app, through the WebView's own developer tools. */
 class Page {
     static async list() {
-        const pid = shellOr(`pidof ${APP}`).split(/\s+/)[0];
-        if (!pid) return [];
-        adb("forward", `tcp:${PORT}`, `localabstract:webview_devtools_remote_${pid}`);
-        return (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json().catch(() => []);
+        const pages = [];
+        for (const [index, part] of ["", ":game"].entries()) {
+            const pid = processOf(part);
+            if (!pid) continue;
+            adb("forward", `tcp:${PORT + index}`, `localabstract:webview_devtools_remote_${pid}`);
+            pages.push(...await fetch(`http://127.0.0.1:${PORT + index}/json/list`).then((answer) => answer.json()).catch(() => []));
+        }
+        return pages.filter((page) => page.type === "page");
     }
 
     static async open(prefix, limitMs = 60_000) {
         const deadline = Date.now() + limitMs;
         for (;;) {
-            const found = (await Page.list().catch(() => [])).find((page) => page.type === "page" && page.url.startsWith(prefix));
+            const found = (await Page.list().catch(() => [])).find((page) => page.url.startsWith(prefix));
             if (found) {
                 const page = new Page();
                 page.socket = new WebSocket(found.webSocketDebuggerUrl);
@@ -117,9 +124,9 @@ async function until(what, test, limitMs, everyMs = 1000) {
 class Launcher {
     async open() {
         shell(`am start -W -n ${APP}/.LauncherActivity`);
+        await sleep(1500);
         // Android brings back the screen it was on: with the game open that is the game, and Back leads to the launcher.
-        const shown = await until("a screen of the app", async () => (await Page.list().catch(() => [])).find((page) => page.type === "page" && page.url.startsWith("http")), 60_000);
-        if (shown.url.startsWith(GAME)) shell("input keyevent KEYCODE_BACK");
+        if (/ResumedActivity.*GameActivity/.test(shellOr("dumpsys activity activities"))) shell("input keyevent KEYCODE_BACK");
         await this.attach();
     }
 
@@ -133,7 +140,7 @@ class Launcher {
             return await this.page.run(expression);
         } catch (error) {
             await sleep(1500);
-            if (shellOr(`pidof ${APP}`)) throw error;
+            if (processOf()) throw error;
             say(`Android ended the app's screens (${shellOr(`dumpsys activity exit-info ${APP}`).match(new RegExp(`process=${APP} reason=\\d+ \\(([^)]+)\\)`))?.[1] ?? "?"}); opening the app again`);
             await this.open();
             return this.page.run(expression);
@@ -259,14 +266,19 @@ async function main() {
     await sleep(1000);
     screenshot("launcher-playing");
 
-    // The screens crash with the game open. The world must not notice.
-    shell(`am crash $(pidof ${APP})`);
-    await sleep(3000);
+    // The game crashes, then the launcher too. Neither may take anything else down, the world least of all.
+    const screens = processOf();
+    shell(`am crash ${processOf(":game")}`);
+    await until("the crash of the game", () => processOf(":game") === "", 15_000, 300);
+    assert.equal((await launcher.world()).state, "running");
+    assert.equal(processOf(), screens, "the launcher does not go down with the game");
+    shell(`am crash ${screens}`);
+    await until("the crash of the launcher", () => processOf() !== screens, 15_000, 300);
     await launcher.open();
     const after = await launcher.world();
     assert.equal(after.state, "running", "the world outlives its screens");
     assert.equal(after.since, world.since, "and it is the same world");
-    say("crashed the app's screens in the middle of the game: the world went on, and the app found it again");
+    say("crashed the game and the launcher: the world went on, and the app found it again");
 
     await launcher.run('window.tsps.request("command", { cmd: "trial", steps: [0, 25], settleSeconds: 5, measureSeconds: 15 })');
     const trial = await until("the trial", async () => { const { trial } = await launcher.world(); return trial && trial.state !== "running" ? trial : null; }, 8 * 60_000);
@@ -285,7 +297,7 @@ async function main() {
     // The server's own panel, and the report on its way to another app.
     await launcher.run('window.tsps.request("panel")');
     const panel = await Page.open("http://127.0.0.1:43581/");
-    await until("the world panel", () => panel.run("document.body.innerText.length > 200"), 20_000);
+    await until("the world panel", () => panel.run("document.body?.innerText.length > 200"), 20_000);
     await sleep(1500);
     say(`panel: ${await panel.run("document.title + ', ' + document.body.innerText.slice(0, 80).replaceAll('\\n', ' | ')")}`);
     screenshot("panel");

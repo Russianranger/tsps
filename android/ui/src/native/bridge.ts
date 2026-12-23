@@ -21,7 +21,6 @@ export interface AppState {
     settings: Settings;
     world: World;
     lines: string[];
-    gameOpen: boolean;
 }
 
 const KEPT_LINES = 600;
@@ -35,7 +34,6 @@ let state: AppState = {
     settings: { character: "", ownerPowers: true, tutorial: false, population: 0, xpRate: 1, heapMb: 1536 },
     world: { state: "stopped" },
     lines: [],
-    gameOpen: false,
 };
 
 function change(patch: Partial<AppState>): void {
@@ -61,9 +59,7 @@ function onNews(news: News): void {
         // The app says whether the game data is there only once, when the page opens; loading it settles the question.
         const { app } = state;
         if (app && !app.hasGameData && (news.data.phase === "loading" || news.data.state === "running")) change({ app: { ...app, hasGameData: true } });
-    }
-    else if (news.event === "game") change({ gameOpen: news.data });
-    else change({ lines: [...(news.data.fromStart ? [] : state.lines), ...news.data.lines].slice(-KEPT_LINES) });
+    } else change({ lines: [...(news.data.fromStart ? [] : state.lines), ...news.data.lines].slice(-KEPT_LINES) });
 }
 
 port.onmessage = ({ data }) => {
@@ -89,5 +85,5 @@ export function useApp(): AppState {
 }
 
 void request("hello").then((hello: Hello) =>
-    change({ ready: true, app: hello.app, settings: hello.settings, world: hello.world, lines: hello.lines, gameOpen: hello.game }),
+    change({ ready: true, app: hello.app, settings: hello.settings, world: hello.world, lines: hello.lines }),
 );

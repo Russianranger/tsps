@@ -85,7 +85,6 @@ class LauncherActivity : Activity() {
         super.onStart()
         linesFromStart = true
         link.connect()
-        tell("game", GameActivity.isOpen)
     }
 
     override fun onStop() {
@@ -163,14 +162,12 @@ class LauncherActivity : Activity() {
             .put("settings", publicSettings(settings.read()))
             .put("world", world)
             .put("lines", JSONArray(lines))
-            .put("game", GameActivity.isOpen)
         "save" -> publicSettings(settings.update(args))
         "start" -> startWorld()
-        "stop" -> link.stop().also { GameActivity.close() }
+        "stop" -> link.stop()
         "command" -> if (args.optString("cmd") in COMMANDS) link.command(args) else throw IllegalArgumentException("Unknown command")
         "play" -> play()
         "panel" -> startActivity(Intent(this, PanelActivity::class.java).putExtra(PanelActivity.ADDRESS, "http://127.0.0.1:43581/?token=${panelToken()}"))
-        "gameLines" -> JSONArray(GameActivity.lines)
         "copy" -> getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("TSPS", args.getString("text")))
         "share" -> share(args.getString("name"), args.getString("text"))
         "open" -> openOutside(Uri.parse(args.getString("url")))
@@ -197,7 +194,6 @@ class LauncherActivity : Activity() {
             // Without it the world still runs, only its notification with the stop button is missing.
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
         }
-        GameActivity.close() // it belongs to the last run
         val chosen = settings.read()
         link.start(JSONObject()
             .put("dataDir", engine.worldFolder.path)
