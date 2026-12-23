@@ -85,7 +85,7 @@ class PadTest {
         once.hold(right, 900f, 1250)
         assertEquals("time does not run backwards", Push.NONE, once.take())
         once.hold(right, 900f, 9000)
-        assertEquals("a long standstill does not throw it across the screen", 108f, once.take().x, 0.01f)
+        assertEquals("a screen that froze does not throw it to the far side", 450f, once.take().x, 0.01f)
         once.hold(Push(0f, -0.5f), 900f, 9100)
         assertEquals("half a push is for aiming", -22.5f, once.take().y, 0.01f)
     }

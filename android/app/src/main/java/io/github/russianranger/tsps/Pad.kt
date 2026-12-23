@@ -118,7 +118,7 @@ class Glide {
     /** Until `time` (in ms) the stick was at `push`, which moves `speed` a second when it is a full one. */
     fun hold(push: Push, speed: Float, time: Long) {
         if (time <= at) return
-        // Nobody can steer through a longer standstill than this, so it does not count in full.
+        // Longer than this is a screen that froze, not a push: that must not throw it across the screen.
         val seconds = minOf(time - at, LONGEST_MS) / 1000f
         at = time
         val curved = push.curved(CURVE)
@@ -134,7 +134,7 @@ class Glide {
 
     private companion object {
         const val CURVE = 2f
-        const val LONGEST_MS = 120L
+        const val LONGEST_MS = 500L
     }
 }
 
