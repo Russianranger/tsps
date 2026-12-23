@@ -9,6 +9,7 @@ const path = require("node:path");
 
 const TICK_MS = 600;
 const DEFAULT_STEPS = [0, 25, 50, 100];
+/** How long a step waits for bots to come and go: one that was just in a fight stays up to a minute, as a player's does. */
 const ARRIVE_LIMIT_MS = 90_000;
 
 /** How a step went, from its slowest ticks: a tick has 600 ms, and the client needs the processor too. */
@@ -45,7 +46,7 @@ async function runTrial({ steps = DEFAULT_STEPS, settleSeconds = 20, measureSeco
       say("step", { index, target, phase: "arriving", progress: 0 });
       await host.setPopulation(target);
       const deadline = now() + ARRIVE_LIMIT_MS;
-      while (host.population().bots < target && now() < deadline) await pause(500, signal);
+      while (host.population().bots !== target && now() < deadline) await pause(500, signal);
       say("step", { index, target, phase: "settling", progress: 0, bots: host.population().bots });
       await pause(settleSeconds * 1000, signal);
 

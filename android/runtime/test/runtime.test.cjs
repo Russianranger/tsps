@@ -120,6 +120,19 @@ test("a trial measures each step, puts the population back and saves its result"
   assert.equal(JSON.parse(fs.readFileSync(path.join(saveTo, fs.readdirSync(saveTo)[0]), "utf8")).rows.length, 3);
 });
 
+test("a step is not measured before the last bot of the one before has left", async () => {
+  const host = fakeHost({ slowPerBot: 1 });
+  await host.setPopulation(25);
+  const settled = host.population;
+  let held = 3; // hit in a fight a moment ago, so the world keeps them for a while
+  host.population = () => ({ ...settled(), bots: settled().bots + (settled().bots === 0 && held > 0 ? held-- : 0) });
+  const events = [];
+  const { outcome } = await runTrial({ steps: [0], settleSeconds: 0.01, measureSeconds: 0.02, host, emit: (event) => events.push(event) });
+  assert.equal(outcome, "done");
+  assert.equal(held, 0);
+  assert.equal(events.find((event) => event.phase === "settling").bots, 0);
+});
+
 test("a cancelled trial stops at once and still puts the population back", async () => {
   const events = [];
   const host = fakeHost();

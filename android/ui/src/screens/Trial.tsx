@@ -11,7 +11,7 @@ const MINUTES = Math.round((STEPS.length * (SETTLE_SECONDS + MEASURE_SECONDS + 6
 const TICK_MS = 600;
 
 const GRADES = { comfortable: ["good", "Comfortable"], playable: ["fair", "Playable"], struggling: ["bad", "Struggling"] } as const;
-const DOING = { arriving: "arriving", settling: "settling in", measuring: "measuring" } as const;
+const DOING = { arriving: "coming and going", settling: "settling in", measuring: "measuring" } as const;
 
 /** Two cells: how much of a tick's 600 ms is used, and the number itself. */
 const columns = [

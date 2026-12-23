@@ -123,6 +123,7 @@ class WorldService : Service() {
     }
 
     private fun onLine(line: String) {
+        world.onLine(line)
         val text = line.take(500)
         lines.addLast(text)
         while (lines.size > KEPT_LINES) lines.removeFirst()

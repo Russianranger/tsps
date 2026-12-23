@@ -33,7 +33,7 @@ function wording({ world, app, settings }: AppState): [title: string, text: stri
         case "stopping":
             return ["Night is falling", "Saving the world"];
         case "failed":
-            return ["A storm broke", `${world.message ?? "The world stopped"}. The log has the details.`];
+            return ["A storm broke", `${world.message ?? "The world stopped"}.`];
     }
 }
 

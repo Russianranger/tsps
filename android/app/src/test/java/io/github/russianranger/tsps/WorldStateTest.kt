@@ -45,9 +45,19 @@ class WorldStateTest {
 
     @Test fun `an exit nobody asked for is a failure`() {
         boot()
-        world.onExit(137)
+        world.onExit(3)
         assertEquals("failed", world.state)
-        assertTrue(world.json.getString("message").contains("137"))
+        assertTrue(world.json.getString("message").contains("code 3"))
+    }
+
+    @Test fun `running out of memory says what to do about it`() {
+        boot()
+        world.onLine("FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory")
+        world.onExit(134)
+        assertTrue(world.json.getString("message").contains("fewer townsfolk"))
+        boot()
+        world.onExit(137)
+        assertTrue(world.json.getString("message").startsWith("Android ended the world"))
     }
 
     @Test fun `a trial keeps its rows, with the device at the time, after the world has stopped`() {

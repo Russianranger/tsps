@@ -12,10 +12,12 @@ class WorldState {
 
     val state: String get() = json.getString("state")
     val alive: Boolean get() = state == STARTING || state == RUNNING || state == STOPPING
+    private var outOfHeap = false
 
     fun starting(now: Long) {
         for (key in json.keys().asSequence().toList()) if (key != "trial") json.remove(key)
         json.put("state", STARTING).put("phase", "installing").put("since", now)
+        outOfHeap = false
     }
 
     fun progress(phase: String, done: Long, total: Long) {
@@ -50,6 +52,11 @@ class WorldState {
         }
     }
 
+    /** A line of the world's log. Node.js says there, and only there, that its memory limit was reached. */
+    fun onLine(line: String) {
+        if ("JavaScript heap out of memory" in line) outOfHeap = true
+    }
+
     /** The process has ended, on its own or as asked. */
     fun onExit(code: Int) {
         clearProgress()
@@ -59,7 +66,11 @@ class WorldState {
         when (state) {
             FAILED -> Unit
             STOPPING -> json.put("state", STOPPED)
-            else -> failed("The world ended unexpectedly (code $code)")
+            else -> failed(when {
+                outOfHeap -> "The world needed more memory than it may use. Give it more in Settings, or have fewer townsfolk"
+                code == KILLED -> "Android ended the world, most likely to free memory. Close other apps, or give the world less in Settings"
+                else -> "The world ended unexpectedly (code $code)"
+            })
         }
     }
 
@@ -91,5 +102,6 @@ class WorldState {
         const val RUNNING = "running"
         const val STOPPING = "stopping"
         const val FAILED = "failed"
+        private const val KILLED = 128 + 9
     }
 }

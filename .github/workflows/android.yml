@@ -95,8 +95,8 @@ jobs:
         with:
           path: world/caches
           key: osrs-game-data-${{ hashFiles('server/target.txt') }}
-      - name: Boot, bot trial, save, restart
-        run: node android/scripts/world-test.mjs --engine engine --data world --out results/world.json
+      - name: Boot, bot trial, save, restart (with the app's smallest memory setting)
+        run: node android/scripts/world-test.mjs --engine engine --data world --heap 1024 --out results/world.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -180,7 +180,11 @@ jobs:
           retention-days: 14
       - run: ./gradlew --no-daemon :app:assembleDebug
         working-directory: android
-      - run: ls -l android/app/build/outputs/apk/debug
+      - name: Say where the app is
+        run: |
+          size=$(du -m android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk | cut -f1)
+          printf '## TSPS for Android\n\nThe app is **TSPS-android-arm64** under Artifacts on this page (%s MB): unzip it and open the APK on the device.\n' "$size" >> "$GITHUB_STEP_SUMMARY"
+          ls -l android/app/build/outputs/apk/debug
       - uses: actions/upload-artifact@v4
         with:
           name: TSPS-android-arm64

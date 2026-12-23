@@ -25,7 +25,12 @@ const shots = path.resolve(option("shots", "android/build/emulator"));
 fs.mkdirSync(shots, { recursive: true });
 
 const began = Date.now();
-const say = (text) => console.log(`[${((Date.now() - began) / 1000).toFixed(0).padStart(4)} s] ${text}`);
+const story = [];
+const say = (text) => {
+    const line = `[${((Date.now() - began) / 1000).toFixed(0).padStart(4)} s] ${text}`;
+    story.push(line);
+    console.log(line);
+};
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const adb = (...args) => execFileSync("adb", args, { encoding: "utf8", maxBuffer: 256 * 1048576, stdio: ["ignore", "pipe", "pipe"] });
 const shell = (command) => adb("shell", command).trim();
@@ -185,13 +190,29 @@ async function main() {
     for (const row of trial.rows) say(`trial ${row.target}: ${row.bots} bots, tick avg ${row.tick.avg} p95 ${row.tick.p95} max ${row.tick.max} ms, ${row.verdict}, ${JSON.stringify(row.device)}`);
     assert.deepEqual(trial.rows.map((row) => row.bots), [0, 25]);
 
-    for (const tab of await page.run("window.tsps.tabs?.() ?? []")) {
+    for (const tab of await page.run("window.tsps.tabs()")) {
         await page.tap(`[data-tab=${tab}]`);
         await sleep(1200);
         screenshot(`tab-${tab}`);
     }
-    await page.run("window.tsps.home?.()");
+    await page.run("window.tsps.home()");
     await sleep(500);
+
+    // The server's own panel, and the report on its way to another app.
+    await page.run('window.tsps.request("panel")');
+    const panel = await Page.open("http://127.0.0.1:43581/");
+    await until("the world panel", () => panel.run("document.body.innerText.length > 200"), 20_000);
+    await sleep(1500);
+    say(`panel: ${await panel.run("document.title + ', ' + document.body.innerText.slice(0, 80).replaceAll('\\n', ' | ')")}`);
+    screenshot("panel");
+    panel.close();
+    shell("input keyevent KEYCODE_BACK");
+    await sleep(1000);
+    await page.run('window.tsps.request("share", { name: "tsps-test.txt", text: "test" })');
+    await sleep(2500);
+    screenshot("share");
+    shell("input keyevent KEYCODE_BACK");
+    await sleep(1000);
     await page.tap("[data-action=stop]");
     await follow(page, "stopped", 90_000);
     assert.equal(shellOr("ps -A -o NAME | grep tsps_node"), "", "the world's process has ended");
@@ -228,5 +249,8 @@ try {
     const log = shellOr("logcat -d -v brief -t 3000").split("\n").filter((line) => /tsps|AndroidRuntime|chromium|cr_|linker|DEBUG|libc|lowmemory|am_kill|ActivityManager: (Kill|Process)/i.test(line) && !/cr_media/.test(line));
     console.error(log.slice(-160).map((line) => line.slice(0, 260)).join("\n"));
     console.error(shellOr(`run-as ${APP} sh -c 'ls -la files files/world files/engine; tail -n 40 files/world/logs/*.log'`).slice(-6000));
+    story.push(`FAILED: ${error.message}`);
     throw error;
+} finally {
+    if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## On Android ${shellOr("getprop ro.build.version.release", "?")}\n\n\`\`\`\n${story.join("\n")}\n\`\`\`\n`);
 }
