@@ -1,0 +1,43 @@
+name: Android test app
+
+on:
+  push:
+    branches: [android-test-app]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Runner and Android tooling
+        run: |
+          nproc; free -h | head -2; df -h / | tail -1; ls -la /dev/kvm || true
+          echo "ANDROID_HOME=$ANDROID_HOME NDK=$ANDROID_NDK_LATEST_HOME"
+          ls "$ANDROID_HOME" "$ANDROID_HOME/ndk" "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools" 2>/dev/null
+          java -version 2>&1 | head -2; gradle --version 2>/dev/null | head -4; node -v
+      - name: Node for Android builds
+        run: |
+          for r in nodejs-mobile/nodejs-mobile digidem/nodejs-mobile RockinChaos/nodejs-mobile FongMi/nodejs-mobile; do
+            echo "== $r"
+            gh api "repos/$r/releases?per_page=8" --jq '.[] | "\(.tag_name) \(.published_at) prerelease=\(.prerelease)", (.assets[] | "    \(.name) \(.size) \(.digest // "")")' || true
+          done
+      - name: Game cache entry on OpenRS2
+        run: |
+          curl -fsSL https://archive.openrs2.org/caches.json -o caches.json
+          python3 - <<'PY'
+          import json
+          c=[x for x in json.load(open('caches.json')) if x['scope']=='runescape' and x['game']=='oldschool' and x['language']=='en' and x['builds'] and x['builds'][0]['major']==243]
+          for x in c: print(json.dumps({k:x[k] for k in ('id','environment','timestamp','size','builds','valid_indexes','indexes','groups','keys','valid_keys')}))
+          PY
+          id=$(python3 -c "import json;print([x['id'] for x in json.load(open('caches.json')) if x['scope']=='runescape' and x['game']=='oldschool' and x['language']=='en' and x['builds'] and x['builds'][0]['major']==243 and (x['timestamp'] or '').startswith('2026-12-09')][0])")
+          curl -sI "https://archive.openrs2.org/caches/runescape/$id/disk.zip" | head -20
