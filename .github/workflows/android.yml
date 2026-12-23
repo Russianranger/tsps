@@ -241,8 +241,15 @@ jobs:
           echo no | avdmanager create avd -n handheld -k "$IMAGE" > /dev/null
           printf '%s\n' hw.lcd.width=720 hw.lcd.height=1280 hw.lcd.density=270 hw.ramSize=6144 hw.cpu.ncore=4 disk.dataPartition.size=10G hw.keyboard=yes hw.gpu.enabled=yes >> "$ANDROID_AVD_HOME/handheld.avd/config.ini"
           nohup emulator -avd handheld -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 6144 -cores 4 > emulator.log 2>&1 &
-          timeout 300 adb wait-for-device
-          timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done'
+          booted() { timeout 300 adb wait-for-device; timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done'; }
+          booted
+          # The processor does all the drawing here. Android has a setting for such devices, or it takes a slow app for a
+          # dead one and ends it; it is read when the system starts.
+          adb root; sleep 5; timeout 60 adb wait-for-device
+          adb shell 'setprop ro.hw_timeout_multiplier 10; setprop sys.boot_completed 0; stop; start'
+          booted
+          adb unroot; sleep 5; timeout 60 adb wait-for-device
+          echo "Android waits $(adb shell getprop ro.hw_timeout_multiplier) times as long for an app"
           # A system fresh from its first boot is still busy, and brings its own home screen to the front when it is done.
           timeout 120 bash -c 'until adb shell dumpsys activity activities | grep -q "ResumedActivity.*[Ll]auncher"; do sleep 2; done'
           sleep 20

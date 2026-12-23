@@ -85,6 +85,14 @@ class Hands {
         return this.page.run(`${LISTEN} window.heard.events.splice(0)`);
     }
 
+    /** Waits for exactly these events since the last time the page was asked. */
+    async hears(...wanted) {
+        const all = [];
+        await until(wanted.join(", "), async () => { all.push(...await this.heard()); return all.length >= wanted.length; }, 10_000, 200)
+            .catch((error) => { throw new Error(`${error.message}, only ${all.join(", ") || "nothing"}`); });
+        assert.deepEqual(all, wanted);
+    }
+
     async push(side, x, y, ms) {
         this.pad.stick(side, x, y);
         await sleep(ms);
@@ -161,8 +169,8 @@ export async function playWithController(game, launcher, kind) {
             await hands.steer(width * x, height * y);
             await hands.heard();
             await pad.press("r2");
-            await sleep(6000);
-            assert.deepEqual(await hands.heard(), ["mousedown 0", "mouseup 0"], "it is the left button of a real mouse");
+            await hands.hears("mousedown 0", "mouseup 0"); // the left button of a real mouse
+            await sleep(5000);
             const to = (await state()).tile;
             if (to !== from) return `walked from ${from} to ${to}`;
         }
@@ -172,8 +180,8 @@ export async function playWithController(game, launcher, kind) {
         await hands.steer(width * 0.5, height * 0.4);
         await hands.heard();
         await pad.press("l2");
+        await hands.hears("mousedown 2", "mouseup 2"); // the right one
         await soon("a menu", (now) => now.menu);
-        assert.deepEqual(await hands.heard(), ["mousedown 2", "mouseup 2"], "it is the right button");
         await sleep(1500);
         screenshot("pad-menu");
         await hands.steer(width * 0.2, height * 0.85);
@@ -222,8 +230,8 @@ export async function playWithController(game, launcher, kind) {
         return `zoomed from ${zooms.join(" to ")}`;
     });
     await step("panels", async () => {
-        const first = (await state()).panel;
-        for (const [button, panel] of [["right", "magic"], ["down", "equipment"], ["left", "combat"], ["y", "inventory"], ["up", "prayer"]]) {
+        const first = await state();
+        for (const [button, panel] of [["y", "inventory"], ["right", "magic"], ["down", "equipment"], ["left", "combat"], ["up", "prayer"]]) {
             await opens(button, panel);
             await sleep(3000);
             screenshot(`pad-${panel}`);
@@ -233,7 +241,7 @@ export async function playWithController(game, launcher, kind) {
         await opens("y", "inventory");
         await pad.press("b");
         await soon("b closing it", (now) => now.panel === "");
-        return `from ${first || "none"} to each of them and none`;
+        return `from ${first.panel || "none"} (${first.tab} marked as open) to each of them, and none again`;
     });
     await step("held Shift", async () => {
         pad.set("x", true);
@@ -295,10 +303,9 @@ export async function playWithController(game, launcher, kind) {
         assert.ok(after.x < before.x && after.y < before.y, `left and up from ${JSON.stringify(before)} is ${JSON.stringify(after)}`);
         assert.deepEqual(await hands.heard(), [], "its triggers rest");
         await pad.press("l2");
-        await sleep(300);
+        await hands.hears("mousedown 2", "mouseup 2");
         await pad.press("r2");
-        await sleep(1000);
-        assert.deepEqual(await hands.heard(), ["mousedown 2", "mouseup 2", "mousedown 0", "mouseup 0"]);
+        await hands.hears("mousedown 0", "mouseup 0");
         return "its stick and triggers were found";
     });
     pad.unplug();

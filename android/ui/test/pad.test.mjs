@@ -40,15 +40,16 @@ test("a client that no longer takes gamepads gets the arrow keys instead", () =>
 });
 
 /** A client with one interface mounted, on which the map's orb is one widget of several. */
-function client({ loggedIn = true, orb = "Floating World Map", hidden = false, layout = 601 } = {}) {
+function client({ loggedIn = true, orb = "Floating World Map", hidden = [], layout = 601, marked = -1 } = {}) {
     const asked = [];
     const widgets = new Map([[1, { uid: 1 }], [2, { uid: 2, actions: ["Toggle Run"] }], [3, { uid: 3, actions: [undefined, orb] }]]);
     return {
         asked, isLoggedIn: () => loggedIn, inputManager: { noteActivity: () => asked.push("active") },
         switchToTab: (tab) => asked.push(`tab ${tab}`),
+        varManager: { getVarcInt: (id) => (id === 171 ? marked : 0) },
         cs2Vm: { context: { loadScript: (id) => `script ${id}` }, run: (script, numbers) => asked.push(`${script} with ${numbers}`) },
         handleWidgetAction: ({ widget, source, opIndex, option }) => asked.push(`${source} ${widget.uid} option ${opIndex} ${option}`),
-        widgetManager: { rootInterface: layout, interfaceParents: new Map([[7, undefined], [8, { group: 897 }]]), getGroup: (group) => group === 897 && { widgetsByUid: widgets }, isEffectivelyHidden: (uid) => hidden && uid === 3 },
+        widgetManager: { rootInterface: layout, interfaceParents: new Map([[7, undefined], [8, { group: 897 }]]), getGroup: (group) => group === 897 && { widgetsByUid: widgets }, isEffectivelyHidden: (uid) => hidden.includes(uid) },
     };
 }
 
@@ -60,6 +61,15 @@ test("a button opens a panel, and presses the world map's orb", () => {
     assert.deepEqual(osrsClient.asked, ["active", "script 914 with 1,1745,3", "active", "shortcut 3 option 2 Floating World Map"]);
 });
 
+test("a panel that is marked as open but hidden opens at the first press", () => {
+    const pane = (601 << 16) | 119;
+    for (const [state, presses] of [[{ marked: 3, hidden: [pane] }, 2], [{ marked: 3 }, 1], [{ marked: 5, hidden: [pane] }, 1]]) {
+        const osrsClient = client(state);
+        open(osrsClient).window.tspsGame.panel(3);
+        assert.equal(osrsClient.asked.filter((each) => each.startsWith("script 914")).length, presses, JSON.stringify(state));
+    }
+});
+
 test("in the layouts of a PC the client's own switch opens the panels", () => {
     const osrsClient = client({ layout: 161 });
     open(osrsClient).window.tspsGame.panel(5);
@@ -67,7 +77,7 @@ test("in the layouts of a PC the client's own switch opens the panels", () => {
 });
 
 test("without the orb the log says so, and on the login screen a button does nothing", () => {
-    const without = open(client({ hidden: true }));
+    const without = open(client({ hidden: [3] }));
     without.window.tspsGame.worldMap();
     assert.match(without.told.at(-1), /orb is not there/);
     const outside = client({ loggedIn: false });

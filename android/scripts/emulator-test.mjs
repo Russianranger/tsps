@@ -90,7 +90,6 @@ async function main() {
     }
     shell("settings put secure immersive_mode_confirmations confirmed"); // Android's own tip about full-screen apps
     shell("settings put global hide_error_dialogs 1"); // one of its steps is a crash
-    if (shell("getprop ro.build.version.release") === "13") shell(`am set-debug-app --persistent ${APP}:game`);
     landscape(false);
     const launcher = new Launcher();
     await launcher.open();

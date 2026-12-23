@@ -30,15 +30,20 @@
         client.inputManager.noteActivity();
         act(client, ...given);
     };
-    /** The mobile layout, the cache's script behind its tab stones, and the list of panes that takes (gameframePanes.ts). */
-    const [MOBILE, SWITCH_PANEL, MOBILE_PANES] = [601, 914, 1745];
+    // The mobile layout and the first of its fourteen panes, the cache's script behind the tab stones and the list of
+    // panes that takes (client/game/widgets/gameframePanes.ts), and where the client keeps which panel is open.
+    const [MOBILE, FIRST_PANE, SWITCH_PANEL, MOBILE_PANES, OPEN_PANEL] = [601, 116, 914, 1745, 171];
     window.tspsGame = {
         /** Opens a side panel by its number, or closes it when it is the open one, as its stone does. */
         panel: inGame((client, number) => {
+            const { widgetManager, varManager, cs2Vm } = client;
             // The client's F-keys end here too, but it has no list for the mobile layout: there they only confuse it.
-            if (client.widgetManager.rootInterface !== MOBILE) return client.switchToTab(number);
-            const { cs2Vm } = client;
-            cs2Vm.run(cs2Vm.context.loadScript(SWITCH_PANEL), [1, MOBILE_PANES, number], []);
+            if (widgetManager.rootInterface !== MOBILE) return client.switchToTab(number);
+            const press = () => cs2Vm.run(cs2Vm.context.loadScript(SWITCH_PANEL), [1, MOBILE_PANES, number], []);
+            // A window that needs the room hides a panel and leaves it marked as open; a press would only take the mark away.
+            const marked = varManager.getVarcInt(OPEN_PANEL) === number;
+            if (marked && widgetManager.isEffectivelyHidden((MOBILE << 16) | (FIRST_PANE + number))) press();
+            press();
         }),
 
         /** Presses the orb by the minimap, which opens the world map and closes it. */
