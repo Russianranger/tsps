@@ -57,7 +57,8 @@
             const buffer = ArrayBuffer.isView(each) ? each.buffer : each;
             if (seen.has(buffer)) return;
             seen.add(buffer);
-            if (buffer.byteLength !== undefined) return void (bytes += buffer.byteLength);
+            if (buffer instanceof ArrayBuffer) return void (bytes += buffer.byteLength);
+            if (typeof SharedArrayBuffer !== "undefined" && buffer instanceof SharedArrayBuffer) return;
             if (each instanceof Map) { for (const [key, inner] of each) { walk(key, depth + 1); walk(inner, depth + 1); } return; }
             if (each instanceof Set) { for (const inner of each) walk(inner, depth + 1); return; }
             if (Array.isArray(each) && each.length > 2000) return;

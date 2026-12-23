@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { APP, Launcher, Page, adb, asApp, processOf, say, screenshot, shell, shellOr } from "../scripts/emulator.mjs";
 import { option } from "../scripts/world.mjs";
+import { Inspector } from "./inspector.mjs";
 import { play, probe, sleep, watch } from "./watch.mjs";
 
 const seconds = Number(option("seconds", 240));
@@ -24,51 +25,13 @@ for (let tries = 0; ((await launcher.world()).metrics?.bots ?? 0) < 25 && tries 
 await launcher.tap("[data-action=play]");
 await Page.open("http://127.0.0.1:43580/");
 
-/** The page's developer tools with its workers, each in a session of its own. */
 const listed = (await Page.list()).find((page) => page.url.startsWith("http://127.0.0.1:43580/"));
-const socket = new WebSocket(listed.webSocketDebuggerUrl);
-await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
-const waiting = new Map();
-const workers = new Map();
-const notes = new Map();
-let next = 0;
-let crashed = false;
-const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
-    const id = ++next;
-    const timer = setTimeout(() => { waiting.delete(id); reject(new Error(`${method}: no answer`)); }, 60_000);
-    waiting.set(id, (reply) => { clearTimeout(timer); reply.error ? reject(new Error(reply.error.message)) : resolve(reply.result); });
-    socket.send(JSON.stringify({ id, method, params, sessionId }));
-});
-socket.onmessage = ({ data }) => {
-    const message = JSON.parse(data);
-    if (message.id) { waiting.get(message.id)?.(message); waiting.delete(message.id); return; }
-    if (message.method === "Target.attachedToTarget") {
-        const { sessionId } = message.params;
-        workers.set(sessionId, `worker ${workers.size + 1}`);
-        void send("Runtime.enable", {}, sessionId).catch(() => {});
-        void send("Runtime.evaluate", { expression: probe }, sessionId).catch(() => {});
-    }
-    if (message.method === "Target.detachedFromTarget") workers.delete(message.params.sessionId);
-    if (message.method === "Runtime.consoleAPICalled" && ["error", "warning"].includes(message.params.type)) {
-        const text = message.params.args.map((arg) => arg.value ?? arg.description ?? "").join(" ").slice(0, 220);
-        notes.set(text, (notes.get(text) ?? 0) + 1);
-    }
-    if (message.method === "Inspector.targetCrashed") { crashed = true; say("THE PAGE CRASHED"); }
-};
-socket.onclose = () => { crashed = true; for (const answer of waiting.values()) answer({ error: { message: "the page is gone" } }); };
-const run = async (expression, sessionId) => {
-    const { result, exceptionDetails } = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId);
-    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
-    return result.value;
-};
-await send("Inspector.enable");
-await send("Runtime.enable");
-await send("Page.enable");
-await send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
-await send("Page.addScriptToEvaluateOnNewDocument", { source: `${process.argv.includes("--draw") ? "" : "globalThis.__nodraw = true;"}${probe}` });
-await send("Page.reload");
+const page = await Inspector.open(listed.webSocketDebuggerUrl);
+const run = (expression) => page.run(expression);
+await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `${process.argv.includes("--draw") ? "" : "globalThis.__nodraw = true;"}${probe}` });
+await page.send("Page.reload");
 await sleep(3000);
-for (let tries = 0; !(await run("(window.osrsClient?.gameState ?? 0) >= 30").catch(() => false)); tries++) { if (tries > 300) throw new Error("no login"); await sleep(1000); }
+await page.inTheGame();
 say(`in the game; ${await run("JSON.stringify({ agent: navigator.userAgent, cores: navigator.hardwareConcurrency, memory: navigator.deviceMemory, canvas: document.querySelector('canvas').width + 'x' + document.querySelector('canvas').height, dpr: devicePixelRatio, heap: performance.memory.jsHeapSizeLimit })")}`);
 await run(play);
 const { width, height } = await run("({ width: innerWidth * devicePixelRatio, height: innerHeight * devicePixelRatio })");
@@ -80,11 +43,7 @@ let tap = 0;
 try {
     await watch({
         seconds,
-        threads: async () => {
-            if (crashed) throw new Error("the page is gone");
-            return [{ name: "page", run, heap: () => send("Runtime.getHeapUsage"), collect: () => send("HeapProfiler.collectGarbage") },
-                ...[...workers].map(([session, name]) => ({ name, run: (expression) => run(expression, session), heap: () => send("Runtime.getHeapUsage", {}, session), collect: () => send("HeapProfiler.collectGarbage", {}, session) }))];
-        },
+        threads: async () => page.threads(),
         memory: async () => {
             const [pid, rss] = renderers()[0] ?? [0, 0];
             const status = shellOr(`cat /proc/${pid}/status`);
@@ -101,7 +60,7 @@ try {
     });
 } finally {
     screenshot("lab-end");
-    console.log(`\nWarnings and errors: ${[...notes].slice(0, 40).map(([text, count]) => `${count}x ${text}`).join("\n  ")}`);
+    console.log(page.summary());
     console.log(shellOr("logcat -d -v time | grep -iE 'chromium|cr_|lowmemorykiller|lmkd|sandboxed_process|am_kill|OOM|out of memory' | tail -60"));
     console.log(shellOr(`dumpsys activity exit-info ${APP}`).slice(0, 5000));
 }

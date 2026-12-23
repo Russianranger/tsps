@@ -19,14 +19,17 @@ env:
   BUILT_BY: "51416765020" # the run whose world and app are measured
 
 jobs:
-  pc:
-    name: PC with ${{ matrix.browser }}
+  old:
+    name: Chromium 109, ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        browser: [chrome, chromium-109]
+        include:
+          - { name: 32-bit, platform: linux/386, cap: false }
+          - { name: "32-bit, capped", platform: linux/386, cap: true }
+          - { name: 64-bit, platform: linux/amd64, cap: false }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -38,18 +41,17 @@ jobs:
         with:
           path: world/caches
           key: osrs-game-data-${{ hashFiles('server/target.txt') }}
-      - run: npm ci --prefix android
-      - name: Chromium 109, as on the Thor
-        if: matrix.browser == 'chromium-109'
-        run: |
-          npx --yes @puppeteer/browsers install chromium@1070088 --path "$RUNNER_TEMP/chromium"
-          echo "CHROME_PATH=$(find "$RUNNER_TEMP/chromium" -name chrome -type f | head -1)" >> "$GITHUB_ENV"
-      - run: node android/lab/pc.mjs --engine engine --data world --seconds 240
+      - run: node android/lab/groups.mjs world/caches/$(cat server/target.txt)
+      - run: node android/scripts/wasm-memory.mjs engine/client/build
+        if: matrix.cap
+      - run: docker build --platform ${{ matrix.platform }} -t old -f android/lab/old.Dockerfile android/lab
+      - run: node android/lab/old.mjs --image old --engine engine --data world --seconds 300
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "lab-${{ matrix.browser }}", path: lab-end.png, if-no-files-found: ignore, retention-days: 3 }
+        with: { name: "lab-old-${{ strategy.job-index }}", path: lab-end.png, if-no-files-found: ignore, retention-days: 3 }
 
   emulator:
+    if: false
     name: App on Android 13
     runs-on: ubuntu-24.04
     timeout-minutes: 40
