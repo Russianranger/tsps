@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>TSPS</title>
+<style>body{margin:0;padding:24px;background:#1d2b3a;color:#ece3cf;font:18px sans-serif}button{font:inherit;padding:12px 20px;margin:0 8px 8px 0}pre{white-space:pre-wrap;font-size:13px}</style></head>
+<body><button data-action="start">Start world</button><button data-action="play">Play</button><button data-action="stop">Save and stop</button><pre id="out"></pre>
+<script>
+let next = 0, world = {}, about = null; const waiting = new Map();
+const request = (method, args = {}) => new Promise((resolve, reject) => { const id = ++next; waiting.set(id, { resolve, reject }); tspsNative.postMessage(JSON.stringify({ id, method, args })); });
+const show = () => { document.getElementById("out").textContent = JSON.stringify(world, null, 1); };
+tspsNative.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.event === "world") { world = m.data; show(); } else if (m.id) { const w = waiting.get(m.id); waiting.delete(m.id); "error" in m ? w.reject(new Error(m.error)) : w.resolve(m.result); } };
+for (const b of document.querySelectorAll("button")) b.onclick = () => request(b.dataset.action);
+window.tsps = { ready: false, request, world: () => world, about: () => about };
+request("hello").then((hello) => { about = hello.app; world = hello.world; show(); window.tsps.ready = true; });
+</script></body></html>

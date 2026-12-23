@@ -1,0 +1,95 @@
+package io.github.russianranger.tsps
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * The world as the launcher and the notification show it, kept up to date from the events its process prints
+ * (android/runtime/host.cjs). android/ui/src/native/types.ts describes the same JSON.
+ */
+class WorldState {
+    val json: JSONObject = JSONObject().put("state", STOPPED)
+
+    val state: String get() = json.getString("state")
+    val alive: Boolean get() = state == STARTING || state == RUNNING || state == STOPPING
+
+    fun starting(now: Long) {
+        for (key in json.keys().asSequence().toList()) if (key != "trial") json.remove(key)
+        json.put("state", STARTING).put("phase", "installing").put("since", now)
+    }
+
+    fun progress(phase: String, done: Long, total: Long) {
+        json.put("phase", phase).put("done", done).put("total", total)
+    }
+
+    fun failed(message: String) {
+        json.put("state", FAILED).put("message", message)
+        clearProgress()
+    }
+
+    /** One event of the world's process. `sample` describes the device right now; a trial's rows keep it. */
+    fun onEvent(event: JSONObject, sample: () -> JSONObject) {
+        when (event.optString("type")) {
+            "phase" -> {
+                clearProgress()
+                json.put("phase", event.getString("phase"))
+            }
+            "progress" -> progress(event.getString("phase"), event.getLong("done"), event.getLong("total"))
+            "ready" -> {
+                clearProgress()
+                json.put("state", RUNNING).put("since", event.optLong("at")).put("ready", event)
+            }
+            "metrics" -> json.put("metrics", event).put("device", sample())
+            "population" -> json.put("population", event)
+            "bots" -> json.put("bots", event.getJSONArray("bots"))
+            "trial" -> onTrial(event, sample)
+            "stopping" -> json.put("state", STOPPING)
+            "stop-failed" -> json.put("state", RUNNING).put("notice", notice(event))
+            "command-failed" -> json.put("notice", notice(event))
+            "fatal" -> failed(event.getString("message"))
+        }
+    }
+
+    /** The process has ended, on its own or as asked. */
+    fun onExit(code: Int) {
+        clearProgress()
+        for (key in listOf("ready", "metrics", "population", "bots", "device")) json.remove(key)
+        val trial = json.optJSONObject("trial")
+        if (trial != null && trial.optString("state") == RUNNING) trial.put("state", "cancelled")
+        when (state) {
+            FAILED -> Unit
+            STOPPING -> json.put("state", STOPPED)
+            else -> failed("The world ended unexpectedly (code $code)")
+        }
+    }
+
+    private fun onTrial(event: JSONObject, sample: () -> JSONObject) {
+        val name = event.getString("state")
+        val trial = json.optJSONObject("trial")
+        when (name) {
+            "step" -> {
+                val fresh = trial == null || trial.optString("state") != RUNNING
+                val current = if (fresh) JSONObject().put("rows", JSONArray()) else trial!!
+                current.put("state", RUNNING)
+                for (key in listOf("steps", "index", "target", "phase", "progress", "at")) if (event.has(key)) current.put(key, event.get(key))
+                json.put("trial", current)
+            }
+            "row" -> trial?.getJSONArray("rows")?.put(event.getJSONObject("row").put("device", sample()))
+            else -> trial?.put("state", name)?.put("message", event.optString("message"))?.put("finishedAt", event.optLong("at"))
+        }
+    }
+
+    private fun notice(event: JSONObject) = JSONObject().put("message", event.optString("message")).put("at", event.optLong("at"))
+
+    private fun clearProgress() {
+        for (key in listOf("phase", "done", "total")) json.remove(key)
+    }
+
+    companion object {
+        const val STOPPED = "stopped"
+        const val STARTING = "starting"
+        const val RUNNING = "running"
+        const val STOPPING = "stopping"
+        const val FAILED = "failed"
+    }
+}

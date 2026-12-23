@@ -8,7 +8,7 @@
 //           {"cmd":"trial","steps":[0,25,50,100],"settleSeconds":20,"measureSeconds":60}
 //           {"cmd":"trial-cancel"} {"cmd":"bots"}
 //   stdout  the server's own log, and lines starting with "@tsps " that hold one JSON event each
-//           (hello, phase, ready, metrics, population, trial, bots, stopping, stopped, fatal)
+//           (hello, phase, progress, ready, metrics, population, trial, bots, stopping, stopped, fatal)
 //
 // When stdin closes the app is gone, so the world saves and stops as if it had been told to.
 
@@ -18,6 +18,7 @@ const path = require("node:path");
 const { Worker } = require("node:worker_threads");
 const { emit, readCommands } = require("./lib/protocol.cjs");
 const { prepareWorld, writeCacheManifest, keepWorldSettings } = require("./lib/prepare.cjs");
+const { ensureCache } = require("./lib/cache.cjs");
 const { runTrial } = require("./lib/trial.cjs");
 
 const HOST = Symbol.for("tsps.android.host");
@@ -123,10 +124,9 @@ async function main() {
   Object.assign(process.env, serverEnvironment(config));
 
   let trial = null;
+  let Server = null;
   reportEarlyExit();
   const host = () => globalThis[HOST];
-  process.chdir(world.serverDir); // the server reads its settings from here as soon as it is loaded
-  const { Server } = require(path.join(world.serverDir, "dist", "Server.js"));
 
   const stop = (reason) => {
     if (life.stopping) return;
@@ -171,13 +171,18 @@ async function main() {
     }
   }, () => stop("the app went away"));
 
-  emit({ type: "phase", phase: "loading" });
-  let files = writeCacheManifest(world) ? startFileServer(config, world.cachesDir) : null;
-  await Server.main(["1"]);
-  // Without a cache on disk the server has just downloaded one itself (CI's first run).
-  files ??= writeCacheManifest(world) && startFileServer(config, world.cachesDir);
+  let step = "preparing";
+  const enter = (phase) => { if (phase !== step) emit({ type: "phase", phase: (step = phase) }); };
+  await ensureCache(world, { report: ({ phase, done, total }) => { enter(phase); emit({ type: "progress", phase, done, total }); } });
 
-  emit({ type: "phase", phase: "opening" });
+  enter("loading");
+  writeCacheManifest(world);
+  startFileServer(config, world.cachesDir);
+  process.chdir(world.serverDir); // the server reads its settings from here as soon as it is loaded
+  ({ Server } = require(path.join(world.serverDir, "dist", "Server.js")));
+  await Server.main(["1"]);
+
+  enter("opening");
   await Promise.all([waitForPort(config.gamePort, "The game server", 30_000), waitForPort(config.clientPort, "The client's file server", 30_000)]);
   life.ready = true;
   emit({ type: "ready", bootMs: sinceStart(), gamePort: config.gamePort, clientPort: config.clientPort, panelPort: config.panelPort });

@@ -6,7 +6,10 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const http = require("node:http");
+const zlib = require("node:zlib");
 const { test } = require("node:test");
+const { ensureCache } = require("../lib/cache.cjs");
 const { parseEvent, PREFIX } = require("../lib/protocol.cjs");
 const { prepareWorld, writeCacheManifest, keepWorldSettings, worldSettings, rotateLogs, LOG_LIMIT_BYTES } = require("../lib/prepare.cjs");
 const { runTrial, verdictOf } = require("../lib/trial.cjs");
@@ -138,4 +141,85 @@ test("verdicts follow the slowest ticks", () => {
   assert.equal(verdictOf({ p95: 390, max: 590, late: 0 }), "playable");
   assert.equal(verdictOf({ p95: 390, max: 900, late: 0.05 }), "struggling");
   assert.equal(verdictOf({ p95: 450, max: 500, late: 0 }), "struggling");
+});
+
+/** A zip as a server that makes it on the fly writes it: sizes and checksums follow each file. */
+function streamedZip(files) {
+  const parts = [];
+  const directory = [];
+  let at = 0;
+  const push = (buffer) => { parts.push(buffer); at += buffer.length; };
+  for (const [name, content] of Object.entries(files)) {
+    const data = Buffer.from(content);
+    const packed = zlib.deflateRawSync(data);
+    const crc = zlib.crc32(data);
+    const start = at;
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(8, 6); local.writeUInt16LE(8, 8); local.writeUInt16LE(name.length, 26);
+    push(local); push(Buffer.from(name)); push(packed);
+    const after = Buffer.alloc(16);
+    after.writeUInt32LE(0x08074b50, 0); after.writeUInt32LE(crc, 4); after.writeUInt32LE(packed.length, 8); after.writeUInt32LE(data.length, 12);
+    push(after);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50, 0); entry.writeUInt16LE(8, 8); entry.writeUInt16LE(8, 10); entry.writeUInt32LE(crc, 16);
+    entry.writeUInt32LE(packed.length, 20); entry.writeUInt32LE(data.length, 24); entry.writeUInt16LE(name.length, 28); entry.writeUInt32LE(start, 42);
+    directory.push(entry, Buffer.from(name));
+  }
+  const list = Buffer.concat(directory);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(Object.keys(files).length, 10); end.writeUInt32LE(list.length, 12); end.writeUInt32LE(at, 16);
+  return Buffer.concat([...parts, list, end]);
+}
+
+async function archive(t, zip, entries) {
+  const asked = [];
+  const server = http.createServer((request, response) => {
+    asked.push(request.url);
+    const body = { "/caches.json": JSON.stringify(entries), "/caches/runescape/7/disk.zip": zip, "/caches/runescape/7/keys.json": "[]" }[request.url];
+    response.writeHead(body ? 200 : 404).end(body);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  return { base: `http://127.0.0.1:${server.address().port}`, asked };
+}
+
+const cacheEntry = (id, timestamp, extra = {}) => ({ id, scope: "runescape", game: "oldschool", environment: "live", language: "en", builds: [{ major: 243 }], timestamp, size: 4000, ...extra });
+
+test("the game data is downloaded once, checked, and reported as it goes", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tsps-cache-"));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  const big = Buffer.alloc(300_000, "map square ");
+  const zip = streamedZip({ "cache/main_file_cache.dat2": big, "cache/main_file_cache.idx255": "index", "cache/main_file_cache.idx7": "", "../escape": "no" });
+  const { base, asked } = await archive(t, zip, [cacheEntry(9, "2026-12-16T10:00:00Z"), cacheEntry(7, "2026-12-09T10:00:00Z"), cacheEntry(3, "2026-12-09T10:00:00Z", { game: "runescape" })]);
+  const world = { cachesDir: path.join(root, "caches"), target: TARGET };
+  const reports = [];
+  assert.equal(await ensureCache(world, { base, report: (event) => reports.push(event) }), true);
+  const directory = path.join(world.cachesDir, TARGET);
+  assert.deepEqual(fs.readFileSync(path.join(directory, "main_file_cache.dat2")), big);
+  assert.equal(fs.readFileSync(path.join(directory, "main_file_cache.idx7"), "utf8"), "");
+  assert.equal(JSON.parse(fs.readFileSync(path.join(directory, "info.json"), "utf8")).id, 7, "the target's own date, not the newest");
+  assert.deepEqual(fs.readdirSync(directory).sort(), ["info.json", "keys.json", "main_file_cache.dat2", "main_file_cache.idx255", "main_file_cache.idx7"]);
+  assert.deepEqual(fs.readdirSync(root), ["caches"], "nothing is written outside the world");
+  assert.deepEqual([...new Set(reports.map((event) => event.phase))], ["downloading", "unpacking"]);
+  assert.deepEqual(reports.at(-1), { phase: "unpacking", done: 300_005, total: 300_005 });
+  const requests = asked.length;
+  assert.equal(await ensureCache(world, { base }), false, "it is there now");
+  assert.equal(asked.length, requests);
+});
+
+test("a cut-short, damaged or missing download fails with a reason and leaves nothing behind", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tsps-cache-bad-"));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  const zip = streamedZip({ "cache/main_file_cache.dat2": Buffer.alloc(50_000, "abc"), "cache/main_file_cache.idx255": "index" });
+  const damaged = Buffer.from(zip);
+  damaged[zip.lastIndexOf("cache/main_file_cache.dat2") - 46 + 16] ^= 0xff; // its checksum in the file list
+  for (const [body, message] of [[zip.subarray(0, 120), /cut short/], [damaged, /is damaged/]]) {
+    const world = { cachesDir: path.join(root, "caches"), target: TARGET };
+    const { base } = await archive(t, body, [cacheEntry(7, "2026-12-09T10:00:00Z")]);
+    await assert.rejects(ensureCache(world, { base }), message);
+    assert.deepEqual(fs.readdirSync(world.cachesDir), []);
+  }
+  const { base } = await archive(t, zip, [cacheEntry(7, "2026-12-09T10:00:00Z", { builds: [{ major: 240 }] })]);
+  await assert.rejects(ensureCache({ cachesDir: path.join(root, "caches"), target: TARGET }, { base }), /no game data for revision 243/);
+  await assert.rejects(ensureCache({ cachesDir: path.join(root, "caches"), target: TARGET }, { base: "http://127.0.0.1:1" }), /could not be downloaded/);
 });

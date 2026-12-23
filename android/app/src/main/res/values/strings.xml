@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TSPS</string>
+    <string name="channel">World</string>
+    <string name="world_starting">The world is starting</string>
+    <string name="world_running">The world is running</string>
+    <string name="world_stopping">Saving the world</string>
+    <string name="save_and_stop">Save and stop</string>
+</resources>
