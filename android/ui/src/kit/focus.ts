@@ -30,33 +30,14 @@ function first(): HTMLElement | undefined {
     return all.find((control) => control.classList.contains("forward")) ?? all[0];
 }
 
-/**
- * Marks where the controller is (kit.css draws the corners). Not left to :focus-visible, which stays off for a D-pad in
- * Android's web view: seen on 13 and 15.
- */
-function mark(control: Element | null): void {
-    for (const old of document.querySelectorAll("[data-here]")) if (old !== control) old.removeAttribute("data-here");
-    control?.setAttribute("data-here", "");
-}
-
-let byKeys = false;
-
-function moveTo(control: HTMLElement | undefined): void {
-    if (!control) return;
-    control.focus();
-    control.scrollIntoView({ block: "nearest", inline: "nearest" });
-    mark(control);
-}
-
 function onKey(event: KeyboardEvent): void {
-    byKeys = true;
     const way = DIRECTIONS[event.key];
     if (!way || event.altKey || event.ctrlKey || event.metaKey) return;
     const now = document.activeElement as HTMLElement | null;
     const typing = now instanceof HTMLInputElement;
     if (typing && way[0] !== 0) return; // the arrows move the text cursor
     event.preventDefault();
-    if (!now || now === document.body) return moveTo(first());
+    if (!now || now === document.body) return first()?.focus();
     const from = now.getBoundingClientRect();
     let best: [number, HTMLElement] | null = null;
     for (const control of candidates()) {
@@ -64,13 +45,15 @@ function onKey(event: KeyboardEvent): void {
         const far = distance(from, control.getBoundingClientRect(), way);
         if (far !== null && (!best || far < best[0])) best = [far, control];
     }
-    if (best) return moveTo(best[1]);
+    if (best) {
+        best[1].focus();
+        best[1].scrollIntoView({ block: "nearest", inline: "nearest" });
+        return;
+    }
     // Nothing further that way: scroll what is there.
     now.closest(".scroll")?.scrollBy({ left: way[0] * 80, top: way[1] * 80 });
 }
 
 export function enableControllerFocus(): void {
     window.addEventListener("keydown", onKey);
-    window.addEventListener("focusin", (event) => { if (byKeys) mark(event.target as Element); }); // the Tab key
-    window.addEventListener("pointerdown", () => { byKeys = false; mark(null); }); // a finger needs no mark
 }

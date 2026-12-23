@@ -76,13 +76,13 @@ h2 { font-weight: 600; font-size: 20px; line-height: 1.2; }
     --low: #22313f;
 }
 
-/* ---- where you are: four gold corners, for a controller as much as for a keyboard (focus.ts sets data-here) ---- */
+/* ---- where you are: four gold corners, for a controller as much as for a keyboard ---- */
 
 :focus { outline: none; }
 
 .focusable { position: relative; }
 
-.focusable[data-here]::after {
+.focusable:focus-visible::after {
     --arm: calc(var(--u) * 4);
     --bar: linear-gradient(var(--gold) 0 0);
     content: "";
