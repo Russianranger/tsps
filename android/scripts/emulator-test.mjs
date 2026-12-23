@@ -338,6 +338,8 @@ async function main() {
     shell("input gamepad keyevent KEYCODE_DPAD_DOWN");
     await until("the focus on the way forward", () => launcher.run("document.activeElement.dataset.action === 'start'"), 5_000, 200);
     assert.notEqual(await launcher.run("getComputedStyle(document.activeElement, '::after').content"), "none", "the place of the controller is marked");
+    await sleep(1500); // the emulator draws a few frames a second
+    say(`controller: on the start button, ${await launcher.run("`the page has the focus: ${document.hasFocus()}, :focus-visible: ${document.activeElement.matches(':focus-visible')}, corners: ${getComputedStyle(document.activeElement, '::after').content !== 'none'}`")}`);
     screenshot("launcher-controller");
     shell("input gamepad keyevent KEYCODE_BUTTON_A");
     await until("starting by controller", async () => (await launcher.world()).state !== "stopped", 15_000, 200);
