@@ -106,144 +106,187 @@ class Hands {
     }
 }
 
-/** `game` is the game's page, on screen when this begins and when it ends; `kind` is one of virtual-pad.mjs. */
+/**
+ * `game` is the game's page, on screen when this begins and when it ends; `kind` is one of virtual-pad.mjs. A step that
+ * goes wrong does not keep the others from being tried.
+ */
 export async function playWithController(game, launcher, kind) {
     let pad = await plugIn(kind);
     let hands = new Hands(game, pad);
     const { width, height } = await game.run("({ width: innerWidth, height: innerHeight })");
     const state = () => game.run(STATE);
+    const soon = (what, test) => until(what, async () => test(await state()), 10_000, 200);
     const opens = async (button, tab) => {
         await pad.press(button);
-        await until(`${button} to open ${tab}`, async () => (await state()).tab === TABS[tab], 10_000, 200);
+        await soon(`${button} opening ${tab}`, (now) => now.tab === TABS[tab]);
+    };
+    const wrong = [];
+    const step = async (what, run) => {
+        try {
+            say(`controller, ${what}: ${await run()}`);
+        } catch (error) {
+            wrong.push(what);
+            say(`controller, ${what}: WRONG, ${error.message}; ${JSON.stringify(await state().catch(() => null))}`);
+            screenshot(`pad-wrong-${wrong.length}`);
+        }
     };
 
-    await hands.heard();
-    await hands.push("right", 0.5, -0.5, 300);
-    const start = await until("the mouse to appear", () => hands.mouse(), 10_000, 200);
-    const [right, up] = [start.x - width / 2, height / 2 - start.y];
-    say(`right stick: 0.3 s to the upper right took the mouse ${Math.round(right)} px right and ${Math.round(up)} px up`);
-    assert.ok(right > 40 && up > 40 && Math.abs(right - up) < 5, "from the middle");
-    await sleep(1500); // the emulator draws a few frames a second
-    screenshot("pad-mouse");
-
-    const from = (await state()).tile;
-    let to = from;
-    for (const [x, y] of [[0.4, 0.8], [0.3, 0.6], [0.62, 0.72], [0.5, 0.35]]) {
-        await hands.steer(width * x, height * y);
+    await step("right stick", async () => {
         await hands.heard();
-        await pad.press("r2");
-        await sleep(6000);
-        assert.deepEqual(await hands.heard(), ["mousedown 0", "mouseup 0"], "the right trigger is the left button of a real mouse");
-        if ((to = (await state()).tile) !== from) break;
-    }
-    assert.notEqual(to, from, "the right trigger on the ground walks there");
-    say(`right trigger: walked from ${from} to ${to}`);
-
-    await hands.steer(width * 0.5, height * 0.4);
-    await hands.heard();
-    await pad.press("l2");
-    await until("the menu under the left trigger", async () => (await state()).menu, 10_000, 200);
-    assert.deepEqual(await hands.heard(), ["mousedown 2", "mouseup 2"], "the left trigger is the right button");
-    await sleep(1500);
-    screenshot("pad-menu");
-    await hands.steer(width * 0.2, height * 0.85);
-    if ((await state()).menu) await pad.press("r2");
-    await until("the menu to close", async () => !(await state()).menu, 10_000, 200);
-
-    const turning = {};
-    for (const [name, x] of [["full", 1], ["half", 0.55], ["rest", 0], ["other way", -1]]) {
-        pad.stick("left", x, 0);
+        await hands.push("right", 0.5, -0.5, 300);
+        const at = await until("the mouse appearing", () => hands.mouse(), 10_000, 200);
+        const [right, up] = [Math.round(at.x - width / 2), Math.round(height / 2 - at.y)];
+        assert.ok(right > 40 && up > 40 && Math.abs(right - up) < 5, `it went ${right} px right and ${up} px up`);
+        await sleep(1500); // the emulator draws a few frames a second
+        screenshot("pad-mouse");
+        return `the mouse went from the middle ${right} px right and ${up} px up in 0.3 s`;
+    });
+    await step("right trigger", async () => {
+        const from = (await state()).tile;
+        for (const [x, y] of [[0.4, 0.8], [0.3, 0.6], [0.62, 0.72], [0.5, 0.35]]) {
+            await hands.steer(width * x, height * y);
+            await hands.heard();
+            await pad.press("r2");
+            await sleep(6000);
+            assert.deepEqual(await hands.heard(), ["mousedown 0", "mouseup 0"], "it is the left button of a real mouse");
+            const to = (await state()).tile;
+            if (to !== from) return `walked from ${from} to ${to}`;
+        }
+        throw new Error(`still at ${from}`);
+    });
+    await step("left trigger", async () => {
+        await hands.steer(width * 0.5, height * 0.4);
+        await hands.heard();
+        await pad.press("l2");
+        await soon("a menu", (now) => now.menu);
+        assert.deepEqual(await hands.heard(), ["mousedown 2", "mouseup 2"], "it is the right button");
+        await sleep(1500);
+        screenshot("pad-menu");
+        await hands.steer(width * 0.2, height * 0.85);
+        if ((await state()).menu) await pad.press("r2");
+        await soon("the menu closing", (now) => !now.menu);
+        return "opened the menu";
+    });
+    await step("left stick", async () => {
+        const turning = {};
+        for (const [name, x] of [["full", 1], ["half", 0.55], ["rest", 0], ["left", -1]]) {
+            pad.stick("left", x, 0);
+            await sleep(700);
+            turning[name] = await game.run(TURNING);
+        }
+        pad.stick("left", 0, 0);
         await sleep(700);
-        turning[name] = await game.run(TURNING);
-    }
-    pad.stick("left", 0, 0);
-    await sleep(700);
-    await game.run(ARROW("keydown"));
-    await sleep(700);
-    turning.arrow = await game.run(TURNING);
-    await game.run(ARROW("keyup"));
-    say(`left stick: the camera turns by ${JSON.stringify(turning)} units a second`);
-    assert.equal(turning.rest, 0);
-    assert.ok(turning.full * turning.arrow > 0 && turning.full * turning["other way"] < 0, "right is right, as with the arrow keys");
-    assert.ok(Math.abs(turning.full) > Math.abs(turning.half) * 1.5 && turning.half * turning.full > 0, "and further is faster");
-    await hands.push("left", 0, 1, 1200);
-    await sleep(700);
-    const low = (await state()).pitch;
-    await hands.push("left", 0, -1, 1200);
-    await sleep(700);
-    const high = (await state()).pitch;
-    assert.ok(high > low, `up raises the camera: ${low} to ${high}`);
-
-    await hands.steer(width * 0.5, height * 0.5);
-    await hands.heard();
-    const zoomed = async (button) => { for (let turn = 0; turn < 3; turn++) { await pad.press(button); await sleep(150); } await sleep(1000); return (await state()).zoom; };
-    const out = await zoomed("l1");
-    const near = await zoomed("r1");
-    assert.deepEqual([...new Set(await hands.heard())], ["wheel down", "wheel up"]);
-    assert.ok(near > out, `L1 zooms out and R1 in: ${out} and ${near}`);
-    say(`camera: height ${Math.round(low)} to ${Math.round(high)}, zoom ${Math.round(out)} to ${Math.round(near)}`);
-
-    await opens("up", "prayer");
-    await opens("b", "inventory");
-    await opens("right", "magic");
-    await opens("down", "equipment");
-    await opens("left", "combat");
-    await opens("y", "skills");
-    await sleep(1000);
-    screenshot("pad-panel");
-
-    pad.set("x", true);
-    await until("Shift", async () => (await state()).shift, 5_000, 200);
-    await hands.push("right", 0.5, 0, 300);
-    await sleep(700);
-    assert.equal((await state()).shift, true, "X keeps Shift down while the mouse moves");
-    pad.set("x", false);
-    await until("Shift to be let go", async () => !(await state()).shift, 5_000, 200);
-
-    await pad.press("r3");
-    await until("the mouse in the middle", async () => { const { x, y } = await hands.mouse(); return Math.abs(x - width / 2) < 2 && Math.abs(y - height / 2) < 2; }, 5_000, 200);
-    await hands.heard();
-    await pad.press("start");
-    await sleep(3000);
-    assert.deepEqual(await hands.heard(), ["keydown ctrl+ControlLeft", "keydown ctrl+KeyM", "keyup ctrl+KeyM", "keyup ControlLeft"]);
-    screenshot("pad-world-map");
-    await pad.press("b");
-    say("the buttons open the panels, hold Shift, centre the mouse and open the world map");
-
-    await pad.press("select");
-    await until("the launcher", () => inFront("LauncherActivity"), 10_000, 500);
-    const [known] = await until("the controller in the world's state", async () => (await launcher.world()).game?.controllers, 10_000, 500);
-    assert.ok(known.startsWith(pad.name), known);
-    say(`for a problem report: ${known}`);
-    await changeButton(launcher, pad);
-    await until("the game again", () => inFront("GameActivity"), 10_000, 500);
-    await opens("y", "quests");
-    say("gave Y something else to do in the launcher, and it does that in the game");
-
-    pad.stick("left", 1, 0);
-    pad.set("x", true);
-    await until("Shift", async () => (await state()).shift, 5_000, 200);
+        await game.run(ARROW("keydown"));
+        await sleep(700);
+        turning.arrow = await game.run(TURNING);
+        await game.run(ARROW("keyup"));
+        const all = JSON.stringify(turning);
+        assert.equal(turning.rest, 0, all);
+        assert.ok(turning.full * turning.arrow > 0 && turning.full * turning.left < 0, `right is where the right arrow key turns: ${all}`);
+        assert.ok(turning.half * turning.full > 0 && Math.abs(turning.full) > Math.abs(turning.half) * 1.5, `further is faster: ${all}`);
+        const heights = [];
+        for (const y of [1, -1]) {
+            await hands.push("left", 0, y, 1200);
+            await sleep(700);
+            heights.push(Math.round((await state()).pitch));
+        }
+        assert.ok(heights[1] > heights[0], `up raises the camera: ${heights}`);
+        return `the camera turns ${all} units a second, and rises from ${heights.join(" to ")}`;
+    });
+    await step("shoulder buttons", async () => {
+        await hands.steer(width * 0.5, height * 0.5);
+        await hands.heard();
+        const zooms = [];
+        for (const button of ["l1", "r1"]) {
+            for (let times = 0; times < 3; times++) {
+                await pad.press(button);
+                await sleep(150);
+            }
+            await sleep(1000);
+            zooms.push(Math.round((await state()).zoom));
+        }
+        assert.deepEqual([...new Set(await hands.heard())], ["wheel down", "wheel up"]);
+        assert.ok(zooms[1] > zooms[0], `L1 zooms out and R1 in: ${zooms}`);
+        return `zoomed from ${zooms.join(" to ")}`;
+    });
+    await step("panels", async () => {
+        await opens("up", "prayer");
+        await sleep(1000);
+        screenshot("pad-panel");
+        await pad.press("b"); // Esc closes what is open, and opens the inventory when nothing is
+        await soon("b closing prayer", (now) => now.tab !== TABS.prayer);
+        const closed = (await state()).tab;
+        if (closed !== TABS.inventory) await opens("b", "inventory");
+        await opens("right", "magic");
+        await opens("down", "equipment");
+        await opens("left", "combat");
+        await opens("y", "skills");
+        return `all open; closed is ${closed}`;
+    });
+    await step("held Shift", async () => {
+        pad.set("x", true);
+        await soon("Shift", (now) => now.shift);
+        await hands.push("right", 0.5, 0, 300);
+        await sleep(700);
+        assert.equal((await state()).shift, true, "still held while the mouse moves");
+        pad.set("x", false);
+        await soon("Shift let go", (now) => !now.shift);
+        return "held as long as X is";
+    });
+    await step("world map", async () => {
+        await pad.press("r3");
+        await until("the mouse in the middle", async () => { const { x, y } = await hands.mouse(); return Math.abs(x - width / 2) < 2 && Math.abs(y - height / 2) < 2; }, 10_000, 200);
+        await hands.heard();
+        await pad.press("start");
+        await sleep(4000);
+        assert.deepEqual(await hands.heard(), ["keydown ctrl+ControlLeft", "keydown ctrl+KeyM", "keyup ctrl+KeyM", "keyup ControlLeft"]);
+        screenshot("pad-world-map");
+        await pad.press("b");
+        await sleep(1500);
+        return "Ctrl+M";
+    });
+    await step("launcher", async () => {
+        await pad.press("select");
+        await until("the launcher", () => inFront("LauncherActivity"), 10_000, 500);
+        const [known] = await until("the controller in the world's state", async () => (await launcher.world()).game?.controllers, 10_000, 500);
+        assert.ok(known.startsWith(pad.name), known);
+        await changeButton(launcher, pad);
+        await until("the game again", () => inFront("GameActivity"), 10_000, 500);
+        await sleep(1000);
+        await opens("y", "quests");
+        return `Y got something else to do and does it. A problem report says: ${known}`;
+    });
+    if (!inFront("GameActivity")) await launcher.run('window.tsps.request("play")');
+    await step("unplugged", async () => {
+        pad.stick("left", 1, 0);
+        pad.set("x", true);
+        await soon("Shift", (now) => now.shift);
+        pad.unplug();
+        await soon("Shift let go", (now) => !now.shift);
+        await sleep(1000);
+        assert.equal(await game.run(TURNING), 0, "the camera rests");
+        return "nothing stays held";
+    });
+    await step("one that Android does not know", async () => {
+        pad = await plugIn("stranger");
+        hands = new Hands(game, pad);
+        await hands.push("right", 0.5, 0.5, 300);
+        const before = await until("the mouse", () => hands.mouse(), 10_000, 200);
+        await hands.heard();
+        await hands.push("right", -0.6, -0.6, 300);
+        await sleep(500);
+        const after = await hands.mouse();
+        assert.ok(after.x < before.x && after.y < before.y, `left and up from ${JSON.stringify(before)} is ${JSON.stringify(after)}`);
+        assert.deepEqual(await hands.heard(), [], "its triggers rest");
+        await pad.press("l2");
+        await sleep(300);
+        await pad.press("r2");
+        await sleep(1000);
+        assert.deepEqual(await hands.heard(), ["mousedown 2", "mouseup 2", "mousedown 0", "mouseup 0"]);
+        return "its stick and triggers were found";
+    });
     pad.unplug();
-    await until("Shift to be let go", async () => !(await state()).shift, 15_000, 300);
-    await sleep(1000);
-    assert.equal(await game.run(TURNING), 0, "nothing stays held when the controller goes");
-
-    pad = await plugIn("stranger");
-    hands = new Hands(game, pad);
-    const before = await hands.mouse();
-    await hands.heard();
-    await hands.push("right", -0.8, 0.8, 500);
-    await sleep(500);
-    const after = await hands.mouse();
-    assert.ok(after.x < before.x && after.y > before.y, `left and down from ${JSON.stringify(before)} is ${JSON.stringify(after)}`);
-    assert.deepEqual(await hands.heard(), [], "its triggers rest");
-    await pad.press("l2");
-    await sleep(300);
-    await pad.press("r2");
-    await sleep(1000);
-    assert.deepEqual(await hands.heard(), ["mousedown 2", "mouseup 2", "mousedown 0", "mouseup 0"]);
-    pad.unplug();
-    say("unplugged it with a stick pushed: everything was let go; and one that Android does not know works as well");
+    assert.deepEqual(wrong, [], "with a controller");
 }
 
 /** The world's own panel knows nothing of controllers: there one is a mouse with a wheel, and B goes back. */

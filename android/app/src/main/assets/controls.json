@@ -10,7 +10,7 @@
     },
     "Keys": {
       "space": { "name": "Space: continue", "key": 62, "scan": 57, "repeats": true },
-      "escape": { "name": "Esc: inventory, close", "key": 111, "scan": 1 },
+      "escape": { "name": "Esc: close, inventory", "key": 111, "scan": 1 },
       "enter": { "name": "Enter", "key": 66, "scan": 28, "repeats": true },
       "tab": { "name": "Tab", "key": 61, "scan": 15 },
       "shift": { "name": "Shift, held: drop", "key": 59, "scan": 42 },
