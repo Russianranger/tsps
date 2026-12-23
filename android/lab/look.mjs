@@ -75,15 +75,26 @@ await visit("powers", { ownerPowers: true }, async ({ page, panel, look, shoot }
     await shoot("map-again");
     if ((await look()).groups.split(",").includes("595")) { await page.keyboard.press("Escape"); await sleep(3000); say(`after Esc: ${JSON.stringify(await look())}`); }
 
-    say(JSON.stringify(await panel("/api/players/action?name=Wayfarer", { action: "teleport", x: 3299, y: 3296, z: 0 })));
+    say(JSON.stringify(await panel("/api/players/action?name=Wayfarer", { action: "teleport", x: 3298, y: 3304, z: 0 })));
+    // Every hit the client shows on the character, beside what its health is.
+    await page.evaluate(() => {
+        const { renderer, controlledPlayerServerId } = window.osrsClient;
+        const draw = renderer.registerHitsplat.bind(renderer);
+        window.hits = [];
+        renderer.registerHitsplat = (event) => { if (event.targetType === "player" && event.targetId === window.osrsClient.controlledPlayerServerId) window.hits.push(event.damage); return draw(event); };
+        return controlledPlayerServerId;
+    });
     let [last, hurt, dead, attacked] = ["", false, 0, false];
+    let shown = false;
     const began = Date.now();
     for (const until = Date.now() + 150_000; Date.now() < until;) {
         const now = await look();
-        const text = `${now.health} at ${now.at}, orbs ${now.orbs}`;
+        const hits = await page.evaluate("window.hits.join()");
+        const text = `${now.health} at ${now.at}, orbs ${now.orbs}, hits shown: ${hits || "none"}`;
+        if (hits && !shown) { shown = true; await shoot("hit"); }
         if (text !== last) say(last = text);
         const health = Number(now.health.split("/")[0]);
-        if (!attacked && !hurt && Date.now() - began > 30_000) {
+        if (!attacked && !hurt && !shown && Date.now() - began > 45_000) {
             attacked = true;
             say(`attacking: ${await page.evaluate(() => {
                 const { npcEcs, playerEcs, controlledPlayerServerId } = window.osrsClient;
