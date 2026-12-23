@@ -16,6 +16,11 @@ await page.setViewport({ width: 768, height: 432, deviceScaleFactor: 1 });
 
 const press = async (...keys) => { for (const key of keys) await page.keyboard.press(key); };
 const focused = () => page.evaluate(() => { const now = document.activeElement; return now === document.body ? "nothing" : (now.dataset.action ?? now.dataset.tab ?? now.dataset.value ?? now.textContent.trim() ?? now.tagName); });
+/** The gold corners are on the control with the focus, and on no other. */
+const marked = () => page.evaluate(() => {
+    const drawn = [...document.querySelectorAll("button, input, [tabindex]")].filter((each) => getComputedStyle(each, "::after").content !== "none");
+    return drawn.length === 1 && drawn[0] === document.activeElement;
+});
 const heading = () => page.$eval("h1", (title) => title.textContent);
 const until = (test, ...given) => page.waitForFunction(test, { timeout: 40_000, polling: 100 }, ...given);
 const has = (text) => until((wanted) => document.body.innerText.includes(wanted), text);
@@ -27,6 +32,7 @@ try {
     await has("Download and start");
     await press("ArrowDown");
     assert.equal(await focused(), "start", "the first press lands on the way forward");
+    assert.ok(await marked(), "and shows it");
     await press("Enter");
     await has("Unpacking the game");
     await has("Downloading game data");
@@ -35,6 +41,7 @@ try {
     assert.equal(await focused(), "play");
     await press("ArrowLeft");
     assert.equal(await focused(), "stop");
+    assert.ok(await marked());
     await press("ArrowLeft");
     assert.match(await focused(), /folk|trial|log|settings|world/, "the tabs are to the left");
 
@@ -82,6 +89,7 @@ try {
     await page.evaluate(() => window.tsps.home());
     await until(() => document.querySelector('[data-action="stop"]'));
     await page.click('[data-action="stop"]');
+    assert.equal(await page.$("[data-here]"), null, "a finger leaves no mark");
     await has("Night is falling");
     await has("The town sleeps");
     await has("Bob the Bold's progress");

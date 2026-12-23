@@ -337,6 +337,7 @@ async function main() {
     await sleep(500);
     shell("input gamepad keyevent KEYCODE_DPAD_DOWN");
     await until("the focus on the way forward", () => launcher.run("document.activeElement.dataset.action === 'start'"), 5_000, 200);
+    assert.notEqual(await launcher.run("getComputedStyle(document.activeElement, '::after').content"), "none", "the place of the controller is marked");
     screenshot("launcher-controller");
     shell("input gamepad keyevent KEYCODE_BUTTON_A");
     await until("starting by controller", async () => (await launcher.world()).state !== "stopped", 15_000, 200);
@@ -347,10 +348,8 @@ async function main() {
     shell(`am stack remove ${task}`);
     await until("the world to stop with the app", () => shellOr("ps -A -o NAME | grep tsps_node") === "", 60_000);
     say("swiping the app away stopped the world");
-    // Long gaps between two frames while a screen was in front, by the emulator's own count.
-    const gaps = shellOr("logcat -d -v time | grep app_time_stats").split("\n").map((line) => [line.slice(6, 14), Number(line.match(/max=([\d.]+)ms/)?.[1])]).filter(([, ms]) => ms > SLOW_MS);
-    say(`gaps in drawing over 5 s: ${gaps.map(([at, ms]) => `${Math.round(ms / 1000)} s until ${at}`).join(", ") || "none"}`);
-    say(`apps that did not answer: ${shellOr("logcat -b events -d | grep am_anr").split("\n").filter((line) => line.includes("tsps")).join("; ").slice(0, 400) || "none"}`);
+    const stuck = shellOr("logcat -b events -d | grep am_anr").split("\n").filter((line) => line.includes(APP));
+    if (stuck.length) say(`Android found the app not responding ${stuck.length} times: ${stuck[0].slice(0, 300)}`); // a busy emulator can do that
     say("done");
 }
 
