@@ -95,8 +95,8 @@ jobs:
         with:
           path: world/caches
           key: osrs-game-data-${{ hashFiles('server/target.txt') }}
-      - name: Boot, bot trial, save, restart (with the app's smallest memory setting)
-        run: node android/scripts/world-test.mjs --engine engine --data world --heap 1024 --out results/world.json
+      - name: Boot, bot trial, save, restart (with the app's own memory setting)
+        run: node android/scripts/world-test.mjs --engine engine --data world --heap 1536 --out results/world.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -243,6 +243,9 @@ jobs:
           nohup emulator -avd handheld -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 6144 -cores 4 > emulator.log 2>&1 &
           timeout 300 adb wait-for-device
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done'
+          # A system fresh from its first boot is still busy, and brings its own home screen to the front when it is done.
+          timeout 120 bash -c 'until adb shell dumpsys activity activities | grep -q "ResumedActivity.*[Ll]auncher"; do sleep 2; done'
+          sleep 20
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell 'dumpsys package com.google.android.webview | grep versionName | head -1'

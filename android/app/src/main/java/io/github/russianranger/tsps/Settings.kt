@@ -1,12 +1,11 @@
 package io.github.russianranger.tsps
 
-import android.app.ActivityManager
 import android.content.Context
 import org.json.JSONObject
 import java.security.SecureRandom
 
 /** What the player chose, kept on the device. The launcher owns it; the world gets a copy when it starts. */
-class Settings(private val context: Context) {
+class Settings(context: Context) {
     private val store = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     fun read(): JSONObject {
@@ -36,13 +35,7 @@ class Settings(private val context: Context) {
         .put("tutorial", false)
         .put("population", 25)
         .put("xpRate", 1)
-        .put("heapMb", if (memoryMb() < 7_000) 1024 else 1536)
-
-    private fun memoryMb(): Long {
-        val info = ActivityManager.MemoryInfo()
-        context.getSystemService(ActivityManager::class.java).getMemoryInfo(info)
-        return info.totalMem / Engine.MB
-    }
+        .put("heapMb", 1536) // the world alone needs some 760; with 1024 it dies before 100 bots
 
     companion object {
         private val EDITABLE = setOf("character", "ownerPowers", "tutorial", "population", "xpRate", "heapMb")

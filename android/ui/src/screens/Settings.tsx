@@ -5,7 +5,7 @@ import { request, saveSettings, useApp } from "../native/bridge";
 import type { Settings } from "../native/types";
 
 const RATES = [1, 5, 10, 50];
-const MEMORY = [1024, 1536, 2048];
+const MEMORY = [1536, 2048, 3072];
 
 const checkName = (name: string) => (/^[A-Za-z0-9][A-Za-z0-9 _-]{0,11}$/.test(name) ? null : "Use 1 to 12 letters, digits or spaces.");
 
@@ -33,7 +33,7 @@ export function SettingsScreen() {
                 <div className="stack roomy">
                     <Choice
                         name="Memory for the world" value={settings.heapMb} options={MEMORY.map((value) => ({ value, label: gigabytes(value) }))} onChange={(heapMb) => set({ heapMb })}
-                        hint={app && `This device has ${gigabytes(app.device.memoryMb)}. The game itself needs about 1 GB beside it.`}
+                        hint={app && `The most it may take. This device has ${gigabytes(app.device.memoryMb)}, and the game needs about 1\u00a0GB beside it.`}
                     />
                     <div className="field">
                         <span className="name">World panel</span>

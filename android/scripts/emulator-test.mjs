@@ -125,6 +125,41 @@ async function follow(page, state, limitMs) {
 
 const metricsLine = ({ metrics, device }) => `${metrics.bots} bots, ${metrics.players} players, tick avg ${metrics.tick.avg} p95 ${metrics.tick.p95} max ${metrics.tick.max} ms, rss ${Math.round(metrics.memory.rss / 1048576)} MB, device ${device.freeMb} MB free`;
 
+/** What Android knows about a failure: which screen is in front, why the app's processes ended, crashes, the world's log. */
+function diagnose() {
+    const section = (title, text, keep = 6000) => console.error(`\n--- ${title}\n${text.slice(-keep)}`);
+    section("in front", shellOr("dumpsys activity activities | grep -E 'topResumedActivity|ResumedActivity:|mFocusedApp'"));
+    section("processes", shellOr(`ps -A -o PID,PPID,RSS,NAME | grep -E 'tsps|webview'`));
+    section("why processes ended", shellOr(`dumpsys activity exit-info ${APP}`), 5000);
+    const events = shellOr("logcat -b events -d -v time").split("\n").filter((line) => /am_(kill|proc_died|crash|anr|low_memory)|wm_(set_resumed|pause|finish|task_to_front|task_moved|on_paused|on_stop|destroy)/.test(line) && /tsps|launcher|low_memory/i.test(line));
+    section("activities and processes, in order", events.slice(-40).map((line) => line.slice(0, 220)).join("\n"));
+    section("crashes", shellOr("logcat -b crash -d -v brief"));
+    section("the app's own log", shellOr(`logcat -d -v time --uid=$(pm list packages -U ${APP} | sed 's/.*uid://')`), 7000);
+    section("the world's log", shellOr(`run-as ${APP} sh -c 'ls -la files files/world files/engine; tail -n 40 files/world/logs/*.log'`));
+}
+
+/** Plays with a finger: closes the character creator, then taps the ground until the character has walked. */
+async function walk(game) {
+    const { width, height } = await game.run("({ width: innerWidth * devicePixelRatio, height: innerHeight * devicePixelRatio })");
+    const touch = (x, y) => shell(`input tap ${Math.round(width * x)} ${Math.round(height * y)}`);
+    const tile = () => game.run("(() => { const { playerEcs, controlledPlayerServerId } = window.osrsClient; const i = playerEcs.getIndexForServerId(controlledPlayerServerId); return [playerEcs.getX(i) >> 7, playerEcs.getY(i) >> 7].join(); })()");
+    touch(0.457, 0.869); // Confirm
+    await sleep(5000);
+    screenshot("game-look-chosen");
+    const from = await tile();
+    for (const [x, y] of [[0.3, 0.6], [0.4, 0.8], [0.62, 0.72], [0.5, 0.35]]) {
+        touch(x, y);
+        await sleep(6000);
+        const to = await tile();
+        if (to === from) continue;
+        say(`tapped the ground: walked from ${from} to ${to}`);
+        screenshot("game-walked");
+        return;
+    }
+    screenshot("game-did-not-walk");
+    throw new Error(`The character stayed at ${from} however the ground was tapped`);
+}
+
 async function main() {
     say(`${shell("getprop ro.product.model")}, Android ${shell("getprop ro.build.version.release")}, ${shell("getprop ro.product.cpu.abi")}, GLES ${shell("getprop ro.opengles.version")}`);
     adb("install", "-r", "-g", apk);
@@ -172,8 +207,7 @@ async function main() {
     say(`in the game ${((Date.now() - opened) / 1000).toFixed(0)} s after opening it; ${await game.run("document.querySelector('canvas')?.width + 'x' + document.querySelector('canvas')?.height + ' canvas, ' + innerWidth + 'x' + innerHeight + ' page, ' + (window.osrsClient.renderer?.constructor?.name ?? '?')")}`);
     await sleep(20_000);
     screenshot("game");
-    await sleep(15_000);
-    screenshot("game-later");
+    await walk(game);
     say(`client: ${await game.run("JSON.stringify({ state: window.osrsClient.gameState, fps: Math.round(window.osrsClient.renderer?.stats?.frameTimeFps ?? 0) })")}`);
     game.close();
 
@@ -246,9 +280,7 @@ try {
     await main();
 } catch (error) {
     try { screenshot("failure"); } catch { /* the emulator itself may be gone */ }
-    const log = shellOr("logcat -d -v brief -t 3000").split("\n").filter((line) => /tsps|AndroidRuntime|chromium|cr_|linker|DEBUG|libc|lowmemory|am_kill|ActivityManager: (Kill|Process)/i.test(line) && !/cr_media/.test(line));
-    console.error(log.slice(-160).map((line) => line.slice(0, 260)).join("\n"));
-    console.error(shellOr(`run-as ${APP} sh -c 'ls -la files files/world files/engine; tail -n 40 files/world/logs/*.log'`).slice(-6000));
+    diagnose();
     story.push(`FAILED: ${error.message}`);
     throw error;
 } finally {

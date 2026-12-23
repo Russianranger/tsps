@@ -66,6 +66,9 @@ settled, then measures a minute of ticks. *Comfortable* means 95 of 100 ticks wi
 *playable* within 400 ms with at most 1 in 100 late; anything else is *struggling*. The report the app shares has the
 device's free memory, temperature and the game's frame rate for each step.
 
+The world's JavaScript heap starts at about 760 MB and passes 1 GB with 100 bots, so its limit (Settings, *Memory for the
+world*) is 1.5 GB unless you raise it. The process takes a few hundred MB more than its heap.
+
 ## Build it yourself
 
 Needs Node.js 22.16 or later, JDK 17 and the Android SDK with an NDK (`ANDROID_HOME`).
