@@ -1,0 +1,268 @@
+/* The interface kit. Every surface is cut from the same stone: a square pixel (--u) of dark edge with its corners
+   missing, a lighter line along the top and a darker one along the bottom. Colours mean something: green is the way
+   forward (one button a screen), gold is where you are, red stops or warns. */
+
+@import "@fontsource/jacquard-24/latin-400.css";
+@import "@fontsource/grenze/latin-400.css";
+@import "@fontsource/grenze/latin-500.css";
+@import "@fontsource/grenze/latin-600.css";
+
+:root {
+    --u: 3px; /* set by main.tsx to whole pixels of the screen */
+    --deep: #141e2a;
+    --night: #1d2b3a;
+    --slab: #293c4f;
+    --slab-high: #3f566d;
+    --slab-low: #1a2836;
+    --edge: #0e161f;
+    --bone: #ece3cf;
+    --ash: #b4b5ab;
+    --gold: #e8b04a;
+    --green: #2a7049;
+    --green-high: #55ad78;
+    --green-low: #184a2f;
+    --red: #98363b;
+    --red-high: #cc6660;
+    --red-low: #5f2025;
+    --steel: #86a9bf;
+    --gap: 16px;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body, #app { height: 100%; margin: 0; }
+
+body {
+    background: var(--night);
+    color: var(--bone);
+    font: 400 18px/1.35 "Grenze", serif;
+    font-variant-numeric: tabular-nums lining-nums;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: manipulation;
+}
+
+h1, h2, h3, p { margin: 0; }
+
+h1 {
+    font: 400 42px/1 "Jacquard 24", serif;
+    letter-spacing: 0.01em;
+}
+
+h2 { font-weight: 600; font-size: 20px; line-height: 1.2; }
+
+.quiet { color: var(--ash); }
+.sprite { display: block; flex: none; }
+
+/* ---- surfaces ---- */
+
+.cut {
+    --face: var(--slab);
+    --high: var(--slab-high);
+    --low: var(--slab-low);
+    position: relative;
+    margin: var(--u);
+    background: var(--face);
+    box-shadow:
+        0 calc(var(--u) * -1) 0 0 var(--edge), 0 var(--u) 0 0 var(--edge),
+        calc(var(--u) * -1) 0 0 0 var(--edge), var(--u) 0 0 0 var(--edge),
+        inset 0 var(--u) 0 0 var(--high), inset 0 calc(var(--u) * -1) 0 0 var(--low);
+}
+
+.sunk {
+    --face: var(--deep);
+    --high: #0b121a;
+    --low: #22313f;
+}
+
+/* ---- where you are: four gold corners, for a controller as much as for a keyboard ---- */
+
+:focus { outline: none; }
+
+.focusable { position: relative; }
+
+.focusable:focus-visible::after {
+    --arm: calc(var(--u) * 4);
+    --bar: linear-gradient(var(--gold) 0 0);
+    content: "";
+    position: absolute;
+    inset: calc(var(--u) * -3);
+    pointer-events: none;
+    background:
+        var(--bar) 0 0 / var(--arm) var(--u), var(--bar) 0 0 / var(--u) var(--arm),
+        var(--bar) 100% 0 / var(--arm) var(--u), var(--bar) 100% 0 / var(--u) var(--arm),
+        var(--bar) 0 100% / var(--arm) var(--u), var(--bar) 0 100% / var(--u) var(--arm),
+        var(--bar) 100% 100% / var(--arm) var(--u), var(--bar) 100% 100% / var(--u) var(--arm);
+    background-repeat: no-repeat;
+    z-index: 2;
+}
+
+/* ---- buttons ---- */
+
+.button {
+    appearance: none;
+    border: 0;
+    border-radius: 0;
+    min-height: 46px;
+    padding: 8px 20px 10px;
+    color: var(--bone);
+    font: 600 20px/1.15 "Grenze", serif;
+    cursor: pointer;
+}
+
+.button.forward {
+    --face: var(--green);
+    --high: var(--green-high);
+    --low: var(--green-low);
+    min-height: 58px;
+    min-width: 148px;
+    padding: 8px 28px 11px;
+    font-size: 24px;
+}
+
+.button.danger { --face: var(--red); --high: var(--red-high); --low: var(--red-low); }
+
+.button:active:not(:disabled) {
+    transform: translateY(var(--u));
+    box-shadow:
+        0 calc(var(--u) * -1) 0 0 var(--edge), 0 var(--u) 0 0 var(--edge),
+        calc(var(--u) * -1) 0 0 0 var(--edge), var(--u) 0 0 0 var(--edge),
+        inset 0 var(--u) 0 0 var(--low);
+}
+
+.button:disabled { --face: #2a3743; --high: #33424f; --low: #232f3a; color: #8b959b; cursor: default; }
+
+/* ---- fields ---- */
+
+.field { display: grid; gap: 6px; align-content: start; }
+.field > .name { font-weight: 600; }
+.field > .hint { color: var(--ash); font-size: 16px; line-height: 1.25; }
+
+.text-input {
+    width: 100%;
+    max-width: 320px;
+    min-height: 44px;
+    padding: 6px 14px 8px;
+    border: 0;
+    border-radius: 0;
+    color: var(--bone);
+    font: 500 20px/1.2 "Grenze", serif;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.text-input::placeholder { color: #7f8b92; }
+.text-input:focus { box-shadow: 0 0 0 var(--u) var(--gold); }
+.problem { color: #f0a08f; font-size: 16px; }
+
+.choice { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.choice button {
+    appearance: none;
+    border: 0;
+    border-radius: 0;
+    min-width: 56px;
+    min-height: 44px;
+    padding: 6px 14px 8px;
+    color: var(--bone);
+    font: 500 18px/1.1 "Grenze", serif;
+    font-variant-numeric: tabular-nums lining-nums;
+    cursor: pointer;
+}
+
+.choice button[aria-checked="true"] { --face: var(--bone); --high: #fffaf0; --low: #b9ad93; color: #1a2430; font-weight: 600; }
+.choice button:disabled { color: #8b959b; }
+
+.toggle {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    width: 100%;
+    padding: 4px 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.toggle .words { flex: 1; }
+.toggle .words b { display: block; font-weight: 600; }
+.toggle .words span { color: var(--ash); font-size: 16px; line-height: 1.25; display: block; }
+.toggle .track { width: 60px; height: 28px; flex: none; }
+.toggle .knob { position: absolute; top: 0; left: 0; width: 28px; height: 28px; margin: 0; --face: #7d8991; --high: #a7b1b5; --low: #56626b; }
+.toggle[aria-checked="true"] .track { --face: #6b4d1d; }
+.toggle[aria-checked="true"] .knob { left: 32px; --face: var(--gold); --high: #ffdd93; --low: #a87525; }
+
+/* ---- progress: gold blocks, laid one after another ---- */
+
+.meter { height: calc(var(--u) * 5); overflow: hidden; }
+
+.meter > i {
+    position: absolute;
+    inset: var(--u) auto var(--u) 0;
+    background: repeating-linear-gradient(90deg, var(--gold) 0 calc(var(--u) * 3), transparent 0 calc(var(--u) * 4));
+}
+
+.meter.unknown > i { width: 30%; animation: search 1.8s steps(24) infinite; }
+@keyframes search { from { left: -30%; } to { left: 100%; } }
+
+/* ---- tables ---- */
+
+.table { width: 100%; border-collapse: collapse; }
+.table th { color: var(--ash); font-weight: 500; font-size: 16px; text-align: left; padding: 0 14px 6px 0; white-space: nowrap; }
+.table td { padding: 5px 14px 6px 0; vertical-align: middle; box-shadow: inset 0 1px 0 0 #3a4d60; }
+.table .number { text-align: right; white-space: nowrap; }
+.table th:last-child, .table td:last-child { padding-right: 0; }
+
+/* A share of a fixed budget, inside a table's cell. */
+.bar { position: relative; height: 14px; min-width: 90px; background: #1a2733; }
+.bar > i { position: absolute; inset: 0 auto 0 0; background: var(--steel); border-radius: 0 4px 4px 0; }
+
+.verdict { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.verdict.good .sprite { color: #7cc894; }
+.verdict.fair .sprite { color: var(--gold); }
+.verdict.bad .sprite { color: #ea8377; }
+
+/* ---- notes that come and go ---- */
+
+.toast {
+    position: fixed;
+    right: calc(18px + env(safe-area-inset-right));
+    top: calc(16px + env(safe-area-inset-top));
+    max-width: min(420px, 80vw);
+    padding: 10px 18px 12px;
+    z-index: 20;
+}
+
+.toast.wrong { --face: var(--red); --high: var(--red-high); --low: var(--red-low); }
+
+.veil { position: fixed; inset: 0; display: grid; place-items: center; background: rgb(10 16 23 / 0.78); z-index: 10; padding: 20px; }
+.dialog { width: min(640px, 100%); max-height: 100%; display: flex; flex-direction: column; gap: 14px; padding: 18px 20px 20px; }
+.dialog .body { overflow: auto; min-height: 0; }
+.dialog .actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+.raw {
+    margin: 0;
+    font: 13px/1.45 ui-monospace, "Droid Sans Mono", monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.scroll { overflow: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.scroll::-webkit-scrollbar { display: none; }
+
+@media (orientation: portrait) {
+    .extra { display: none; }
+    .table th, .table td { padding-right: 10px; }
+    .bar { min-width: 48px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .meter.unknown > i { animation: none; width: 100%; opacity: 0.5; }
+}

@@ -1,0 +1,42 @@
+{
+ "palette": {
+  "K": "#10241f",
+  "W": "#dcffd2",
+  "L": "#8fe08a",
+  "G": "#46ad5e",
+  "D": "#2a7f4c",
+  "S": "#1a5a3c",
+  "Y": "#f0c75a",
+  "O": "#b07a2c",
+  "R": "#8a4a35",
+  "B": "#5b2c26"
+ },
+ "rows": [
+  "..............KKKKKKKKK.",
+  "............KKWWWWWWLLK.",
+  "...........KWWWLLLLGGK..",
+  ".........KKWWLLGGGGDK...",
+  "........KWWLLGGGGDDK....",
+  ".......KWWLGGGGDDSK.....",
+  ".......KWLLGGDDDSK......",
+  "......KWWLGGDDSSK.......",
+  "......KWLGGDDSSK........",
+  ".....KWWLGDDSSK.........",
+  ".....KWLGGDDSK..........",
+  ".....KWLGDDSK...........",
+  ".KK..KWLGDSK............",
+  "KYYK.KWLGDSK............",
+  "KOYYKKLGDSK.............",
+  ".KOYYYLGDSK.............",
+  "..KKOOYYDSK.............",
+  "...KBOOYYYK.............",
+  "...KRKKOOYYK............",
+  "..KBRRK.KOOK............",
+  "..KBRK...KK.............",
+  ".KBRRK..................",
+  ".KYRK...................",
+  "KYYYK...................",
+  "KYYOK...................",
+  ".KKK...................."
+ ]
+}

@@ -61,7 +61,9 @@ for (const abi of option("abis", "arm64-v8a,x86_64").split(",")) {
     ]);
     const dynamic = run(path.join(tools, "bin", "llvm-readelf"), ["-d", path.join(folder, "libnode.so"), path.join(folder, "libtsps_node.so")]);
     const needed = [...new Set([...dynamic.matchAll(/\(NEEDED\).*\[(.+?)\]/g)].map((match) => match[1]))];
-    if (needed.includes("libc++_shared.so")) fs.copyFileSync(path.join(tools, "sysroot", "usr", "lib", triple, "libc++_shared.so"), path.join(folder, "libc++_shared.so"));
+    if (needed.includes("libc++_shared.so")) {
+        run(path.join(tools, "bin", "llvm-strip"), ["--strip-unneeded", "-o", path.join(folder, "libc++_shared.so"), path.join(tools, "sysroot", "usr", "lib", triple, "libc++_shared.so")]);
+    }
     const sizes = fs.readdirSync(folder).map((name) => `${name} ${(fs.statSync(path.join(folder, name)).size / 1048576).toFixed(1)} MB`);
     console.log(`[native] ${abi}: ${sizes.join(", ")}; needs ${needed.join(" ")}`);
 }

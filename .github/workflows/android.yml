@@ -55,7 +55,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: client/build
-          key: client-build-${{ hashFiles('client/**', 'server/plugins/interface/**', 'server/plugins/items/**', 'server/plugins/world/ContinuousMotion.FreeMovement.js', 'server/plugins/tools/adminpanel/**', 'server/plugins/modes/pvp/**', 'android/client.env') }}
+          key: client-build-${{ hashFiles('client/**', '!client/node_modules/**', '!client/build/**', 'server/plugins/interface/**', 'server/plugins/items/**', 'server/plugins/world/ContinuousMotion.FreeMovement.js', 'server/plugins/tools/adminpanel/**', 'server/plugins/modes/pvp/**', 'android/client.env') }}
       - name: Build the client for a local world
         if: steps.client.outputs.cache-hit != 'true'
         working-directory: client
@@ -164,7 +164,19 @@ jobs:
           path: android/build/download
           key: node-android-${{ hashFiles('android/node-runtime.json') }}
       - run: node android/scripts/build-native.mjs
-      - run: mkdir -p android/build/assets/ui && cp android/ui/placeholder.html android/build/assets/ui/index.html
+      - run: npm ci --prefix android
+      - name: Check, build and photograph the launcher's interface
+        run: |
+          npm run ui:check --prefix android
+          npm run ui:build --prefix android
+          node android/scripts/ui-shots.mjs --shots launcher-shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launcher-shots
+          path: launcher-shots/
+          if-no-files-found: ignore
+          retention-days: 14
       - run: ./gradlew --no-daemon :app:assembleDebug
         working-directory: android
       - run: ls -l android/app/build/outputs/apk/debug
@@ -210,9 +222,11 @@ jobs:
         run: |
           set -e
           PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-          (yes || true) | sdkmanager --install emulator platform-tools "$IMAGE" > sdk.log 2>&1 || (tail -30 sdk.log; exit 1)
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          (yes 2> /dev/null || true) | sdkmanager --install emulator platform-tools "$IMAGE" > sdk.log 2>&1 || (tail -30 sdk.log; exit 1)
           echo no | avdmanager create avd -n handheld -k "$IMAGE" > /dev/null
-          printf '%s\n' hw.lcd.width=720 hw.lcd.height=1280 hw.lcd.density=270 hw.ramSize=6144 hw.cpu.ncore=4 disk.dataPartition.size=10G hw.keyboard=yes hw.gpu.enabled=yes >> ~/.android/avd/handheld.avd/config.ini
+          printf '%s\n' hw.lcd.width=720 hw.lcd.height=1280 hw.lcd.density=270 hw.ramSize=6144 hw.cpu.ncore=4 disk.dataPartition.size=10G hw.keyboard=yes hw.gpu.enabled=yes >> "$ANDROID_AVD_HOME/handheld.avd/config.ini"
           nohup emulator -avd handheld -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 6144 -cores 4 > emulator.log 2>&1 &
           timeout 300 adb wait-for-device
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done'

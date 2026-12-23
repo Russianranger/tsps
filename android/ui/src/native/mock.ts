@@ -1,0 +1,141 @@
+// A pretend device, so the interface can be built and looked at in a browser on a PC (npm run ui).
+// ?world=stopped|first|downloading|starting|running|stopping|failed  &bots=0..100  &trial=running|done
+
+import type { Bot, Command, Hello, NativePort, Settings, Trial, TrialRow, World } from "./types";
+
+const TRADES = [
+    ["Trader", 3165, 3487], ["Squire", 3213, 3428], ["Pilgrim", 3222, 3218], ["Knight", 2964, 3380], ["Scout", 3087, 3496],
+    ["Logger", 3192, 3244], ["Logger", 3086, 3237], ["Angler", 3087, 3227], ["Miner", 3286, 3368], ["Miner", 3284, 3370],
+] as const;
+
+const wobble = (value: number, share = 0.2) => value * (1 - share / 2 + Math.random() * share);
+
+function metricsFor(bots: number, players: number, uptimeMs: number): NonNullable<World["metrics"]> {
+    const avg = wobble(4 + bots * 1.4);
+    return {
+        players, bots, npcs: 2535, cpu: Number((avg / 600 + 0.05).toFixed(2)), uptimeMs,
+        tick: { count: 8, avg: Number(avg.toFixed(1)), p50: Math.round(avg), p95: Math.round(avg * 1.5), max: Math.round(avg * 2.1), late: 0 },
+        memory: { rss: (1180 + bots * 4.3) * 1048576, heapUsed: (640 + bots * 4) * 1048576, heapTotal: 1200 * 1048576 },
+    };
+}
+
+const device = () => ({ freeMb: Math.round(wobble(4200, 0.1)), lowMemory: false, thermal: 1, batteryPercent: 71, batteryCelsius: 33.4, charging: false });
+
+function trialRow(target: number): TrialRow {
+    const metrics = metricsFor(target, 1, 0);
+    const slow = target >= 100 ? 5.4 : target >= 50 ? 2.6 : 1.4;
+    const tick = { ...metrics.tick, avg: Math.round(metrics.tick.avg * slow), p95: Math.round(metrics.tick.p95 * slow), max: Math.round(metrics.tick.max * slow), count: 100 };
+    return {
+        ...metrics, target, seconds: 60, tick, memory: { ...metrics.memory, peakRss: metrics.memory.rss * 1.06 }, failing: 0, errors: [],
+        verdict: tick.p95 <= 200 ? "comfortable" : tick.p95 <= 400 ? "playable" : "struggling", device: { ...device(), gameFps: 30 - Math.round(target / 25) },
+    };
+}
+
+export function createMock(): NativePort {
+    const query = new URLSearchParams(location.search);
+    const wanted = query.get("world") ?? "stopped";
+    let players = 0;
+    let bots = Number(query.get("bots") ?? 25);
+    let settings: Settings = { character: "Wayfarer", ownerPowers: true, tutorial: false, population: bots, xpRate: 1, heapMb: 1536 };
+    let world: World = { state: "stopped" };
+    let hasGameData = wanted !== "first" && wanted !== "downloading";
+    let run = 0;
+
+    const tell = (message: unknown) => setTimeout(() => port.onmessage?.({ data: JSON.stringify(message) }), 0);
+    const show = (patch: Partial<World>) => tell({ event: "world", data: (world = { ...world, ...patch }) });
+    const log = (...lines: string[]) => tell({ event: "log", data: { fromStart: false, lines } });
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    async function start() {
+        const mine = ++run;
+        const gone = () => mine !== run;
+        world = { state: "starting", phase: "installing", done: 0, total: 204e6, trial: world.trial };
+        show({});
+        for (const [phase, total, steps] of [["installing", 204e6, 14], ...(hasGameData ? [] : [["downloading", 215336364, 40], ["unpacking", 226e6, 10]] as const)] as const) {
+            for (let step = 0; step <= steps; step++) {
+                if (gone()) return;
+                show({ phase, done: Math.round((total * step) / steps), total });
+                await pause(120);
+            }
+        }
+        hasGameData = true;
+        show({ phase: "loading", done: undefined, total: undefined });
+        log("[CacheLoader] Loaded 34 indices", "[Plugins] 412 plugins loaded", "[World] Spawned 2535 NPCs");
+        await pause(4500);
+        if (gone()) return;
+        running();
+    }
+
+    function running() {
+        show({ state: "running", phase: undefined, since: Date.now(), ready: { bootMs: 14200 }, metrics: metricsFor(bots, players, 0), device: device() });
+    }
+
+    async function trial(steps: number[]) {
+        const rows: TrialRow[] = [];
+        const say = (patch: Partial<Trial>) => show({ trial: { state: "running", steps, index: 0, target: 0, phase: "arriving", progress: 0, rows, ...patch } });
+        for (const [index, target] of steps.entries()) {
+            bots = target;
+            for (let step = 0; step <= 10; step++) {
+                say({ index, target, phase: step < 3 ? "settling" : "measuring", progress: step < 3 ? 0 : (step - 2) / 8 });
+                await pause(350);
+            }
+            rows.push(trialRow(target));
+        }
+        show({ trial: { state: "done", steps, index: steps.length - 1, target: steps.at(-1)!, phase: "measuring", progress: 1, rows, finishedAt: Date.now() } });
+    }
+
+    const botList = (): Bot[] => Array.from({ length: bots }, (_, index) => {
+        const [name, x, y] = TRADES[index % TRADES.length];
+        return { username: `${name} ${1000 + ((index * 7919) % 9000)}`, at: { x: x + (index % 5), y: y + (index % 3) }, script: /Trader|Squire|Pilgrim|Knight|Scout/.test(name) ? "roam" : "gather", status: "running its script", error: null };
+    });
+
+    function command(asked: Command) {
+        if (asked.cmd === "population") { bots = asked.count; setTimeout(() => show({ metrics: metricsFor(bots, players, 0) }), 700); }
+        else if (asked.cmd === "bots") show({ bots: botList() });
+        else if (asked.cmd === "trial") void trial(asked.steps);
+        else show({ trial: { ...world.trial!, state: "cancelled" } });
+    }
+
+    const answers: Record<string, (args: never) => unknown> = {
+        hello: (): Hello => ({
+            app: {
+                version: "0.1.0", engine: { id: "18c3f0a9d2b47e61", commit: "cd426abb", cacheTarget: "osrs-243_2026-12-09", bytes: 204e6 }, hasGameData,
+                device: { model: "AYN Thor", android: "13", chip: "QCS8550", memoryMb: 11400, cores: 8 }, webView: "146.0.7680.31",
+            },
+            settings, world, lines: ["[Server] Offline world", "[Server] Loading plugins"], game: false,
+        }),
+        save: (patch: Partial<Settings>) => (settings = { ...settings, ...patch }),
+        start: () => void start(),
+        stop: () => { run++; show({ state: "stopping", phase: undefined }); setTimeout(() => show({ state: "stopped", metrics: undefined, bots: undefined }), 2500); },
+        command,
+        play: () => { players = 1; tell({ event: "game", data: true }); },
+        gameLines: () => [],
+        copy: ({ text }: { text: string }) => console.log(text),
+        share: ({ name, text }: { name: string; text: string }) => console.log(name, text),
+    };
+
+    const port: NativePort = {
+        onmessage: null,
+        postMessage(text) {
+            const { id, method, args } = JSON.parse(text);
+            try {
+                tell({ id, result: answers[method]?.(args as never) ?? null });
+            } catch (error) {
+                tell({ id, error: (error as Error).message });
+            }
+        },
+    };
+
+    setInterval(() => { if (world.state === "running") show({ metrics: metricsFor(bots, players, Date.now() - (world.since ?? 0)), device: device() }); }, 5000);
+    if (query.get("trial")) {
+        const steps = [0, 25, 50, 100];
+        const finished = query.get("trial") === "done";
+        world.trial = { state: finished ? "done" : "running", steps, index: 2, target: 50, phase: "measuring", progress: 0.4, rows: steps.slice(0, finished ? 4 : 2).map(trialRow), finishedAt: Date.now() };
+    }
+    if (wanted === "running") { players = 1; running(); }
+    else if (wanted === "starting") world = { state: "starting", phase: "loading", trial: world.trial };
+    else if (wanted === "downloading") world = { state: "starting", phase: "downloading", done: 96e6, total: 215336364 };
+    else if (wanted === "stopping") world = { state: "stopping" };
+    else if (wanted === "failed") world = { state: "failed", message: "The game data could not be downloaded: there is no internet connection" };
+    return port;
+}

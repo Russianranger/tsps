@@ -1,0 +1,44 @@
+// node --test android/ui/test/*.test.mjs   (npm run ui:check does it)
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { build } from "esbuild";
+
+/** Compiles one module of the interface and loads it. */
+async function load(file, globals = {}) {
+    const { outputFiles } = await build({ entryPoints: [new URL(`../src/${file}`, import.meta.url).pathname], bundle: true, write: false, format: "esm", platform: "node", logLevel: "silent" });
+    Object.assign(globalThis, globals);
+    return import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString("base64")}`);
+}
+
+const box = (left, top, width, height) => ({ x: left, y: top, left, top, width, height, right: left + width, bottom: top + height });
+
+test("a D-pad goes to the nearest control straight ahead", async () => {
+    const { distance } = await load("kit/focus.ts");
+    const from = box(100, 100, 50, 40);
+    assert.equal(distance(from, box(100, 160, 50, 40), [0, -1]), null, "what is below is not above");
+    assert.ok(distance(from, box(100, 160, 50, 40), [0, 1]) < distance(from, box(300, 150, 50, 40), [0, 1]), "straight down beats down and aside");
+    assert.ok(distance(from, box(0, 160, 600, 40), [0, 1]) < distance(from, box(200, 155, 50, 40), [0, 1]), "a wide control below counts as straight ahead");
+});
+
+test("a place is named by the town it is in, or near", async () => {
+    const { placeOf } = await load("places.ts");
+    assert.equal(placeOf({ x: 3164, y: 3490 }), "Grand Exchange");
+    assert.equal(placeOf({ x: 3029, y: 3267 }), "Near Port Sarim");
+    assert.equal(placeOf({ x: 1200, y: 3000 }), "Far from town");
+});
+
+test("a report says what ran, where, and how it went", async () => {
+    const { report } = await load("report.ts");
+    const tick = { count: 100, avg: 37.3, p50: 35, p95: 65, max: 199, late: 0 };
+    const text = report({
+        ready: true, gameOpen: false, lines: ["[Server] up"],
+        app: { version: "0.1.9", engine: { id: "abc", commit: "0123456789abcdef", cacheTarget: "osrs-243_2026-12-09", bytes: 1 }, hasGameData: true, device: { model: "AYN Thor", android: "13", chip: "QCS8550", memoryMb: 11400, cores: 8 }, webView: "146" },
+        settings: { character: "Wayfarer", ownerPowers: true, tutorial: false, population: 25, xpRate: 1, heapMb: 1536 },
+        world: { state: "running", ready: { bootMs: 14200 }, trial: { state: "done", steps: [25], index: 0, target: 25, phase: "measuring", progress: 1, rows: [{ target: 25, bots: 25, players: 1, seconds: 60, tick, cpu: 0.2, memory: { rss: 1, heapUsed: 1, heapTotal: 1, peakRss: 1490 * 1048576 }, failing: 0, errors: [], verdict: "comfortable", device: { freeMb: 4100, lowMemory: false, thermal: 1, batteryPercent: 70, batteryCelsius: 33.4, charging: false, gameFps: 30 } }] } },
+    });
+    assert.match(text, /AYN Thor, Android 13, QCS8550/);
+    assert.match(text, /started in 14\.2 s/);
+    assert.match(text, /\b25\s+37\.3\s+65\s+199\s+0%\s+0\.2\s+1490\s+4100\s+30\s+1\s+33\.4/);
+    assert.match(text, /World log\n\[Server\] up/);
+    assert.doesNotMatch(text, /Wayfarer|password/i, "nothing personal in it");
+});

@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -105,6 +106,17 @@ class LauncherActivity : Activity() {
     @Deprecated("Android 13's replacement needs targetSdk 34 behaviour this app does not use")
     override fun onBackPressed() {
         page.evaluateJavascript("window.tspsBack?.() === true") { handled -> if (handled != "true") moveTaskToBack(true) }
+    }
+
+    /** The shoulder buttons of a controller turn the page's tabs. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val step = when (event.keyCode) {
+            KeyEvent.KEYCODE_BUTTON_L1 -> -1
+            KeyEvent.KEYCODE_BUTTON_R1 -> 1
+            else -> return super.dispatchKeyEvent(event)
+        }
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) page.evaluateJavascript("window.tspsTab?.($step)", null)
+        return true
     }
 
     private fun onWorld(state: JSONObject) {

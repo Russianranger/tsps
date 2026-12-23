@@ -2,7 +2,7 @@
 /**
  * Plays the packaged world with its real web client, in Chrome dressed as the app's WebView: loads the client from
  * the world's own file server, signs a new character in through the URL as the app does, and checks it is in the
- * world and saved. Takes screenshots on the way.
+ * world and saved, with no other host within reach: the game must work without internet. Takes screenshots on the way.
  *
  *   node android/scripts/client-test.mjs --engine android/build/payload --data <folder> --shots <folder>
  */
@@ -28,7 +28,8 @@ try {
     const ready = await world.waitFor((event) => event.type === "ready", 5 * 60_000);
     browser = await puppeteer.launch({
         executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome", headless: "new",
-        args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required"],
+        args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required",
+            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
     });
     const page = await browser.newPage();
     await page.setUserAgent("Mozilla/5.0 (Linux; Android 13; AYN Thor Build/TQ3A.230901.001; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/146.0.0.0 Mobile Safari/537.36");
@@ -73,7 +74,7 @@ try {
         console.log(`Server: ${metrics.players} player, ${metrics.bots} bots, tick avg ${metrics.tick.avg} p95 ${metrics.tick.p95} max ${metrics.tick.max} ms`);
     } finally {
         await shoot("9-last").catch(() => {});
-        console.log(`Outside hosts asked for: ${[...outside].join(", ") || "none"}`);
+        console.log(`Outside hosts asked for, in vain: ${[...outside].join(", ") || "none"}`);
         console.log(`Failed requests: ${[...new Set(failed)].slice(0, 12).join("\n  ") || "none"}`);
         console.log(`Console (${console_.length}):\n  ${[...new Set(console_)].slice(0, 45).join("\n  ")}`);
     }

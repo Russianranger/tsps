@@ -4,7 +4,20 @@
   "private": true,
   "description": "Tools and launcher interface of the TSPS Android app",
   "type": "module",
+  "scripts": {
+    "ui": "node ui/build.mjs --serve",
+    "ui:build": "node ui/build.mjs",
+    "ui:check": "tsc -p ui && node --test ui/test/*.test.mjs"
+  },
   "devDependencies": {
-    "puppeteer-core": "^24.0.0"
+    "@fontsource/grenze": "^5.0.0",
+    "@fontsource/jacquard-24": "^5.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "esbuild": "^0.25.0",
+    "puppeteer-core": "^24.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.7.0"
   }
 }
