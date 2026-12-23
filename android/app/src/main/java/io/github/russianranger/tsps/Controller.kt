@@ -60,7 +60,8 @@ class Controller(
         if (layouts.remove(id) != null) letGo()
     }
 
-    private fun layoutOf(id: Int, device: InputDevice?) = layouts.getOrPut(id) { PadLayout(device).also(onFirstUse) }
+    /** A controller that has just gone may still have a last word, but is no longer known. */
+    private fun layoutOf(id: Int, device: InputDevice?) = layouts.getOrPut(id) { PadLayout(device).also { if (device != null) onFirstUse(it) } }
 
     /** The screen is no longer in front: no button, key or stick may stay as it is. */
     fun letGo() {

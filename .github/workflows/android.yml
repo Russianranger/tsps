@@ -245,10 +245,12 @@ jobs:
           booted
           # The processor does all the drawing here. Android has a setting for such devices, or it takes a slow app for a
           # dead one and ends it; it is read when the system starts.
-          adb root; sleep 5; timeout 60 adb wait-for-device
+          timeout 90 bash -c 'until adb root; do sleep 3; done'
+          sleep 5; timeout 60 adb wait-for-device
           adb shell 'setprop ro.hw_timeout_multiplier 10; setprop sys.boot_completed 0; stop; start'
           booted
-          adb unroot; sleep 5; timeout 60 adb wait-for-device
+          timeout 90 bash -c 'until adb unroot; do sleep 3; done'
+          sleep 5; timeout 60 adb wait-for-device
           echo "Android waits $(adb shell getprop ro.hw_timeout_multiplier) times as long for an app"
           # A system fresh from its first boot is still busy, and brings its own home screen to the front when it is done.
           timeout 120 bash -c 'until adb shell dumpsys activity activities | grep -q "ResumedActivity.*[Ll]auncher"; do sleep 2; done'

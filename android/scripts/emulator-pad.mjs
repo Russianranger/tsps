@@ -286,7 +286,7 @@ export async function playWithController(game, launcher, kind) {
         await soon("Shift", (now) => now.shift);
         pad.unplug();
         await soon("Shift let go", (now) => !now.shift);
-        await sleep(1000);
+        await until("the camera's rest", async () => await game.run(TURNING) === 0, 10_000, 200);
         const turning = await game.run(TURNING);
         assert.equal(turning, 0, `the camera still turns by ${turning}`);
         return "nothing stays held";

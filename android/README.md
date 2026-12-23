@@ -69,8 +69,8 @@ which, and changes them.
 
 [`controls.json`](app/src/main/assets/controls.json) lists everything a button can do and what each does to begin with,
 for the app and for that screen, so **a new action** for a key is one line there. `key` is Android's code for it and
-`scan` Linux's number for its place on a keyboard; a web page asks for both. The panels have no key in the client's
-mobile layout, or one that the game's settings can change, so `game` calls a function of `pad.js` instead.
+`scan` Linux's number for its place on a keyboard; a web page asks for both. In the client's mobile layout no key opens
+a panel or the world map, so `game` calls a function of `pad.js` for those instead.
 
 - `Pad.kt` and `PadLayout.kt` find out what a controller is doing, whichever way its maker built it; `Controller.kt` does
   what its buttons are set to.
