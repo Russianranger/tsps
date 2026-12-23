@@ -66,7 +66,7 @@ class Page {
             const pid = processOf(part);
             if (!pid) continue;
             adb("forward", `tcp:${PORT + index}`, `localabstract:webview_devtools_remote_${pid}`);
-            pages.push(...await fetch(`http://127.0.0.1:${PORT + index}/json/list`).then((answer) => answer.json()).catch(() => []));
+            pages.push(...await fetch(`http://127.0.0.1:${PORT + index}/json/list`, { signal: AbortSignal.timeout(5_000) }).then((answer) => answer.json()).catch(() => []));
         }
         return pages.filter((page) => page.type === "page");
     }
