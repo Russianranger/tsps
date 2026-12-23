@@ -79,10 +79,10 @@ const TALK = [231, 217, 219, 193, 229, 11];
 const open = (page) => page.evaluate(`[...window.osrsClient.widgetManager.interfaceParents.values()].map((parent) => parent?.group).filter((group) => ${JSON.stringify(TALK)}.includes(group))`);
 
 /** Right clicks over the page until the client's menu has `pattern`; where that is and what the menu says. */
-async function under(page, pattern, turns = 1) {
+async function under(page, pattern, turns = 1, [left, top, right, bottom, step] = [60, 70, 560, 390, 26]) {
     const seen = new Set();
     for (let turn = 0; turn < turns; turn++) {
-        for (let y = 70; y < 390; y += 26) for (let x = 60; x < 560; x += 26) {
+        for (let y = top; y < bottom; y += step) for (let x = left; x < right; x += step) {
             await page.mouse.click(x, y, { button: "right", delay: 60 });
             await sleep(180);
             const offers = await page.evaluate(() => {
@@ -184,10 +184,11 @@ await visit("powers", { ownerPowers: true }, async ({ page, panel, look, shoot }
     say(`through the portal to ${await page.evaluate(TILE)}`);
     await shoot("back");
 
+    await command(page, "::mortal"); // or the scorpions have him again meanwhile
     say(JSON.stringify(await panel("/api/players/action?name=Wayfarer", { action: "teleport", x: 3299, y: 3306, z: 0 })));
     await sleep(5000);
     await shoot("grave");
-    const grave = await under(page, /^(Loot|Check) /, 2);
+    const grave = await under(page, /^(Loot|Check) /, 3, [170, 120, 500, 330, 14]);
     if (!grave) throw new Error("no grave");
     await page.mouse.click(grave.x, grave.y, { button: "right", delay: 80 });
     await sleep(1200);
