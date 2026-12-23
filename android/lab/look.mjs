@@ -78,22 +78,28 @@ const texts = (page, groups) => page.evaluate((groups) => {
 const TALK = [231, 217, 219, 193, 229, 11];
 const open = (page) => page.evaluate(`[...window.osrsClient.widgetManager.interfaceParents.values()].map((parent) => parent?.group).filter((group) => ${JSON.stringify(TALK)}.includes(group))`);
 
-/** Moves the mouse over the page until the client offers `pattern` there. */
-async function under(page, pattern) {
+/** Right clicks over the page until the client's menu has `pattern`; where that is and what the menu says. */
+async function under(page, pattern, turns = 1) {
     const seen = new Set();
-    for (let turn = 0; turn < 4; turn++) {
-        for (let y = 60; y < 390; y += 22) for (let x = 40; x < 520; x += 22) {
-            await page.mouse.move(x, y);
-            await sleep(110);
-            const offers = await page.evaluate(() => (window.osrsClient.menuEntries ?? []).map(({ option, targetName }) => `${option} ${targetName ?? ""}`.trim()));
+    for (let turn = 0; turn < turns; turn++) {
+        for (let y = 70; y < 390; y += 26) for (let x = 60; x < 560; x += 26) {
+            await page.mouse.click(x, y, { button: "right", delay: 60 });
+            await sleep(180);
+            const offers = await page.evaluate(() => {
+                const client = window.osrsClient;
+                const entries = (client.menuPinnedEntries ?? client.menuEntries ?? []).map(({ option, targetName }) => `${option} ${targetName ?? ""}`.replace(/<[^>]*>/g, "").trim());
+                client.menuOpen = false;
+                client.menuPinnedEntries = undefined;
+                client.menuEntries = [];
+                return entries;
+            });
             for (const offer of offers) seen.add(offer);
-            if (offers.some((offer) => pattern.test(offer))) return { x, y, offers };
+            if (offers.some((offer) => pattern.test(offer))) { say(`found at ${x},${y}: ${offers.join(", ")}`); return { x, y, offers }; }
         }
-        await page.keyboard.down("ArrowLeft");
-        await sleep(1500);
-        await page.keyboard.up("ArrowLeft");
+        if (turn + 1 < turns) { await page.keyboard.down("ArrowLeft"); await sleep(1500); await page.keyboard.up("ArrowLeft"); }
     }
-    throw new Error(`Nothing offers ${pattern}: ${[...seen].join(", ")}`);
+    say(`nothing offers ${pattern}: ${[...seen].join(", ")}`);
+    return null;
 }
 async function command(page, text) {
     await page.keyboard.type(text, { delay: 80 });
@@ -135,10 +141,6 @@ await visit("powers", { ownerPowers: true }, async ({ page, panel, look, shoot }
     if (await page.evaluate(MAP)) { await page.evaluate("tspsGame.worldMap()"); await sleep(2000); }
 
     say(`carries ${await page.evaluate(PACK)}`);
-    await command(page, "::mortal");
-    await fight(page, panel, shoot, { ms: 25_000 });
-    await shoot("not-mortal");
-    await command(page, "::mortal");
     const health = await fight(page, panel, shoot, { ms: 240_000 });
     if (health.at(-1) > 0) throw new Error("he lives");
     await sleep(2000);
@@ -153,14 +155,13 @@ await visit("powers", { ownerPowers: true }, async ({ page, panel, look, shoot }
         if (!groups.length) { quiet++; await sleep(1200); continue; }
         quiet = 0;
         if (!groups.includes(219)) {
-            if (steps < 60) say(`  ${groups} ${said.map(({ text }) => text).join(" | ").slice(0, 150)}`);
+            if (steps < 0) say(`  ${groups} ${said.map(({ text }) => text).join(" | ").slice(0, 150)}`);
             await page.keyboard.press("Space");
             await sleep(1300);
             continue;
         }
         const next = said.find(({ text }) => !/<str>|Select an option/.test(text));
-        say(`  choices: ${said.map(({ text, x, y, where }) => `${text} (${where} at ${Math.round(x)},${Math.round(y)})`).join(" | ")}`);
-        await shoot(`choices-${steps}`);
+        if (steps < 0) say(`  choices: ${said.map(({ text, x, y, where }) => `${text} (${where} at ${Math.round(x)},${Math.round(y)})`).join(" | ")}`);
         await page.mouse.move(next.x, next.y);
         await sleep(250);
         await page.mouse.down();
@@ -170,12 +171,12 @@ await visit("powers", { ownerPowers: true }, async ({ page, panel, look, shoot }
         if (JSON.stringify(await open(page)) === JSON.stringify(groups) && (await texts(page, groups)).some(({ text }) => text === next.text)) { say(`  the click did nothing; key ${said.indexOf(next)}`); await page.keyboard.press(String(said.indexOf(next))); await sleep(1500); }
     }
     await shoot("told");
-    const portal = await under(page, /portal/i);
-    say(`the portal is at ${portal.x},${portal.y}: ${portal.offers.join(", ")}`);
+    await page.evaluate("tspsGame.panel(4)"); // puts the panel that Death opened away
+    await sleep(1000);
+    let portal = await under(page, /portal/i, 4);
+    if (!portal) throw new Error("no portal");
     await shoot("portal");
-    await page.mouse.down();
-    await sleep(80);
-    await page.mouse.up();
+    await page.mouse.click(portal.x, portal.y, { delay: 80 });
     for (let tries = 0; tries < 30 && !/^3[012]\d\d,3[12]\d\d$/.test(await page.evaluate(TILE)); tries++) await sleep(1000);
     await sleep(4000);
     say(`through the portal to ${await page.evaluate(TILE)}`);
@@ -184,21 +185,21 @@ await visit("powers", { ownerPowers: true }, async ({ page, panel, look, shoot }
     say(JSON.stringify(await panel("/api/players/action?name=Wayfarer", { action: "teleport", x: 3299, y: 3306, z: 0 })));
     await sleep(5000);
     await shoot("grave");
-    const grave = await under(page, /^Loot/);
-    say(`the grave is at ${grave.x},${grave.y}: ${grave.offers.join(", ")}`);
-    await page.mouse.click(grave.x, grave.y, { button: "right" });
-    await sleep(1500);
+    const grave = await under(page, /^(Loot|Check) /, 2);
+    if (!grave) throw new Error("no grave");
+    await page.mouse.click(grave.x, grave.y, { button: "right", delay: 80 });
+    await sleep(1200);
     await shoot("grave-menu");
-    await page.mouse.move(grave.x, grave.y - 60);
-    await sleep(500);
-    const loot = await under(page, /^Loot/);
-    // Loot by the client's own way: its left click may be Check.
-    say(`pressing Loot: ${await page.evaluate(() => { const { npcEcs } = window.osrsClient; const all = []; npcEcs.forEachActive((id) => all.push([npcEcs.getServerId(id), npcEcs.getNpcTypeId(id)])); return JSON.stringify(all); })}, offers ${loot.offers.join(", ")}`);
-    await page.mouse.down();
-    await sleep(80);
-    await page.mouse.up();
+    await page.evaluate(() => { Object.assign(window.osrsClient, { menuOpen: false, menuPinnedEntries: undefined, menuEntries: [] }); });
+    await sleep(400);
+    await page.mouse.click(grave.x, grave.y, { delay: 80 });
     await sleep(6000);
     await shoot("grave-pressed");
+    const groups = await page.evaluate("[...window.osrsClient.widgetManager.interfaceParents.values()].map((parent) => parent?.group).filter((group) => group > 0)");
+    const words = await texts(page, groups);
+    say(`groups ${groups.join()}: ${words.filter(({ text }) => /take|grave|fee|free|item|collect/i.test(text)).map(({ text, where, x, y }) => `${text.slice(0, 60)} (${where} at ${Math.round(x)},${Math.round(y)})`).join(" | ")}`);
+    const take = words.find(({ text }) => /take all|take-all|take everything|take/i.test(text));
+    if (take) { await page.mouse.click(take.x, take.y, { delay: 80 }); await sleep(4000); await shoot("grave-taken"); }
     say(`carries ${await page.evaluate(PACK)}, at ${await page.evaluate(TILE)}; ${JSON.stringify(await look())}`);
 });
 await visit("plain", { ownerPowers: false }, async ({ page, panel, look, shoot }) => {
