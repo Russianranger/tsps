@@ -15,12 +15,12 @@ const PORT = 9333;
 const run = (...command) => execFileSync(command[0], command.slice(1), { encoding: "utf8", maxBuffer: 1 << 28 });
 const world = startWorld({ engine: path.resolve(option("engine")), data: path.resolve(option("data")), config: { owner: "Wayfarer", population: Number(option("population", 25)), tutorial: false } });
 const ready = await world.waitFor((event) => event.type === "ready", 5 * 60_000);
-/** The first way of drawing in which this build has WebGL 2. */
+/** The first way of drawing in which this build has WebGL 2: Debian leaves out the browser's own drawing by processor. */
 async function open() {
-    for (const drawing of [["--use-gl=angle", "--use-angle=swiftshader"], ["--use-gl=swiftshader"], ["--use-gl=egl"], ["--use-gl=angle", "--use-angle=gl-egl"], ["--use-gl=desktop"]]) {
-        run("docker", "run", "-d", "--name", "browser", "--network", "host", "--shm-size", "2g", image, "chromium", "--no-sandbox", "--headless", "--disable-gpu-sandbox",
-            ...drawing, "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required",
-            "--enable-logging=stderr", `--remote-debugging-port=${PORT}`, "--remote-allow-origins=*", "about:blank");
+    const ways = ["--use-gl=angle --use-angle=gl", "--use-gl=egl", "--use-gl=angle --use-angle=gl-egl", "--use-gl=angle --use-angle=vulkan --enable-features=Vulkan", "--use-gl=desktop", "--use-gl=angle --use-angle=gles-egl"];
+    for (const way of ways) {
+        run("docker", "run", "-d", "--name", "browser", "--network", "host", "--shm-size", "2g", image, "sh", "-c",
+            `Xvfb :99 -screen 0 1280x800x24 -nolisten tcp & sleep 2; DISPLAY=:99 exec chromium --no-sandbox --no-first-run --disable-gpu-sandbox ${way} --ignore-gpu-blocklist --disable-gpu-driver-bug-workarounds --autoplay-policy=no-user-gesture-required --enable-logging=stderr --remote-debugging-port=${PORT} '--remote-allow-origins=*' about:blank`);
         let version = null;
         for (let tries = 0; !version; tries++) {
             version = await fetch(`http://127.0.0.1:${PORT}/json/version`).then((answer) => answer.json()).catch(() => null);
@@ -29,9 +29,11 @@ async function open() {
         }
         const listed = (await fetch(`http://127.0.0.1:${PORT}/json/list`).then((answer) => answer.json())).find((page) => page.type === "page");
         const page = await Inspector.open(listed.webSocketDebuggerUrl);
-        const gl = await page.run("(() => { const gl = document.createElement('canvas').getContext('webgl2'); return gl && gl.getParameter(gl.VERSION); })()");
-        console.log(`${version.Browser}, ${drawing.join(" ")}: ${gl ?? "no WebGL 2"}`);
+        const gl = await page.run("(() => { const gl = document.createElement('canvas').getContext('webgl2'); return gl && gl.getParameter(gl.VERSION) + ' ' + gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER); })()");
+        console.log(`${version.Browser}, ${way}: ${gl ?? "no WebGL 2"}`);
         if (gl) return page;
+        console.log(run("sh", "-c", "docker logs browser 2>&1 | grep -iE 'gl|vulkan|gpu|angle' | tail -8"));
+        page.onCrash = () => {};
         page.socket.close();
         run("docker", "rm", "-f", "browser");
     }
