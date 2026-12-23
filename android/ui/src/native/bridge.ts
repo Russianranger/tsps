@@ -56,7 +56,12 @@ export function request<M extends keyof Requests>(
 }
 
 function onNews(news: News): void {
-    if (news.event === "world") change({ world: news.data });
+    if (news.event === "world") {
+        change({ world: news.data });
+        // The app says whether the game data is there only once, when the page opens; loading it settles the question.
+        const { app } = state;
+        if (app && !app.hasGameData && (news.data.phase === "loading" || news.data.state === "running")) change({ app: { ...app, hasGameData: true } });
+    }
     else if (news.event === "game") change({ gameOpen: news.data });
     else change({ lines: [...(news.data.fromStart ? [] : state.lines), ...news.data.lines].slice(-KEPT_LINES) });
 }

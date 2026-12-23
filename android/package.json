@@ -7,7 +7,8 @@
   "scripts": {
     "ui": "node ui/build.mjs --serve",
     "ui:build": "node ui/build.mjs",
-    "ui:check": "tsc -p ui && node --test ui/test/*.test.mjs"
+    "ui:check": "tsc -p ui && node --test ui/test/*.test.mjs",
+    "ui:test": "node scripts/ui-test.mjs"
   },
   "devDependencies": {
     "@fontsource/grenze": "^5.0.0",

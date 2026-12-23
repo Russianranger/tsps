@@ -1,0 +1,97 @@
+# TSPS for Android (test app)
+
+One app that holds the whole game: the server, its townsfolk and the web client, on the device, without internet after
+the first start. It is built to answer one question first: how many bots does a handheld carry?
+
+Everything lives in `android/`. Outside it this branch adds only
+[`.github/workflows/android.yml`](../.github/workflows/android.yml) and the bot plan
+[`offline-towns.json`](../server/plugins/bots/plans/offline-towns.json), so merging upstream stays easy.
+
+## Get the app
+
+Every push to `android-test-app` builds it: open the latest **Android test app** run under Actions, download
+`TSPS-android-arm64`, unzip it and install the APK (64-bit ARM, Android 10 or later). The first start downloads the
+game data (215 MB) from [OpenRS2](https://archive.openrs2.org) to the device; the APK does not contain it.
+
+All builds are signed with the test key in `signing/`, so a new one installs over the last and keeps its world. The key
+is public: use a private one for anything you hand out.
+
+## How it fits together
+
+```
+launcher (ui/, a web page)  ──┐ asks and is told              the game (client/, unchanged)
+LauncherActivity              │                               GameActivity, a web view
+                              ▼                                     │ http :43580, ws :43594
+WorldService, a foreground service in its own process               │ on 127.0.0.1 only
+        │ one JSON line at a time, over stdin and stdout            ▼
+        └────────────►  Node.js running runtime/host.cjs  ─  the game server and the client's file server
+```
+
+| Folder | What it is |
+| --- | --- |
+| `app/` | The Android side, in Kotlin: starting, stopping and watching the world, and the three screens |
+| `ui/` | The launcher's interface: a component kit, a pixel town and the screens built from them |
+| `runtime/` | What runs in Node.js around the unchanged server: control lines, saves, the download, the bot trial |
+| `scripts/` | Building the payload and Node.js for the phone, and the tests CI runs |
+| `art/` | The icon as text, one character a pixel, and the script that turns it into images |
+
+The engine (server, client and data) is unpacked once for each build into `files/engine/<id>`. The world (characters,
+game data, logs) lives in `files/world`, which no update touches.
+
+## The interface
+
+`npm ci --prefix android`, then `npm run ui --prefix android` opens the launcher at http://localhost:5180 with a
+pretend device, so it can be worked on in a browser. `?world=running&bots=50`, `?world=first`, `?world=failed` and
+`&screen=trial&trial=done` jump straight to a state (`ui/src/native/mock.ts`).
+
+- **A new screen** is a component in `ui/src/screens/` and one line in `screens/index.ts`.
+- **The kit** (`ui/src/kit`): `Button`, `Panel`, `Choice`, `Toggle`, `TextField`, `Meter`, `Table`, `RawText`, `Dialog`,
+  and `say`/`complain` for short notes. Surfaces, colours and the pixel size are variables at the top of `kit.css`.
+  Every control can be reached with a D-pad, and the shoulder buttons turn the tabs.
+- **Colour means something**: green is the way forward (one button a screen), gold is where you are, red warns.
+- **Something new from Android** is a case in `LauncherActivity.answer` and a line in `Requests` (`native/types.ts`);
+  a screen then calls `request("name", ...)`.
+- **The town** (`ui/src/pixel/town.ts`) is the world's status: mist until the game data is there, night while stopped,
+  dawn while starting, day with one figure a bot, dusk while saving, a storm after a failure. The windmill labours when
+  ticks get long.
+- **Icons** are drawn as text in `pixel/icons.ts`, the app's mark in `art/scimitar.txt` (`python3 android/art/make-art.py`).
+
+## Bots
+
+The townsfolk are copies of the plan `offline-towns`, 25 bots each, run through `bots:control` as `::bots` runs plans.
+To change who they are, edit that JSON; no code decides it.
+
+The bot trial (`runtime/lib/trial.cjs`) runs the world with 0, 25, 50 and 100 of them. For each it waits until they have
+settled, then measures a minute of ticks. *Comfortable* means 95 of 100 ticks within 200 ms and none past 600;
+*playable* within 400 ms with at most 1 in 100 late; anything else is *struggling*. The report the app shares has the
+device's free memory, temperature and the game's frame rate for each step.
+
+## Build it yourself
+
+Needs Node.js 22.16 or later, JDK 17 and the Android SDK with an NDK (`ANDROID_HOME`).
+
+```bash
+npm run setup && (cd server && yarn build)
+(set -a; . android/client.env; cd client && yarn build)              # the client, set up for a world on this device
+node android/scripts/build-payload.mjs --zip android/build/assets/payload.zip
+node android/scripts/build-native.mjs                                # Node.js for Android, pinned in node-runtime.json
+npm ci --prefix android && npm run ui:build --prefix android
+(cd android && ./gradlew :app:assembleDebug)                         # app/build/outputs/apk/debug
+```
+
+Node.js comes from [Digital Democracy's builds of nodejs-mobile](https://github.com/digidem/nodejs-mobile), because the
+original project stopped at version 18 and the server needs 22.16 or later (`node:sqlite`). `node-runtime.json` pins the
+file by its checksum.
+
+## What CI checks
+
+1. Unit tests of the runtime, the app and the interface, and pictures of every launcher screen (`launcher-shots`).
+2. The full world on a PC: boot, 0 to 100 bots, saving, a second start (`world-results`).
+3. The real client signing in with every other host out of reach (`client-shots`).
+4. The APK on Android 13 and 15 emulators: start, play, trial, stop, a controller, swipe away (`emulator-shots-13` and `-15`).
+
+## Not there yet
+
+- Controller buttons inside the game. The launcher has them; the game takes touch.
+- The full Quest Helper, which is a Java program.
+- 32-bit devices.

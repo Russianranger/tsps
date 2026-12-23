@@ -131,6 +131,7 @@ async function main() {
         shell("rm -r /data/local/tmp/game-data");
         say(`copied the game data ${target}`);
     }
+    shell("settings put secure immersive_mode_confirmations confirmed"); // Android's own tip about full-screen apps
     landscape(false);
     launch();
     let page = await launcherPage();
@@ -198,8 +199,16 @@ async function main() {
     await sleep(1500);
     screenshot("launcher-stopped-again");
 
-    // The second start has everything unpacked; the app being swiped away must save and stop it.
-    await page.tap("[data-action=start]");
+    // The second start has everything unpacked. This time with a controller; then the app is swiped away, which must
+    // save and stop the world.
+    shell("input gamepad keyevent KEYCODE_BUTTON_R1");
+    await until("the next tab", () => page.run("document.querySelector('[aria-selected=true]').dataset.tab !== 'world'"), 5_000, 200);
+    shell("input gamepad keyevent KEYCODE_BUTTON_L1");
+    await sleep(500);
+    shell("input gamepad keyevent KEYCODE_DPAD_DOWN");
+    await until("the focus on the way forward", () => page.run("document.activeElement.dataset.action === 'start'"), 5_000, 200);
+    screenshot("launcher-controller");
+    shell("input gamepad keyevent KEYCODE_BUTTON_A");
     world = await follow(page, "running", 5 * 60_000);
     say(`second start: ready after ${(world.ready.bootMs / 1000).toFixed(1)} s`);
     page.close();

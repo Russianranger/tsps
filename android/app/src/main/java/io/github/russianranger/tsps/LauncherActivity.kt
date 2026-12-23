@@ -108,11 +108,12 @@ class LauncherActivity : Activity() {
         page.evaluateJavascript("window.tspsBack?.() === true") { handled -> if (handled != "true") moveTaskToBack(true) }
     }
 
-    /** The shoulder buttons of a controller turn the page's tabs. */
+    /** A controller: A presses what has the focus and the shoulder buttons turn the page's tabs. Android makes B Back. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val step = when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_L1 -> -1
             KeyEvent.KEYCODE_BUTTON_R1 -> 1
+            KeyEvent.KEYCODE_BUTTON_A -> return super.dispatchKeyEvent(KeyEvent(event.downTime, event.eventTime, event.action, KeyEvent.KEYCODE_ENTER, event.repeatCount))
             else -> return super.dispatchKeyEvent(event)
         }
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) page.evaluateJavascript("window.tspsTab?.($step)", null)

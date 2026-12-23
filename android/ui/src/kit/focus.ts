@@ -1,5 +1,5 @@
 // Moving about with a D-pad, a stick or arrow keys: the focus goes to the nearest control in that direction.
-// Android turns a controller's A button into Enter and B into Back by itself.
+// LauncherActivity turns a controller's A button into Enter; Android itself makes B Back.
 
 const CONTROLS = "button:not(:disabled), input:not(:disabled), [tabindex='0']";
 const DIRECTIONS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };

@@ -169,6 +169,7 @@ jobs:
         run: |
           npm run ui:check --prefix android
           npm run ui:build --prefix android
+          npm run ui:test --prefix android
           node android/scripts/ui-shots.mjs --shots launcher-shots
       - uses: actions/upload-artifact@v4
         if: always()
@@ -194,12 +195,18 @@ jobs:
           retention-days: 3
 
   emulator:
-    name: Play it on an Android emulator
-    needs: [apk, world]
+    name: Play it on Android ${{ matrix.android }}
+    needs: apk
     runs-on: ubuntu-24.04
     timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { android: 13, api: 33 }
+          - { android: 15, api: 35 }
     env:
-      IMAGE: system-images;android-35;google_apis;x86_64
+      IMAGE: system-images;android-${{ matrix.api }};google_apis;x86_64
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -209,7 +216,9 @@ jobs:
         with:
           name: emulator-apk
           path: apk
+      # Copied into the app to spare OpenRS2; with [download] in the commit message the app fetches it, as a player's does.
       - uses: actions/cache/restore@v4
+        if: ${{ !contains(github.event.head_commit.message, '[download]') }}
         with:
           path: world/caches
           key: osrs-game-data-${{ hashFiles('server/target.txt') }}
@@ -236,7 +245,7 @@ jobs:
       - name: Install, start the world, play, run a trial, stop
         run: |
           PATH="$ANDROID_HOME/platform-tools:$PATH"
-          node android/scripts/emulator-test.mjs --apk apk/app-x86_64-debug.apk --shots shots --caches world/caches
+          node android/scripts/emulator-test.mjs --apk apk/app-x86_64-debug.apk --shots shots $([ -d world/caches ] && echo --caches world/caches)
       - name: Small screenshots in the log
         if: always()
         run: sudo apt-get install -qq -y python3-pil > /dev/null && python3 android/scripts/preview.py shots
@@ -246,7 +255,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: emulator-shots
+          name: emulator-shots-${{ matrix.android }}
           path: shots/
           if-no-files-found: ignore
           retention-days: 14

@@ -1,5 +1,5 @@
 import { Button, Meter, Panel, complain } from "../kit";
-import { duration, milliseconds, millions, plural } from "../format";
+import { duration, millions, plural } from "../format";
 import { request, useApp, type AppState } from "../native/bridge";
 import { expectedLoadMs, useProgress } from "../native/progress";
 import { TownView, townFor } from "../pixel/TownView";
@@ -13,21 +13,22 @@ function wording({ world, app, settings }: AppState): [title: string, text: stri
     switch (world.state) {
         case "stopped":
             return fresh
-                ? ["Lost in the mist", `The first start downloads the game data, ${DOWNLOAD_MB} MB. After that the world needs no internet.`]
+                ? ["Lost in the mist", `The first start downloads the game data, ${DOWNLOAD_MB}\u00a0MB. After that the world needs no internet.`]
                 : ["The town sleeps", `Start the world to wake it. ${settings.character}'s progress is kept on this device.`];
         case "starting":
             switch (world.phase) {
                 case "installing": return [fresh ? "The mist is lifting" : "Dawn is breaking", "Unpacking the game. This happens once for each version of the app."];
-                case "downloading": return ["The mist is lifting", total ? `Downloading game data: ${millions(done)} of ${millions(total)} MB` : "Finding the game data"];
+                case "downloading": return ["The mist is lifting", total ? `Downloading game data: ${millions(done)} of ${millions(total)}\u00a0MB` : "Finding the game data"];
                 case "unpacking": return ["The mist is lifting", "Unpacking the game data"];
                 case "opening": return ["Dawn is breaking", "Opening the gates"];
                 default: return ["Dawn is breaking", `Loading the world, about ${duration(expectedLoadMs())}`];
             }
         case "running": {
-            if (trial?.state === "running") return ["The town is on trial", `Step ${trial.index + 1} of ${trial.steps.length}: ${plural(trial.target, "bot", "bots")}`];
-            if (!metrics) return ["The town is awake", "The townsfolk are on their way."];
-            const folk = metrics.bots ? `${plural(metrics.bots, "townsperson is", "townsfolk are")} about` : "The streets are empty";
-            return ["The town is awake", `${folk}${metrics.players ? `, and so is ${settings.character}` : ""}. Each tick takes ${milliseconds(metrics.tick.avg)} of its 600.`];
+            if (trial?.state === "running") return ["On trial", `Step ${trial.index + 1} of ${trial.steps.length}: ${plural(trial.target, "bot", "bots")}`];
+            if (!metrics) return ["The town is up", "The townsfolk are on their way."];
+            const about = [metrics.bots && plural(metrics.bots, "townsperson", "townsfolk"), metrics.players && settings.character].filter(Boolean);
+            const folk = !about.length ? "The streets are empty." : `${about.join(" and ")} ${metrics.bots + metrics.players === 1 ? "is" : "are"} about.`;
+            return ["The town is up", `${folk} A tick takes ${Math.round(metrics.tick.avg)} of its 600\u00a0ms.`];
         }
         case "stopping":
             return ["Night is falling", "Saving the world"];
@@ -38,7 +39,7 @@ function wording({ world, app, settings }: AppState): [title: string, text: stri
 
 export function WorldScreen() {
     const state = useApp();
-    const { world, app, gameOpen } = state;
+    const { world, app } = state;
     const progress = useProgress(world);
     const [title, text] = wording(state);
     const trialShare = world.trial?.state === "running" && world.state === "running" ? (world.trial.index + world.trial.progress) / world.trial.steps.length : undefined;
@@ -60,7 +61,7 @@ export function WorldScreen() {
                     {world.state === "starting" && <Button action="stop" onPress={stop}>Cancel</Button>}
                     {world.state === "running" && <>
                         <Button action="stop" onPress={stop}>Save and stop</Button>
-                        <Button kind="forward" action="play" onPress={() => request("play").catch(complain)}>{gameOpen ? "Back to the game" : "Play"}</Button>
+                        <Button kind="forward" action="play" onPress={() => request("play").catch(complain)}>Play</Button>
                     </>}
                 </div>
             </Panel>

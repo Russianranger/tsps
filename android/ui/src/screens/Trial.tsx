@@ -56,7 +56,7 @@ export function TrialScreen() {
                 {trial?.rows.length
                     ? <div className="scroll list">
                         <Table label="Trial results" rows={trial.rows} rowKey={(row) => row.target} columns={columns} />
-                        <p className="footnote quiet">95 of 100 ticks took no longer than the time shown.<span className="extra"> World is the memory it used, Free is what the device had left.</span></p>
+                        <p className="footnote quiet">95 of 100 ticks stayed within this time.<span className="extra"> World and Free: memory used and left.</span></p>
                         {trial.state === "failed" && <p className="problem">The trial stopped: {trial.message}</p>}
                         {trial.rows.flatMap((row) => row.errors).slice(0, 3).map((error) => <p key={error} className="problem">{error}</p>)}
                     </div>

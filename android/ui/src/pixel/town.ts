@@ -321,6 +321,7 @@ export class Town {
     private shown = false;
     private clouds: HTMLCanvasElement[] = [];
     private figures: HTMLCanvasElement | null = null;
+    private mist: Sheet | null = null;
     private walkers: Walker[] = [];
     private present = 0;
     private turn = 0;
@@ -340,6 +341,7 @@ export class Town {
         this.ground = this.strip ? this.height - 2 : Math.round(this.height * (this.height > this.width ? 0.72 : 0.7));
         this.scenes.clear();
         this.tints.clear();
+        this.mist = null;
         this.build();
         this.draw(performance.now());
     }
@@ -606,7 +608,7 @@ export class Town {
     }
 
     private drawWeather(now: number): void {
-        const { width, height, ground, state } = this;
+        const { width, height, state } = this;
         const { pen } = this.screen;
         if (state.mood === "day" || state.mood === "dusk" || state.mood === "dawn") {
             for (const [index, chimney] of (this.built?.chimneys ?? []).entries()) {
@@ -627,19 +629,7 @@ export class Town {
                 pen.fillRect(Math.round((random() * width + y * 0.4) % width), Math.round(y), 1, 3);
             }
         }
-        if (state.mood === "mist") {
-            const left = 1 - state.progress;
-            for (let y = Math.round(ground * 0.4); y < height; y++) {
-                const depth = Math.min(1, (y - ground * 0.4) / (ground * 0.35));
-                for (let x = 0; x < width; x++) {
-                    const drift = Math.sin((x + now / 260) / 21 + y / 6) * 0.16 + Math.sin((x - now / 410) / 9 + y / 11) * 0.09;
-                    const share = (0.72 + drift) * depth * left;
-                    if (!dithered(x, y, share)) continue;
-                    pen.fillStyle = share > 0.62 ? "#8fa3ae" : "#718795";
-                    pen.fillRect(x, y, 1, 1);
-                }
-            }
-        }
+        if (state.mood === "mist") this.drawMist(now);
         const flag = this.built?.flag;
         if (flag) {
             const wave = this.still.matches ? 0 : now / 260;
@@ -649,6 +639,26 @@ export class Town {
                 pen.fillRect(flag.x + x, flag.y + lift, 1, 5 - (x > 6 ? 1 : 0));
             }
         }
+    }
+
+    /** Drifting banks of mist that thin out as the download goes on; every pixel of them, so in one buffer. */
+    private drawMist(now: number): void {
+        const { width, height, ground } = this;
+        const sheet = (this.mist ??= Sheet.blank(width, height));
+        const pixels = sheet.pen.createImageData(width, height);
+        const cells = new Uint32Array(pixels.data.buffer);
+        const top = Math.round(ground * 0.4);
+        const left = 1 - this.state.progress;
+        for (let y = top; y < height; y++) {
+            const depth = Math.min(1, (y - top) / (ground * 0.35)) * left;
+            for (let x = 0; x < width; x++) {
+                const drift = Math.sin((x + now / 260) / 21 + y / 6) * 0.16 + Math.sin((x - now / 410) / 9 + y / 11) * 0.09;
+                const share = (0.72 + drift) * depth;
+                if (dithered(x, y, share)) cells[y * width + x] = share > 0.62 ? 0xffaea38f : 0xff958771; // #8fa3ae and #718795, byte by byte
+            }
+        }
+        sheet.pen.putImageData(pixels, 0, 0);
+        this.screen.pen.drawImage(sheet.canvas, 0, 0);
     }
 
     private draw(now: number): void {

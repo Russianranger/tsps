@@ -6,20 +6,18 @@
  *   node android/scripts/ui-shots.mjs [--shots <folder>] [--only running,trial]
  */
 import fs from "node:fs";
-import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import puppeteer from "puppeteer-core";
+import { openLauncher } from "./ui-browser.mjs";
 import { option } from "./world.mjs";
 
 const ANDROID = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const pages = path.join(ANDROID, "build", "assets", "ui");
 const shots = path.resolve(option("shots", path.join(ANDROID, "build", "ui-shots")));
 const only = option("only", null)?.split(",");
 fs.mkdirSync(shots, { recursive: true });
 
-/** The AYN Thor's upper screen, a phone held upright and a small phone on its side, in CSS pixels. */
-const SIZES = { handheld: [768, 432, 2.5], upright: [390, 844, 3], small: [667, 360, 2] };
+/** A 6-inch handheld such as the AYN Thor, a phone held upright and a small phone on its side, in CSS pixels. */
+const SIZES = { handheld: [731, 411, 2.625], upright: [390, 844, 3], small: [667, 360, 2] };
 const LOOKS = [
     ["first", "world=first"], ["stopped", "world=stopped"], ["downloading", "world=downloading"], ["starting", "world=starting"],
     ["running", "world=running&bots=50"], ["stopping", "world=stopping"], ["failed", "world=failed"],
@@ -27,17 +25,8 @@ const LOOKS = [
     ["trial-running", "world=running&bots=50&screen=trial&trial=running"], ["trial-done", "world=running&bots=25&screen=trial&trial=done"],
     ["log", "world=running&screen=log"], ["settings", "world=stopped&screen=settings"],
 ].filter(([name]) => !only || only.includes(name));
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".txt": "text/plain" };
 
-const server = http.createServer((request, response) => {
-    const file = path.join(pages, path.normalize(new URL(request.url, "http://x").pathname).replace(/\/$/, "/index.html"));
-    if (!file.startsWith(pages) || !fs.existsSync(file)) return response.writeHead(404).end();
-    response.writeHead(200, { "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream" }).end(fs.readFileSync(file));
-});
-await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-const base = `http://127.0.0.1:${server.address().port}/`;
-
-const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox"] });
+const { base, browser, close } = await openLauncher();
 let wrong = 0;
 for (const [size, [width, height, deviceScaleFactor]] of Object.entries(SIZES)) {
     const page = await browser.newPage();
@@ -53,6 +42,7 @@ for (const [size, [width, height, deviceScaleFactor]] of Object.entries(SIZES)) 
             return shown.filter((each) => {
                 const box = each.getBoundingClientRect();
                 const scrolls = each.closest(".scroll");
+                if (each.tagName === "H1" && box.height > parseFloat(getComputedStyle(each).fontSize) * 1.5) return true; // a title takes one line
                 return each.scrollWidth > each.clientWidth + 2 || box.right > innerWidth + 1 || box.left < -1 || (!scrolls && (box.bottom > innerHeight + 1 || box.top < -1));
             }).map((each) => `${each.tagName.toLowerCase()} "${each.textContent.slice(0, 40)}"`);
         });
@@ -61,7 +51,6 @@ for (const [size, [width, height, deviceScaleFactor]] of Object.entries(SIZES)) 
     }
     await page.close();
 }
-await browser.close();
-server.close();
+await close();
 console.log(`[ui] ${LOOKS.length * Object.keys(SIZES).length} pictures in ${shots}, ${wrong} problems`);
 process.exitCode = wrong ? 1 : 0;
