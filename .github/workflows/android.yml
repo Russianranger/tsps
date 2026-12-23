@@ -4,6 +4,7 @@ name: Android test app
 on:
   push:
     branches: [android-test-app]
+    paths-ignore: ["android/lab/**", ".github/workflows/android-lab.yml"]
   workflow_dispatch:
 
 permissions:
