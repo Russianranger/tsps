@@ -83,7 +83,6 @@ function pageProcess() {
 /** How much memory the page has in use, how many of its 4 GB of addresses are free, and the longest free stretch. */
 function room() {
     const own = pageProcess();
-    if (!own) return null;
     let [end, free, longest] = [0, 0, 0];
     for (const line of run("sudo", "cat", `/proc/${own.pid}/maps`).trim().split("\n")) {
         const [from, to] = line.split(" ", 1)[0].split("-").map((address) => parseInt(address, 16));
@@ -132,14 +131,24 @@ try {
     const shoot = async (name) => fs.writeFileSync(path.join(shots, `${name}.jpg`), Buffer.from((await page.send("Page.captureScreenshot", { format: "jpeg", quality: 70 })).data, "base64"));
 
     const opened = Date.now();
+    const since = () => Math.round((Date.now() - opened) / 1000);
     await page.send("Page.navigate", { url: `http://127.0.0.1:${ready.clientPort}/?username=${NAME}&password=correct-horse-9` });
+    let own = null;
+    /** The process the page lives in, for as long as it does. */
+    const alive = () => {
+        const now = pageProcess()?.pid;
+        if (own && now !== own) problems.push(`the page's process ended ${since()} s after it was opened`);
+        if (problems.length || page.gone) throw new Error(problems[0] ?? "The page is gone");
+    };
     while (!(await page.run("(window.osrsClient?.gameState ?? 0) >= 30").catch(() => false))) {
-        if (problems.length) throw new Error(problems[0]);
-        if (Date.now() - opened > 240_000) throw new Error("The login took too long");
+        alive();
+        if (since() > 240) throw new Error("The login took too long");
         await sleep(1000);
+        if (since() > 5) own ??= pageProcess()?.pid; // it is a new one for each site
     }
-    console.log(`In the world after ${Math.round((Date.now() - opened) / 1000)} s`);
+    console.log(`In the world after ${since()} s`);
     await sleep(5000);
+    alive();
     await touch(0.457, 0.869); // Confirm, in the character creator
     await sleep(3000);
     await touch(0.717, 0.323); // the cross of the Ironman setup that opens next
@@ -162,13 +171,11 @@ try {
             await key("rawKeyDown", name, code);
             await sleep(1500);
             await key("keyUp", name, code);
-            const now = room();
-            if (now) least = Math.min(least, now.free);
-            if (problems.length || page.gone) break;
+            alive();
+            least = Math.min(least, room().free);
         }
         const now = room();
-        console.log(`${town.padEnd(15)} ${now ? `${now.used} MB in use, ${now.free} MB of addresses free, ${now.longest} in one piece` : "no process"}; ${JSON.stringify(await page.run(STATE).catch(() => null))}`);
-        if (problems.length || page.gone) throw new Error(problems[0] ?? "The page is gone");
+        console.log(`${String(since()).padStart(4)} s  ${town.padEnd(15)} ${now.used} MB in use, ${now.free} MB of addresses free, ${now.longest} in one piece; ${JSON.stringify(await page.run(STATE))}`);
     }
     await page.run("drawing = true");
     await sleep(8000);
@@ -177,7 +184,7 @@ try {
     assert.equal((await page.run(STATE)).state, 30, "still in the game");
     console.log(`Never fewer than ${least} MB of addresses free`);
 } catch (error) {
-    console.error(execFileSync("sh", ["-c", "docker logs chromium 2>&1 | grep -vE 'dbus|CONSOLE|DevTools|PushPull' | tail -20"], { encoding: "utf8" }));
+    console.error(execFileSync("sh", ["-c", "docker logs chromium 2>&1 | grep -vE 'dbus|CONSOLE|DevTools|PushPull|ptrace|process_(memory|snapshot)' | tail -20"], { encoding: "utf8" }));
     throw error;
 } finally {
     try { run("docker", "rm", "-f", "chromium"); } catch { /* it never started */ }

@@ -16,7 +16,7 @@ concurrency:
 
 env:
   NODE_VERSION: 24.24.0
-  BUILT_BY: "51416765020" # the run whose world and app are measured
+  BUILT_BY: "51416765020" # the last run before the client was changed
 
 jobs:
   as-it-was:

@@ -30,6 +30,8 @@ class GameActivity : PageActivity() {
     private var told = 0
     private var shown = false
     private var gone = false
+    private var openedAt = 0L
+    private var lastSeen = "nothing"
     private lateinit var gameCamera: Camera
     private val controllers = LinkedHashSet<String>()
 
@@ -73,7 +75,8 @@ class GameActivity : PageActivity() {
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 if (!gone) {
                     gone = true
-                    tell(if (detail.didCrash()) "It crashed" else "Android closed it to free memory")
+                    val after = (SystemClock.elapsedRealtime() - openedAt) / 1000
+                    tell("${if (detail.didCrash()) "It crashed" else "Android closed it to free memory"} after $after s; last seen: $lastSeen")
                     comeBack()
                 }
                 return true
@@ -82,7 +85,10 @@ class GameActivity : PageActivity() {
         load()
     }
 
-    private fun load() = page.loadUrl(intent.data.toString())
+    private fun load() {
+        openedAt = SystemClock.elapsedRealtime()
+        page.loadUrl(intent.data.toString())
+    }
 
     /**
      * Opens the game again after its page has gone, and signs in as before: the world has gone on. Not out of sight,
@@ -159,7 +165,10 @@ class GameActivity : PageActivity() {
     /** The client's own frame rate, for the launcher and the bot trial, and what it is played with, for a problem report. */
     private fun measure() {
         page.evaluateJavascript(STATS) { stats ->
-            if (stats != null && stats != "null") link.reportGame(JSONObject(stats).put("controllers", JSONArray(controllers)).toString())
+            if (stats != null && stats != "null") {
+                lastSeen = stats
+                link.reportGame(JSONObject(stats).put("controllers", JSONArray(controllers)).toString())
+            }
         }
         clock.postDelayed(::measure, MEASURE_EVERY_MS)
     }
@@ -178,6 +187,6 @@ class GameActivity : PageActivity() {
 
         /** When the game's page last went, for the next screen to know. */
         private var wentAt = 0L
-        private const val STATS = "(() => { const c = window.osrsClient; return c ? { state: c.gameState, fps: Math.round(c.renderer?.stats?.frameTimeFps ?? 0) } : null; })()"
+        private const val STATS = "(() => { const c = window.osrsClient; return c ? { state: c.gameState, fps: Math.round(c.renderer?.stats?.frameTimeFps ?? 0), squares: c.renderer?.mapManager?.mapSquares.size, heapMb: Math.round((performance.memory?.usedJSHeapSize ?? 0) / 1048576) } : null; })()"
     }
 }
