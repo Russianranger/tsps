@@ -77,7 +77,7 @@ class GameActivity : Activity() {
 
     override fun onDestroy() {
         if (current === this) current = null
-        game.destroy()
+        game.discard()
         super.onDestroy()
     }
 

@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.core.view.WindowCompat
@@ -37,6 +38,12 @@ fun Activity.localWebView(): WebView {
         isHorizontalScrollBarEnabled = false
         overScrollMode = WebView.OVER_SCROLL_NEVER
     }
+}
+
+/** Off the screen first: a web view must not be destroyed while it is still shown. */
+fun WebView.discard() {
+    (parent as? ViewGroup)?.removeView(this)
+    destroy()
 }
 
 /** A link that leaves the app goes to the browser. */

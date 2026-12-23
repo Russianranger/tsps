@@ -36,7 +36,8 @@ class LauncherActivity : Activity() {
     private lateinit var settings: Settings
     private lateinit var link: WorldLink
     private var reply: JavaScriptReplyProxy? = null
-    private var world = JSONObject().put("state", WorldState.STOPPED)
+    private var world: JSONObject? = null
+    private val early = ArrayList<String>()
     private val lines = ArrayList<String>()
     private var linesFromStart = true
 
@@ -93,7 +94,7 @@ class LauncherActivity : Activity() {
     }
 
     override fun onDestroy() {
-        page.destroy()
+        page.discard()
         super.onDestroy()
     }
 
@@ -123,6 +124,9 @@ class LauncherActivity : Activity() {
     private fun onWorld(state: JSONObject) {
         world = state
         tell("world", state)
+        val waiting = early.toList()
+        early.clear()
+        waiting.forEach(::onRequest)
     }
 
     /** The world sends all its lines when this screen connects, and new ones after that. */
@@ -138,6 +142,11 @@ class LauncherActivity : Activity() {
     }
 
     private fun onRequest(text: String) {
+        // A world may be running from before this screen: the page waits a moment for the truth rather than show a guess.
+        if (world == null) {
+            early.add(text)
+            return
+        }
         val request = JSONObject(text)
         val response = JSONObject().put("id", request.getInt("id"))
         try {

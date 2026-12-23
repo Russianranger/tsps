@@ -67,6 +67,7 @@ class Page {
                     page.waiting.get(reply.id)?.(reply);
                     page.waiting.delete(reply.id);
                 };
+                page.socket.onclose = () => { page.gone = true; for (const answer of page.waiting.values()) answer({}); };
                 return page;
             }
             if (Date.now() > deadline) throw new Error(`No page at ${prefix}`);
@@ -75,13 +76,15 @@ class Page {
     }
 
     async run(expression) {
+        if (this.gone) throw new Error("The page is gone");
         const id = ++this.next;
         const reply = await new Promise((resolve, reject) => {
             const timer = setTimeout(() => reject(new Error(`No answer to ${expression.slice(0, 80)}`)), 30_000);
             this.waiting.set(id, (value) => { clearTimeout(timer); resolve(value); });
             this.socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
         });
-        const { result, exceptionDetails } = reply.result ?? {};
+        if (!reply.result) throw new Error("The page is gone");
+        const { result, exceptionDetails } = reply.result;
         if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
         return result?.value;
     }
@@ -106,16 +109,48 @@ async function until(what, test, limitMs, everyMs = 1000) {
     }
 }
 
-const launcherPage = () => Page.open("https://appassets.androidplatform.net/");
-const worldOf = (page) => page.run("window.tsps.world()");
-const launch = () => shell(`am start -W -n ${APP}/.LauncherActivity`);
+/**
+ * The launcher's page. Android may end the screens' process at any time, and does when Google Play services restarts, as
+ * it likes to on a new emulator. Then the app is opened again, as its owner would, and the world must still be there.
+ */
+class Launcher {
+    async open() {
+        shell(`am start -W -n ${APP}/.LauncherActivity`);
+        await this.attach();
+    }
+
+    async attach() {
+        this.page = await Page.open("https://appassets.androidplatform.net/");
+        await until("the launcher", () => this.page.run("!!window.tsps?.ready"), 30_000);
+    }
+
+    async run(expression) {
+        try {
+            return await this.page.run(expression);
+        } catch (error) {
+            await sleep(1500);
+            if (shellOr(`pidof ${APP}`)) throw error;
+            say(`Android ended the app's screens (${shellOr(`dumpsys activity exit-info ${APP}`).match(/reason=\d+ \(([^)]+)\)/)?.[1] ?? "?"}); opening the app again`);
+            await this.open();
+            return this.page.run(expression);
+        }
+    }
+
+    world() { return this.run("window.tsps.world()"); }
+
+    async tap(selector) {
+        await this.world(); // there, or there again
+        await this.page.tap(selector);
+    }
+}
+
 const landscape = (on) => shell(`settings put system accelerometer_rotation 0; settings put system user_rotation ${on ? 1 : 0}`);
 
 /** Follows the world until it is in `state`, printing each phase it goes through. */
-async function follow(page, state, limitMs) {
+async function follow(launcher, state, limitMs) {
     let last = "";
     return until(`the world ${state}`, async () => {
-        const world = await worldOf(page);
+        const world = await launcher.world();
         const now = [world.state, world.phase].filter(Boolean).join(" ");
         if (now !== last) say(`world: ${last = now}`);
         if (world.state === "failed" && state !== "failed") throw new Error(`The world failed: ${world.message}`);
@@ -138,14 +173,17 @@ function diagnose() {
     section("the world's log", shellOr(`run-as ${APP} sh -c 'ls -la files files/world files/engine; tail -n 40 files/world/logs/*.log'`));
 }
 
-/** Plays with a finger: closes the character creator, then taps the ground until the character has walked. */
+/** Plays with a finger: goes through a new character's two windows, then taps the ground until the character has walked. */
 async function walk(game) {
     const { width, height } = await game.run("({ width: innerWidth * devicePixelRatio, height: innerHeight * devicePixelRatio })");
     const touch = (x, y) => shell(`input tap ${Math.round(width * x)} ${Math.round(height * y)}`);
     const tile = () => game.run("(() => { const { playerEcs, controlledPlayerServerId } = window.osrsClient; const i = playerEcs.getIndexForServerId(controlledPlayerServerId); return [playerEcs.getX(i) >> 7, playerEcs.getY(i) >> 7].join(); })()");
-    touch(0.457, 0.869); // Confirm
+    touch(0.457, 0.869); // Confirm, in the character creator
     await sleep(5000);
     screenshot("game-look-chosen");
+    touch(0.717, 0.323); // the cross of the Ironman setup that opens next
+    await sleep(3000);
+    screenshot("game-ready");
     const from = await tile();
     for (const [x, y] of [[0.3, 0.6], [0.4, 0.8], [0.62, 0.72], [0.5, 0.35]]) {
         touch(x, y);
@@ -173,29 +211,27 @@ async function main() {
     }
     shell("settings put secure immersive_mode_confirmations confirmed"); // Android's own tip about full-screen apps
     landscape(false);
-    launch();
-    let page = await launcherPage();
-    await until("the launcher", () => page.run("!!window.tsps?.ready"), 30_000);
+    const launcher = new Launcher();
+    await launcher.open();
     await sleep(1500);
-    say(`launcher: ${JSON.stringify(await page.run("window.tsps.about()"))}`);
+    say(`launcher: ${JSON.stringify(await launcher.run("window.tsps.about()"))}`);
     screenshot("launcher-portrait");
     landscape(true);
     await sleep(2500);
     screenshot("launcher-stopped");
 
-    await page.tap("[data-action=start]");
-    await until("starting", async () => (await worldOf(page)).state !== "stopped", 15_000, 200);
+    await launcher.tap("[data-action=start]");
+    await until("starting", async () => (await launcher.world()).state !== "stopped", 15_000, 200);
     await sleep(1200);
     screenshot("launcher-starting");
-    let world = await follow(page, "running", 15 * 60_000);
+    let world = await follow(launcher, "running", 15 * 60_000);
     say(`ready: ${(world.ready.bootMs / 1000).toFixed(1)} s in the world's process`);
-    world = await until("25 townsfolk", async () => { const now = await worldOf(page); return now.metrics?.bots >= 25 ? now : null; }, 120_000);
+    world = await until("25 townsfolk", async () => { const now = await launcher.world(); return now.metrics?.bots >= 25 ? now : null; }, 120_000);
     say(metricsLine(world));
     await sleep(3000);
     screenshot("launcher-running");
 
-    await page.tap("[data-action=play]");
-    page.close();
+    await launcher.tap("[data-action=play]");
     const game = await Page.open("http://127.0.0.1:43580/");
     const opened = Date.now();
     let before = null;
@@ -204,7 +240,7 @@ async function main() {
         if (state !== before) say(`client: state ${before = state}`);
         return state >= LOGGED_IN && state < 40;
     }, 8 * 60_000);
-    say(`in the game ${((Date.now() - opened) / 1000).toFixed(0)} s after opening it; ${await game.run("document.querySelector('canvas')?.width + 'x' + document.querySelector('canvas')?.height + ' canvas, ' + innerWidth + 'x' + innerHeight + ' page, ' + (window.osrsClient.renderer?.constructor?.name ?? '?')")}`);
+    say(`in the game ${((Date.now() - opened) / 1000).toFixed(0)} s after opening it; ${await game.run("document.querySelector('canvas')?.width + 'x' + document.querySelector('canvas')?.height + ' canvas, ' + innerWidth + 'x' + innerHeight + ' page'")}`);
     await sleep(20_000);
     screenshot("game");
     await walk(game);
@@ -212,28 +248,37 @@ async function main() {
     game.close();
 
     shell("input keyevent KEYCODE_BACK");
-    page = await launcherPage();
-    world = await until("the player in the world", async () => { const now = await worldOf(page); return now.metrics?.players === 1 && now.game ? now : null; }, 60_000);
+    await sleep(1500);
+    world = await until("the player in the world", async () => { const now = await launcher.world(); return now.metrics?.players === 1 && now.game ? now : null; }, 60_000);
     say(`${metricsLine(world)}; the game says ${JSON.stringify(world.game)}`);
     await sleep(1000);
     screenshot("launcher-playing");
 
-    await page.run('window.tsps.request("command", { cmd: "trial", steps: [0, 25], settleSeconds: 5, measureSeconds: 15 })');
-    const trial = await until("the trial", async () => { const { trial } = await worldOf(page); return trial && trial.state !== "running" ? trial : null; }, 6 * 60_000);
+    // The screens' process ends while its owner is in the game. The world must not notice.
+    shell(`run-as ${APP} kill -9 $(pidof ${APP})`);
+    await sleep(2000);
+    await launcher.open();
+    const after = await launcher.world();
+    assert.equal(after.state, "running", "the world outlives its screens");
+    assert.equal(after.since, world.since, "and it is the same world");
+    say("ended the app's screens in the middle of the game: the world went on, and the app found it again");
+
+    await launcher.run('window.tsps.request("command", { cmd: "trial", steps: [0, 25], settleSeconds: 5, measureSeconds: 15 })');
+    const trial = await until("the trial", async () => { const { trial } = await launcher.world(); return trial && trial.state !== "running" ? trial : null; }, 8 * 60_000);
     assert.equal(trial.state, "done", trial.message);
     for (const row of trial.rows) say(`trial ${row.target}: ${row.bots} bots, tick avg ${row.tick.avg} p95 ${row.tick.p95} max ${row.tick.max} ms, ${row.verdict}, ${JSON.stringify(row.device)}`);
     assert.deepEqual(trial.rows.map((row) => row.bots), [0, 25]);
 
-    for (const tab of await page.run("window.tsps.tabs()")) {
-        await page.tap(`[data-tab=${tab}]`);
+    for (const tab of await launcher.run("window.tsps.tabs()")) {
+        await launcher.tap(`[data-tab=${tab}]`);
         await sleep(1200);
         screenshot(`tab-${tab}`);
     }
-    await page.run("window.tsps.home()");
+    await launcher.run("window.tsps.home()");
     await sleep(500);
 
     // The server's own panel, and the report on its way to another app.
-    await page.run('window.tsps.request("panel")');
+    await launcher.run('window.tsps.request("panel")');
     const panel = await Page.open("http://127.0.0.1:43581/");
     await until("the world panel", () => panel.run("document.body.innerText.length > 200"), 20_000);
     await sleep(1500);
@@ -242,13 +287,13 @@ async function main() {
     panel.close();
     shell("input keyevent KEYCODE_BACK");
     await sleep(1000);
-    await page.run('window.tsps.request("share", { name: "tsps-test.txt", text: "test" })');
+    await launcher.run('window.tsps.request("share", { name: "tsps-test.txt", text: "test" })');
     await sleep(2500);
     screenshot("share");
     shell("input keyevent KEYCODE_BACK");
     await sleep(1000);
-    await page.tap("[data-action=stop]");
-    await follow(page, "stopped", 90_000);
+    await launcher.tap("[data-action=stop]");
+    await follow(launcher, "stopped", 90_000);
     assert.equal(shellOr("ps -A -o NAME | grep tsps_node"), "", "the world's process has ended");
     say(`saved: ${asApp("ls -s files/world/saves").replaceAll("\n", ", ")}`);
     await sleep(1500);
@@ -257,22 +302,21 @@ async function main() {
     // The second start has everything unpacked. This time with a controller; then the app is swiped away, which must
     // save and stop the world.
     shell("input gamepad keyevent KEYCODE_BUTTON_R1");
-    await until("the next tab", () => page.run("document.querySelector('[aria-selected=true]').dataset.tab !== 'world'"), 5_000, 200);
+    await until("the next tab", () => launcher.run("document.querySelector('[aria-selected=true]').dataset.tab !== 'world'"), 5_000, 200);
     shell("input gamepad keyevent KEYCODE_BUTTON_L1");
     await sleep(500);
     shell("input gamepad keyevent KEYCODE_DPAD_DOWN");
-    await until("the focus on the way forward", () => page.run("document.activeElement.dataset.action === 'start'"), 5_000, 200);
+    await until("the focus on the way forward", () => launcher.run("document.activeElement.dataset.action === 'start'"), 5_000, 200);
     screenshot("launcher-controller");
     shell("input gamepad keyevent KEYCODE_BUTTON_A");
-    world = await follow(page, "running", 5 * 60_000);
+    await until("starting by controller", async () => (await launcher.world()).state !== "stopped", 15_000, 200);
+    world = await follow(launcher, "running", 5 * 60_000);
     say(`second start: ready after ${(world.ready.bootMs / 1000).toFixed(1)} s`);
-    page.close();
     const task = shell("am stack list").match(new RegExp(`taskId=(\\d+): ${APP.replaceAll(".", "\\.")}`))?.[1];
-    if (task) {
-        shell(`am stack remove ${task}`);
-        await until("the world to stop with the app", () => shellOr("ps -A -o NAME | grep tsps_node") === "", 60_000);
-        say("swiping the app away stopped the world");
-    }
+    assert.ok(task, "the app is among the recent ones");
+    shell(`am stack remove ${task}`);
+    await until("the world to stop with the app", () => shellOr("ps -A -o NAME | grep tsps_node") === "", 60_000);
+    say("swiping the app away stopped the world");
     say("done");
 }
 

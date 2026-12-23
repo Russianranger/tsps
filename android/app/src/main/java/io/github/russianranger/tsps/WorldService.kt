@@ -21,7 +21,8 @@ import java.io.IOException
 
 /**
  * Keeps the world running while its owner plays, or looks at something else. It lives in a process of its own
- * (`:world`), so a crash of the screens cannot take the world and its unsaved progress with it.
+ * (`:world`), so the world outlives the screens. That matters even without a crash: Android ends every app with a web
+ * view when Google Play services restarts, because web views borrow its fonts.
  */
 class WorldService : Service() {
     private val main = Handler(Looper.getMainLooper())

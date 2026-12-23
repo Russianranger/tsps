@@ -27,7 +27,7 @@ class PanelActivity : Activity() {
     }
 
     override fun onDestroy() {
-        panel.destroy()
+        panel.discard()
         super.onDestroy()
     }
 
