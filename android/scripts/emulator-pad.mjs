@@ -316,7 +316,7 @@ export async function playWithController(game, launcher, kind) {
 export async function browseWithController(panel) {
     const pad = await plugIn("handheld");
     const hands = new Hands(panel, pad);
-    await hands.push("right", 0.7, 0.7, 400);
+    await hands.push("right", 0.5, 0.3, 300);
     await until("the mouse on the panel", () => hands.mouse(), 10_000, 200);
     await hands.heard();
     await pad.press("l1");
