@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { say, screenshot, shellOr, sleep, until } from "./emulator.mjs";
 import { VirtualPad } from "./virtual-pad.mjs";
 
-const TABS = { combat: 0, skills: 1, quests: 2, inventory: 3, equipment: 4, prayer: 5, magic: 6 };
+/** The side panels, by the interface each one shows. */
+const PANELS = { combat: 593, skills: 320, quests: 629, inventory: 149, equipment: 387, prayer: 541, magic: 218 };
 
 /** Has a page write down where the mouse is and what else it hears; anything a script made up is marked as such. */
 const LISTEN = `(() => {
@@ -26,6 +27,7 @@ const STATE = `(() => {
     const me = playerEcs.getIndexForServerId(controlledPlayerServerId);
     return {
         tile: [playerEcs.getX(me) >> 7, playerEcs.getY(me) >> 7].join(), menu: menuOpen, tab: varManager.getVarcInt(171), shift: inputManager.shiftDown,
+        panel: Object.entries(${JSON.stringify(PANELS)}).filter(([, group]) => { const pane = widgetManager.getContainerUidForGroup(group); return pane !== undefined && !widgetManager.isEffectivelyHidden(pane); }).map(([name]) => name).join(" and "),
         pitch: Math.round(camera.pitch), zoom: Math.round(camera.viewportZoom), map: [...widgetManager.interfaceParents.values()].some((parent) => parent?.group === 595),
     };
 })()`;
@@ -128,9 +130,9 @@ export async function playWithController(game, launcher, kind) {
             await sleep(700);
         }
     };
-    const opens = async (button, tab) => {
+    const opens = async (button, panel) => {
         await pad.press(button);
-        await soon(`${button} opening ${tab}`, (now) => now.tab === TABS[tab]);
+        await soon(`${button} opening ${panel}`, (now) => now.panel === panel);
     };
     const wrong = [];
     const step = async (what, run) => {
@@ -220,16 +222,18 @@ export async function playWithController(game, launcher, kind) {
         return `zoomed from ${zooms.join(" to ")}`;
     });
     await step("panels", async () => {
-        await opens("right", "magic");
-        await opens("down", "equipment");
-        await opens("left", "combat");
+        const first = (await state()).panel;
+        for (const [button, panel] of [["right", "magic"], ["down", "equipment"], ["left", "combat"], ["y", "inventory"], ["up", "prayer"]]) {
+            await opens(button, panel);
+            await sleep(3000);
+            screenshot(`pad-${panel}`);
+        }
+        await pad.press("up");
+        await soon("up closing it again", (now) => now.panel === "");
         await opens("y", "inventory");
-        await opens("up", "prayer");
-        await sleep(3000);
-        screenshot("pad-panel");
         await pad.press("b");
-        await soon("b closing it", (now) => now.tab === -1);
-        return "all open, and B closes one";
+        await soon("b closing it", (now) => now.panel === "");
+        return `from ${first || "none"} to each of them and none`;
     });
     await step("held Shift", async () => {
         pad.set("x", true);
@@ -241,8 +245,7 @@ export async function playWithController(game, launcher, kind) {
         await soon("Shift let go", (now) => !now.shift);
         await hands.heard();
         await pad.press("a");
-        await sleep(700);
-        assert.ok((await hands.heard()).includes("keydown Space"), "A is Space");
+        await until("Space", async () => (await hands.heard()).includes("keydown Space"), 10_000, 200);
         return "held as long as X is, and A is Space";
     });
     await step("world map", async () => {

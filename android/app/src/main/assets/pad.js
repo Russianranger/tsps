@@ -30,9 +30,16 @@
         client.inputManager.noteActivity();
         act(client, ...given);
     };
+    /** The mobile layout, the cache's script behind its tab stones, and the list of panes that takes (gameframePanes.ts). */
+    const [MOBILE, SWITCH_PANEL, MOBILE_PANES] = [601, 914, 1745];
     window.tspsGame = {
-        /** Opens a side panel by its number, or closes it when it is the open one, as the F-keys do. */
-        panel: inGame((client, number) => client.switchToTab(number)),
+        /** Opens a side panel by its number, or closes it when it is the open one, as its stone does. */
+        panel: inGame((client, number) => {
+            // The client's F-keys end here too, but it has no list for the mobile layout: there they only confuse it.
+            if (client.widgetManager.rootInterface !== MOBILE) return client.switchToTab(number);
+            const { cs2Vm } = client;
+            cs2Vm.run(cs2Vm.context.loadScript(SWITCH_PANEL), [1, MOBILE_PANES, number], []);
+        }),
 
         /** Presses the orb by the minimap, which opens the world map and closes it. */
         worldMap: inGame((client) => {

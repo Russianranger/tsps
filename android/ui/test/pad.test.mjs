@@ -40,14 +40,15 @@ test("a client that no longer takes gamepads gets the arrow keys instead", () =>
 });
 
 /** A client with one interface mounted, on which the map's orb is one widget of several. */
-function client({ loggedIn = true, orb = "Floating World Map", hidden = false } = {}) {
+function client({ loggedIn = true, orb = "Floating World Map", hidden = false, layout = 601 } = {}) {
     const asked = [];
     const widgets = new Map([[1, { uid: 1 }], [2, { uid: 2, actions: ["Toggle Run"] }], [3, { uid: 3, actions: [undefined, orb] }]]);
     return {
         asked, isLoggedIn: () => loggedIn, inputManager: { noteActivity: () => asked.push("active") },
         switchToTab: (tab) => asked.push(`tab ${tab}`),
+        cs2Vm: { context: { loadScript: (id) => `script ${id}` }, run: (script, numbers) => asked.push(`${script} with ${numbers}`) },
         handleWidgetAction: ({ widget, source, opIndex, option }) => asked.push(`${source} ${widget.uid} option ${opIndex} ${option}`),
-        widgetManager: { interfaceParents: new Map([[7, undefined], [8, { group: 897 }]]), getGroup: (group) => group === 897 && { widgetsByUid: widgets }, isEffectivelyHidden: (uid) => hidden && uid === 3 },
+        widgetManager: { rootInterface: layout, interfaceParents: new Map([[7, undefined], [8, { group: 897 }]]), getGroup: (group) => group === 897 && { widgetsByUid: widgets }, isEffectivelyHidden: (uid) => hidden && uid === 3 },
     };
 }
 
@@ -56,7 +57,13 @@ test("a button opens a panel, and presses the world map's orb", () => {
     const { window } = open(osrsClient);
     window.tspsGame.panel(3);
     window.tspsGame.worldMap();
-    assert.deepEqual(osrsClient.asked, ["active", "tab 3", "active", "shortcut 3 option 2 Floating World Map"]);
+    assert.deepEqual(osrsClient.asked, ["active", "script 914 with 1,1745,3", "active", "shortcut 3 option 2 Floating World Map"]);
+});
+
+test("in the layouts of a PC the client's own switch opens the panels", () => {
+    const osrsClient = client({ layout: 161 });
+    open(osrsClient).window.tspsGame.panel(5);
+    assert.deepEqual(osrsClient.asked, ["active", "tab 5"]);
 });
 
 test("without the orb the log says so, and on the login screen a button does nothing", () => {

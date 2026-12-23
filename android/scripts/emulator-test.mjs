@@ -45,6 +45,9 @@ function diagnose() {
     const events = shellOr("logcat -b events -d -v time").split("\n").filter((line) => /am_(kill|proc_died|crash|anr|low_memory)|wm_(set_resumed|pause|finish|task_to_front|task_moved|on_paused|on_stop|destroy)/.test(line) && /tsps|launcher|low_memory/i.test(line));
     section("activities and processes, in order", events.slice(-40).map((line) => line.slice(0, 220)).join("\n"));
     section("crashes", shellOr("logcat -b crash -d -v brief"));
+    // What an app was doing when Android found it not responding is for root only, which such an emulator allows.
+    try { adb("root"); adb("wait-for-device"); } catch { /* a real device says no */ }
+    section("not responding: its main thread and the one that draws", shellOr(`for f in $(ls -t /data/anr/* | head -2); do echo "== $f"; sed -n -e '/^"main"/,/^$/p' -e '/^"RenderThread"/,/^$/p' $f | head -70; done`), 14_000);
     section("the app's own log", shellOr(`logcat -d -v time --uid=$(pm list packages -U ${APP} | sed 's/.*uid://')`), 7000);
     section("the world's log", shellOr(`run-as ${APP} sh -c 'ls -la files files/world files/engine; tail -n 40 files/world/logs/*.log'`));
 }
@@ -87,6 +90,7 @@ async function main() {
     }
     shell("settings put secure immersive_mode_confirmations confirmed"); // Android's own tip about full-screen apps
     shell("settings put global hide_error_dialogs 1"); // one of its steps is a crash
+    if (shell("getprop ro.build.version.release") === "13") shell(`am set-debug-app --persistent ${APP}:game`);
     landscape(false);
     const launcher = new Launcher();
     await launcher.open();
