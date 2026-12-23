@@ -33,14 +33,25 @@ const say = (text) => {
     console.log(line);
 };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const adb = (...args) => execFileSync("adb", args, { encoding: "utf8", maxBuffer: 256 * 1048576, stdio: ["ignore", "pipe", "pipe"] });
+const SLOW_MS = 5_000;
+/** Runs adb and says so when it took long: a tap that waits is an app that does not answer. */
+function adbRaw(args, options) {
+    const from = Date.now();
+    try {
+        return execFileSync("adb", args, { maxBuffer: 256 * 1048576, stdio: ["ignore", "pipe", "pipe"], ...options });
+    } finally {
+        const took = Date.now() - from;
+        if (took > SLOW_MS && !["install", "push"].includes(args[0]) && !args.join(" ").includes("run-as")) say(`slow: adb ${args.join(" ").slice(0, 90)} took ${Math.round(took / 1000)} s`);
+    }
+}
+const adb = (...args) => adbRaw(args, { encoding: "utf8" });
 const shell = (command) => adb("shell", command).trim();
 const shellOr = (command, fallback = "") => { try { return shell(command); } catch { return fallback; } };
 const asApp = (command) => shell(`run-as ${APP} sh -c '${command}'`);
 
 let shot = 0;
 function screenshot(name) {
-    const png = execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 64 * 1048576 });
+    const png = adbRaw(["exec-out", "screencap", "-p"]);
     fs.writeFileSync(path.join(shots, `${String(++shot).padStart(2, "0")}-${name}.png`), png);
 }
 
@@ -291,12 +302,14 @@ async function main() {
         await sleep(1200);
         screenshot(`tab-${tab}`);
     }
+    say("been through the tabs");
     await launcher.run("window.tsps.home()");
     await sleep(500);
 
     // The server's own panel, and the report on its way to another app.
     await launcher.run('window.tsps.request("panel")');
     const panel = await Page.open("http://127.0.0.1:43581/");
+    say("the panel is open");
     await until("the world panel", () => panel.run("document.body?.innerText.length > 200"), 20_000);
     await sleep(1500);
     say(`panel: ${await panel.run("document.title + ', ' + document.body.innerText.slice(0, 80).replaceAll('\\n', ' | ')")}`);
@@ -334,6 +347,10 @@ async function main() {
     shell(`am stack remove ${task}`);
     await until("the world to stop with the app", () => shellOr("ps -A -o NAME | grep tsps_node") === "", 60_000);
     say("swiping the app away stopped the world");
+    // Long gaps between two frames while a screen was in front, by the emulator's own count.
+    const gaps = shellOr("logcat -d -v time | grep app_time_stats").split("\n").map((line) => [line.slice(6, 14), Number(line.match(/max=([\d.]+)ms/)?.[1])]).filter(([, ms]) => ms > SLOW_MS);
+    say(`gaps in drawing over 5 s: ${gaps.map(([at, ms]) => `${Math.round(ms / 1000)} s until ${at}`).join(", ") || "none"}`);
+    say(`apps that did not answer: ${shellOr("logcat -b events -d | grep am_anr").split("\n").filter((line) => line.includes("tsps")).join("; ").slice(0, 400) || "none"}`);
     say("done");
 }
 

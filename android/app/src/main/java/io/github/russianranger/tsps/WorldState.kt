@@ -63,9 +63,10 @@ class WorldState {
         for (key in listOf("ready", "metrics", "population", "bots", "device")) json.remove(key)
         val trial = json.optJSONObject("trial")
         if (trial != null && trial.optString("state") == RUNNING) trial.put("state", "cancelled")
-        when (state) {
-            FAILED -> Unit
-            STOPPING -> json.put("state", STOPPED)
+        when {
+            state == FAILED -> Unit
+            // The world panel and an owner's command can stop the world too, and it saves first then as well.
+            state == STOPPING || (state == RUNNING && code == 0) -> json.put("state", STOPPED)
             else -> failed(when {
                 outOfHeap -> "The world needed more memory than it may use. Give it more in Settings, or have fewer townsfolk"
                 code == KILLED -> "Android ended the world, most likely to free memory. Close other apps, or give the world less in Settings"

@@ -43,6 +43,12 @@ class WorldStateTest {
         assertFalse(world.json.has("message"))
     }
 
+    @Test fun `a world stopped from its own panel has stopped, not failed`() {
+        boot()
+        world.onExit(0)
+        assertEquals("stopped", world.state)
+    }
+
     @Test fun `an exit nobody asked for is a failure`() {
         boot()
         world.onExit(3)
