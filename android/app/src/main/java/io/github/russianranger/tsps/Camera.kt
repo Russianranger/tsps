@@ -14,7 +14,7 @@ import kotlin.math.roundToInt
  * or a client that no longer does it) the stick presses the arrow keys, which turn at one speed.
  */
 class Camera(page: WebView, origin: String, private val keyboard: Keyboard) {
-    /** At 1 a full push turns about one and a half times as fast as the arrow keys. */
+    /** At 1 a full push turns a little faster than the arrow keys. */
     var speed = 1f
     var invert = false
 
@@ -77,8 +77,8 @@ class Camera(page: WebView, origin: String, private val keyboard: Keyboard) {
     private companion object {
         const val AT_REST = "0.0 0.0"
         const val CURVE = 1.6f
-        const val YAW = 0.6f
-        const val PITCH = 0.25f
+        const val YAW = 0.45f
+        const val PITCH = 0.19f
         const val SIDEWAYS = 0.4f // of the eight directions, the diagonals press two keys
     }
 }

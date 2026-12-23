@@ -9,6 +9,9 @@ import { VirtualPad } from "./virtual-pad.mjs";
 /** The side panels, by the interface each one shows. */
 const PANELS = { combat: 593, skills: 320, quests: 629, inventory: 149, equipment: 387, prayer: 541, magic: 218 };
 
+/** The mouse's speed at a full push, in the page's pixels a millisecond (Controller.kt). */
+const FULL_PUSH = 0.675;
+
 /** Has a page write down where the mouse is and what else it hears; anything a script made up is marked as such. */
 const LISTEN = `(() => {
     if (window.heard) return;
@@ -104,9 +107,9 @@ class Hands {
             const at = await this.mouse() ?? { x, y: y + 50 };
             const far = Math.hypot(x - at.x, y - at.y);
             if (far < 4) return;
-            // By Pad.kt a full push makes 0.9 px a ms, and the speed grows with the square of what is past the dead zone.
-            const ms = Math.max(250, far / 0.9);
-            const push = 0.14 + 0.83 * Math.sqrt(far / ms / 0.9);
+            // By Pad.kt the speed grows with the square of what is past the dead zone.
+            const ms = Math.max(250, far / FULL_PUSH);
+            const push = 0.14 + 0.83 * Math.sqrt(far / ms / FULL_PUSH);
             await this.push("right", ((x - at.x) / far) * push, ((y - at.y) / far) * push, ms);
         }
         throw new Error(`The mouse should be at ${Math.round(x)}, ${Math.round(y)} and is at ${JSON.stringify(await this.mouse())}`);

@@ -147,6 +147,6 @@ class Controller(
     private fun speed() = MOUSE_DP_A_SECOND * density * cursorSpeed
 
     private companion object {
-        const val MOUSE_DP_A_SECOND = 900f
+        const val MOUSE_DP_A_SECOND = 675f
     }
 }
