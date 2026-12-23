@@ -205,6 +205,7 @@ test("the game data is downloaded once, checked, and reported as it goes", async
   const zip = streamedZip({ "cache/main_file_cache.dat2": big, "cache/main_file_cache.idx255": "index", "cache/main_file_cache.idx7": "", "../escape": "no" });
   const { base, asked } = await archive(t, zip, [cacheEntry(9, "2026-12-16T10:00:00Z"), cacheEntry(7, "2026-12-09T10:00:00Z"), cacheEntry(3, "2026-12-09T10:00:00Z", { game: "runescape" })]);
   const world = { cachesDir: path.join(root, "caches"), target: TARGET };
+  for (const folder of ["osrs-242_2026-11-20", "something-else"]) fs.mkdirSync(path.join(world.cachesDir, folder), { recursive: true });
   const reports = [];
   assert.equal(await ensureCache(world, { base, report: (event) => reports.push(event) }), true);
   const directory = path.join(world.cachesDir, TARGET);
@@ -213,6 +214,7 @@ test("the game data is downloaded once, checked, and reported as it goes", async
   assert.equal(JSON.parse(fs.readFileSync(path.join(directory, "info.json"), "utf8")).id, 7, "the target's own date, not the newest");
   assert.deepEqual(fs.readdirSync(directory).sort(), ["info.json", "keys.json", "main_file_cache.dat2", "main_file_cache.idx255", "main_file_cache.idx7"]);
   assert.deepEqual(fs.readdirSync(root), ["caches"], "nothing is written outside the world");
+  assert.deepEqual(fs.readdirSync(world.cachesDir).sort(), [TARGET, "something-else"], "older game data goes once the new is there");
   assert.deepEqual([...new Set(reports.map((event) => event.phase))], ["downloading", "unpacking"]);
   assert.deepEqual(reports.at(-1), { phase: "unpacking", done: 300_005, total: 300_005 });
   const requests = asked.length;

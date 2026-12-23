@@ -118,8 +118,9 @@ async function main() {
   await refuseBusyPorts(config);
   const world = prepareWorld(config);
   try {
-    // Compiled code from the last start: the 3,800 modules load noticeably faster the second time.
-    require("node:module").enableCompileCache?.(path.join(config.dataDir, "compile-cache"));
+    // Compiled code from the last start: the 3,800 modules load noticeably faster the second time. Kept with the
+    // engine, whose files it is made from, so that it goes when the engine does.
+    require("node:module").enableCompileCache?.(path.join(config.engineDir, "compile-cache"));
   } catch { /* only a speed-up */ }
   Object.assign(process.env, serverEnvironment(config));
 

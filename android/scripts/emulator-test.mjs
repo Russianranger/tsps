@@ -18,6 +18,7 @@ const option = (name, fallback) => {
 };
 const APP = "io.github.russianranger.tsps";
 const PORT = 9333;
+const GAME = "http://127.0.0.1:43580/";
 const LOGGED_IN = 30;
 const apk = option("apk");
 const caches = option("caches", null);
@@ -116,6 +117,9 @@ async function until(what, test, limitMs, everyMs = 1000) {
 class Launcher {
     async open() {
         shell(`am start -W -n ${APP}/.LauncherActivity`);
+        // Android brings back the screen it was on: with the game open that is the game, and Back leads to the launcher.
+        const shown = await until("a screen of the app", async () => (await Page.list().catch(() => [])).find((page) => page.type === "page" && page.url.startsWith("http")), 60_000);
+        if (shown.url.startsWith(GAME)) shell("input keyevent KEYCODE_BACK");
         await this.attach();
     }
 
@@ -130,7 +134,7 @@ class Launcher {
         } catch (error) {
             await sleep(1500);
             if (shellOr(`pidof ${APP}`)) throw error;
-            say(`Android ended the app's screens (${shellOr(`dumpsys activity exit-info ${APP}`).match(/reason=\d+ \(([^)]+)\)/)?.[1] ?? "?"}); opening the app again`);
+            say(`Android ended the app's screens (${shellOr(`dumpsys activity exit-info ${APP}`).match(new RegExp(`process=${APP} reason=\\d+ \\(([^)]+)\\)`))?.[1] ?? "?"}); opening the app again`);
             await this.open();
             return this.page.run(expression);
         }
@@ -210,6 +214,7 @@ async function main() {
         say(`copied the game data ${target}`);
     }
     shell("settings put secure immersive_mode_confirmations confirmed"); // Android's own tip about full-screen apps
+    shell("settings put global hide_error_dialogs 1"); // one of its steps is a crash
     landscape(false);
     const launcher = new Launcher();
     await launcher.open();
@@ -232,7 +237,7 @@ async function main() {
     screenshot("launcher-running");
 
     await launcher.tap("[data-action=play]");
-    const game = await Page.open("http://127.0.0.1:43580/");
+    const game = await Page.open(GAME);
     const opened = Date.now();
     let before = null;
     await until("the login", async () => {
@@ -254,14 +259,14 @@ async function main() {
     await sleep(1000);
     screenshot("launcher-playing");
 
-    // The screens' process ends while its owner is in the game. The world must not notice.
-    shell(`run-as ${APP} kill -9 $(pidof ${APP})`);
-    await sleep(2000);
+    // The screens crash with the game open. The world must not notice.
+    shell(`am crash $(pidof ${APP})`);
+    await sleep(3000);
     await launcher.open();
     const after = await launcher.world();
     assert.equal(after.state, "running", "the world outlives its screens");
     assert.equal(after.since, world.since, "and it is the same world");
-    say("ended the app's screens in the middle of the game: the world went on, and the app found it again");
+    say("crashed the app's screens in the middle of the game: the world went on, and the app found it again");
 
     await launcher.run('window.tsps.request("command", { cmd: "trial", steps: [0, 25], settleSeconds: 5, measureSeconds: 15 })');
     const trial = await until("the trial", async () => { const { trial } = await launcher.world(); return trial && trial.state !== "running" ? trial : null; }, 8 * 60_000);

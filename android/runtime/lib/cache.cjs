@@ -101,9 +101,16 @@ async function unpackEntry(archive, entry, target, onBytes) {
   if (crc >>> 0 !== entry.crc) throw new Error("The download is damaged");
 }
 
+/** Game data of earlier versions, some 300 MB each. Everything in it can be downloaded again. */
+function removeOldCaches({ cachesDir, target }) {
+  for (const name of fs.readdirSync(cachesDir)) {
+    if (/^osrs-\d+_\d{4}-\d{2}-\d{2}$/.test(name) && name !== target) fs.rmSync(path.join(cachesDir, name), { recursive: true, force: true });
+  }
+}
+
 /**
- * Puts the cache `world.target` into the world's caches folder unless it is there. `report` gets
- * { phase: "downloading" | "unpacking", done, total } in bytes, a few times a second.
+ * Puts the cache `world.target` into the world's caches folder unless it is there, and then drops older ones. `report`
+ * gets { phase: "downloading" | "unpacking", done, total } in bytes, a few times a second.
  */
 async function ensureCache(world, { report = () => {}, base = OPENRS2 } = {}) {
   const directory = path.join(world.cachesDir, world.target);
@@ -145,6 +152,7 @@ async function ensureCache(world, { report = () => {}, base = OPENRS2 } = {}) {
     if (!hasCache(path.join(work, "cache"))) throw new Error("the archive is missing its main files");
     fs.rmSync(directory, { recursive: true, force: true });
     fs.renameSync(path.join(work, "cache"), directory);
+    removeOldCaches(world);
     return true;
   } catch (error) {
     throw new Error(`The game data could not be downloaded: ${reason(error)}`, { cause: error });
