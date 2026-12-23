@@ -1,0 +1,7 @@
+{
+  "name": "node-datachannel",
+  "version": "0.0.0-android-stub",
+  "description": "Stands in for the native WebRTC addon, which has no Android build. Offline worlds never use it.",
+  "main": "index.js",
+  "exports": { ".": "./index.js", "./polyfill": "./index.js" }
+}

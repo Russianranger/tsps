@@ -1,3 +1,4 @@
+# Builds and tests the Android app in android/ (see android/README.md). Runs on this branch only.
 name: Android test app
 
 on:
@@ -12,32 +13,109 @@ concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # The Node.js the app ships (android/node-runtime.json), so tests run on the same version.
+  NODE_VERSION: 24.24.0
+  YARN: npm exec --yes --package @yarnpkg/cli-dist@4.12.0 -- yarn
+
 jobs:
-  probe:
+  payload:
+    name: Build the world and client
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      GH_TOKEN: ${{ github.token }}
+    timeout-minutes: 30
     steps:
-      - name: Runner and Android tooling
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Runtime unit tests
+        run: node --test android/runtime/test/*.test.cjs
+      - name: Install server and client packages
+        run: npm run setup
+      - name: Build the server
+        working-directory: server
+        run: $YARN build
+      - name: Reuse an unchanged client build
+        id: client
+        uses: actions/cache@v4
+        with:
+          path: client/build
+          key: client-build-${{ hashFiles('client/**', 'server/plugins/interface/**', 'server/plugins/items/**', 'server/plugins/world/ContinuousMotion.FreeMovement.js', 'server/plugins/tools/adminpanel/**', 'server/plugins/modes/pvp/**', 'android/client.env') }}
+      - name: Build the client for a local world
+        if: steps.client.outputs.cache-hit != 'true'
+        working-directory: client
+        env:
+          CI: "false"
         run: |
-          nproc; free -h | head -2; df -h / | tail -1; ls -la /dev/kvm || true
-          echo "ANDROID_HOME=$ANDROID_HOME NDK=$ANDROID_NDK_LATEST_HOME"
-          ls "$ANDROID_HOME" "$ANDROID_HOME/ndk" "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools" 2>/dev/null
-          java -version 2>&1 | head -2; gradle --version 2>/dev/null | head -4; node -v
-      - name: Node for Android builds
-        run: |
-          for r in nodejs-mobile/nodejs-mobile digidem/nodejs-mobile RockinChaos/nodejs-mobile FongMi/nodejs-mobile; do
-            echo "== $r"
-            gh api "repos/$r/releases?per_page=8" --jq '.[] | "\(.tag_name) \(.published_at) prerelease=\(.prerelease)", (.assets[] | "    \(.name) \(.size) \(.digest // "")")' || true
-          done
-      - name: Game cache entry on OpenRS2
-        run: |
-          curl -fsSL https://archive.openrs2.org/caches.json -o caches.json
-          python3 - <<'PY'
-          import json
-          c=[x for x in json.load(open('caches.json')) if x['scope']=='runescape' and x['game']=='oldschool' and x['language']=='en' and x['builds'] and x['builds'][0]['major']==243]
-          for x in c: print(json.dumps({k:x[k] for k in ('id','environment','timestamp','size','builds','valid_indexes','indexes','groups','keys','valid_keys')}))
-          PY
-          id=$(python3 -c "import json;print([x['id'] for x in json.load(open('caches.json')) if x['scope']=='runescape' and x['game']=='oldschool' and x['language']=='en' and x['builds'] and x['builds'][0]['major']==243 and (x['timestamp'] or '').startswith('2026-12-09')][0])")
-          curl -sI "https://archive.openrs2.org/caches/runescape/$id/disk.zip" | head -20
+          set -a; . ../android/client.env; set +a
+          $YARN build
+      - name: Put the payload together
+        run: node android/scripts/build-payload.mjs --zip android/build/payload.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: payload
+          path: |
+            android/build/payload.zip
+            android/build/payload.json
+          compression-level: 0
+          retention-days: 7
+
+  world:
+    name: Full world with 0 to 100 bots
+    needs: payload
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: payload
+          path: payload
+      - run: mkdir engine && unzip -q payload/payload.zip -d engine
+      - name: Game cache (from OpenRS2, once)
+        uses: actions/cache@v4
+        with:
+          path: world/caches
+          key: osrs-cache-${{ hashFiles('server/target.txt') }}
+      - name: Boot, bot trial, save, restart
+        run: node android/scripts/world-test.mjs --engine engine --data world --out results/world.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: world-results
+          path: results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  client:
+    name: Real client in the world
+    needs: [payload, world]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: payload
+          path: payload
+      - run: mkdir engine && unzip -q payload/payload.zip -d engine
+      - uses: actions/cache/restore@v4
+        with:
+          path: world/caches
+          key: osrs-cache-${{ hashFiles('server/target.txt') }}
+      - run: npm ci --prefix android
+      - name: Log in with the real client
+        run: node android/scripts/client-test.mjs --engine engine --data world --shots shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: client-shots
+          path: shots/
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,0 +1,104 @@
+{
+  "id": "offline-towns",
+  "name": "Populated towns",
+  "description": "25 townsfolk for a world with few players: woodcutters, miners and anglers at work, and people about the towns. Run it again for 25 more.",
+  "category": "world",
+  "requires": {
+    "scripts": [
+      "gather",
+      "roam"
+    ]
+  },
+  "rows": [
+    {
+      "script": "roam",
+      "count": 5,
+      "params": { "area": { "x": 3164, "y": 3487, "z": 0 }, "radius": 9, "pause": 15 },
+      "location": { "x": 3164, "y": 3487, "z": 0 },
+      "setup": { "pvpKit": "random" },
+      "keep": true,
+      "prefix": "Trader"
+    },
+    {
+      "script": "roam",
+      "count": 3,
+      "params": { "area": { "x": 3213, "y": 3428, "z": 0 }, "radius": 8, "pause": 20 },
+      "location": { "x": 3213, "y": 3428, "z": 0 },
+      "setup": { "pvpKit": "random" },
+      "keep": true,
+      "prefix": "Squire"
+    },
+    {
+      "script": "roam",
+      "count": 3,
+      "params": { "area": { "x": 3222, "y": 3218, "z": 0 }, "radius": 6, "pause": 20 },
+      "location": { "x": 3222, "y": 3218, "z": 0 },
+      "setup": { "pvpKit": "random" },
+      "keep": true,
+      "prefix": "Pilgrim"
+    },
+    {
+      "script": "roam",
+      "count": 2,
+      "params": { "area": { "x": 2965, "y": 3380, "z": 0 }, "radius": 8, "pause": 20 },
+      "location": { "x": 2965, "y": 3380, "z": 0 },
+      "setup": { "pvpKit": "random" },
+      "keep": true,
+      "prefix": "Knight"
+    },
+    {
+      "script": "roam",
+      "count": 2,
+      "params": { "area": { "x": 3087, "y": 3493, "z": 0 }, "radius": 5, "pause": 15 },
+      "location": { "x": 3087, "y": 3493, "z": 0 },
+      "setup": { "pvpKit": "random" },
+      "keep": true,
+      "prefix": "Scout"
+    },
+    {
+      "script": "gather",
+      "count": 2,
+      "params": { "target": "Tree", "option": "Chop down", "area": { "x": 3190, "y": 3245, "z": 0 }, "radius": 14 },
+      "location": { "x": 3190, "y": 3245, "z": 0 },
+      "setup": { "skills": { "woodcutting": 12 }, "tools": ["axe"] },
+      "keep": true,
+      "prefix": "Logger"
+    },
+    {
+      "script": "gather",
+      "count": 2,
+      "params": { "target": "Willow tree", "option": "Chop down", "area": { "x": 3087, "y": 3236, "z": 0 }, "radius": 12 },
+      "location": { "x": 3087, "y": 3238, "z": 0 },
+      "setup": { "skills": { "woodcutting": 45 }, "tools": ["axe"] },
+      "keep": true,
+      "prefix": "Logger"
+    },
+    {
+      "script": "gather",
+      "count": 2,
+      "params": { "target": "Fishing spot", "option": "Small Net", "kind": "npc", "area": { "x": 3087, "y": 3229, "z": 0 }, "radius": 10 },
+      "location": { "x": 3088, "y": 3229, "z": 0 },
+      "setup": { "skills": { "fishing": 20 }, "inventory": ["Small fishing net"] },
+      "keep": true,
+      "prefix": "Angler"
+    },
+    {
+      "script": "gather",
+      "count": 2,
+      "params": { "target": "Copper rocks", "option": "Mine", "area": { "x": 3286, "y": 3365, "z": 0 }, "radius": 12 },
+      "location": { "x": 3286, "y": 3366, "z": 0 },
+      "setup": { "skills": { "mining": 10 }, "tools": ["pickaxe"] },
+      "keep": true,
+      "prefix": "Miner"
+    },
+    {
+      "script": "gather",
+      "count": 2,
+      "params": { "target": "Iron rocks", "option": "Mine", "area": { "x": 3286, "y": 3368, "z": 0 }, "radius": 12 },
+      "location": { "x": 3285, "y": 3368, "z": 0 },
+      "setup": { "skills": { "mining": 35 }, "tools": ["pickaxe"] },
+      "keep": true,
+      "prefix": "Miner"
+    }
+  ]
+}
