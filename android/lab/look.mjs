@@ -13,7 +13,7 @@ fs.mkdirSync(shots, { recursive: true });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const from = Date.now();
 const say = (text) => console.log(`[${((Date.now() - from) / 1000).toFixed(1).padStart(6)} s] ${text}`);
-const pad = fs.readFileSync(new URL("../app/src/main/assets/pad.js", import.meta.url), "utf8");
+const pad = fs.readFileSync(new URL("../app/src/main/assets/pad.js", import.meta.url), "utf8").replace("/world map/i.test", "/world map|floating panel/i.test"); // as it will be
 const LOOK = `(() => {
     const client = window.osrsClient;
     const { widgetManager, playerEcs, controlledPlayerServerId } = client;
@@ -57,77 +57,162 @@ async function visit(run, config, play) {
     saves.close();
 }
 
+const TILE = `(() => { const { playerEcs, controlledPlayerServerId } = window.osrsClient; const me = playerEcs.getIndexForServerId(controlledPlayerServerId); return [playerEcs.getX(me) >> 7, playerEcs.getY(me) >> 7].join(); })()`;
+const HEALTH = "window.osrsClient.skillsMap.get(3).currentLevel";
+const MAP = "[...window.osrsClient.widgetManager.interfaceParents.values()].some((parent) => parent?.group === 595)";
+const PACK = "JSON.stringify([window.osrsClient.inventory, window.osrsClient.equipment].map((box) => box?.getSlots?.().filter((slot) => slot.itemId > 0).map((slot) => slot.itemId + (slot.quantity > 1 ? 'x' + slot.quantity : '')).join()))";
+/** The texts on screen of these interfaces, with where they are in the page. */
+const texts = (page, groups) => page.evaluate((groups) => {
+    const { widgetManager } = window.osrsClient;
+    const canvas = document.querySelector("canvas");
+    const box = canvas.getBoundingClientRect();
+    const found = [];
+    const visit = (widget) => {
+        if (!widget) return;
+        if (widget.text && !widgetManager.isEffectivelyHidden(widget.uid)) found.push({ text: widget.text, x: box.x + ((widget._absX ?? 0) + (widget._absWidth ?? 0) / 2) * box.width / canvas.width, y: box.y + ((widget._absY ?? 0) + (widget._absHeight ?? 0) / 2) * box.height / canvas.height, where: (widget.uid >>> 16) + ":" + (widget.uid & 65535) });
+        for (const child of widget.children ?? []) visit(child);
+    };
+    for (const group of groups) for (const widget of widgetManager.getGroup(group)?.widgetsByUid.values() ?? []) visit(widget);
+    return found;
+}, groups);
+const TALK = [231, 217, 219, 193, 229, 11];
+const open = (page) => page.evaluate(`[...window.osrsClient.widgetManager.interfaceParents.values()].map((parent) => parent?.group).filter((group) => ${JSON.stringify(TALK)}.includes(group))`);
+
+/** Moves the mouse over the page until the client offers `pattern` there. */
+async function under(page, pattern) {
+    const seen = new Set();
+    for (let turn = 0; turn < 4; turn++) {
+        for (let y = 60; y < 390; y += 22) for (let x = 40; x < 520; x += 22) {
+            await page.mouse.move(x, y);
+            await sleep(110);
+            const offers = await page.evaluate(() => (window.osrsClient.menuEntries ?? []).map(({ option, targetName }) => `${option} ${targetName ?? ""}`.trim()));
+            for (const offer of offers) seen.add(offer);
+            if (offers.some((offer) => pattern.test(offer))) return { x, y, offers };
+        }
+        await page.keyboard.down("ArrowLeft");
+        await sleep(1500);
+        await page.keyboard.up("ArrowLeft");
+    }
+    throw new Error(`Nothing offers ${pattern}: ${[...seen].join(", ")}`);
+}
+async function command(page, text) {
+    await page.keyboard.type(text, { delay: 80 });
+    await page.keyboard.press("Enter");
+    await sleep(2500);
+    say(`${text}: the chat says ${JSON.stringify((await texts(page, [162])).map(({ text }) => text).filter((text) => /damage|command|mortal|die|death|Coords/i.test(text)).slice(-3))}`);
+}
+async function fight(page, panel, shoot, { ms, tile = [3298, 3304] }) {
+    const { hits: before } = await page.evaluate(() => { const { renderer } = window.osrsClient; if (!window.hits) { window.hits = []; const draw = renderer.registerHitsplat.bind(renderer); renderer.registerHitsplat = (event) => { if (event.targetType === "player" && event.targetId === window.osrsClient.controlledPlayerServerId) window.hits.push(event.damage); return draw(event); }; } return { hits: window.hits.length }; });
+    if (await page.evaluate(TILE) !== tile.join()) say(JSON.stringify(await panel("/api/players/action?name=Wayfarer", { action: "teleport", x: tile[0], y: tile[1], z: 0 })));
+    const health = [await page.evaluate(HEALTH)];
+    for (const until = Date.now() + ms; Date.now() < until && health.at(-1) > 0; await sleep(300)) { const now = await page.evaluate(HEALTH); if (now !== health.at(-1)) health.push(now); }
+    say(`hits shown ${(await page.evaluate("window.hits")).slice(before).join() || "none"}; health ${health.join(" ")}`);
+    return health;
+}
+
+const what = option("look", "all");
 await visit("powers", { ownerPowers: true }, async ({ page, panel, look, shoot }) => {
     await sleep(6000);
     await page.touchscreen.tap(731 * 0.457, 411 * 0.869);
     await sleep(3000);
     await page.touchscreen.tap(731 * 0.717, 411 * 0.323);
     await sleep(3000);
-    say(JSON.stringify(await look()));
-    say(`before the map: ${await page.evaluate(ACTIONS)}`);
-    await page.evaluate("tspsGame.worldMap()");
-    await sleep(6000);
-    say(`with the map: ${JSON.stringify(await look())} ${await page.evaluate(ACTIONS)}`);
+    for (const wanted of [true, false, true]) {
+        await page.evaluate("tspsGame.worldMap()");
+        await sleep(5000);
+        say(`the map is ${await page.evaluate(MAP) ? "open" : "closed"}, wanted ${wanted ? "open" : "closed"}`);
+    }
     await shoot("map");
-    await page.evaluate("tspsGame.worldMap()");
+    const before = await page.evaluate(TILE);
+    await page.mouse.move(420, 170);
+    await sleep(300);
+    await page.mouse.down();
+    await sleep(80);
+    await page.mouse.up();
     await sleep(4000);
-    say(`after a second press: ${JSON.stringify(await look())}`);
-    await shoot("map-again");
-    if ((await look()).groups.split(",").includes("595")) { await page.keyboard.press("Escape"); await sleep(3000); say(`after Esc: ${JSON.stringify(await look())}`); }
+    say(`a click on the map: from ${before} to ${await page.evaluate(TILE)}, the map is ${await page.evaluate(MAP) ? "open" : "closed"}`);
+    await shoot("map-clicked");
+    if (await page.evaluate(MAP)) { await page.evaluate("tspsGame.worldMap()"); await sleep(2000); }
 
-    say(JSON.stringify(await panel("/api/players/action?name=Wayfarer", { action: "teleport", x: 3298, y: 3304, z: 0 })));
-    // Every hit the client shows on the character, beside what its health is.
-    await page.evaluate(() => {
-        const { renderer, controlledPlayerServerId } = window.osrsClient;
-        const draw = renderer.registerHitsplat.bind(renderer);
-        window.hits = [];
-        renderer.registerHitsplat = (event) => { if (event.targetType === "player" && event.targetId === window.osrsClient.controlledPlayerServerId) window.hits.push(event.damage); return draw(event); };
-        return controlledPlayerServerId;
-    });
-    let [last, hurt, dead, attacked] = ["", false, 0, false];
-    let shown = false;
-    const began = Date.now();
-    for (const until = Date.now() + 150_000; Date.now() < until;) {
-        const now = await look();
-        const hits = await page.evaluate("window.hits.join()");
-        const text = `${now.health} at ${now.at}, orbs ${now.orbs}, hits shown: ${hits || "none"}`;
-        if (hits && !shown) { shown = true; await shoot("hit"); }
-        if (text !== last) say(last = text);
-        const health = Number(now.health.split("/")[0]);
-        if (!attacked && !hurt && !shown && Date.now() - began > 45_000) {
-            attacked = true;
-            say(`attacking: ${await page.evaluate(() => {
-                const { npcEcs, playerEcs, controlledPlayerServerId } = window.osrsClient;
-                const me = playerEcs.getIndexForServerId(controlledPlayerServerId);
-                const [x, y] = [playerEcs.getX(me) >> 7, playerEcs.getY(me) >> 7];
-                const all = [];
-                npcEcs.forEachActive((id) => { const map = npcEcs.getMapId(id); all.push({ server: npcEcs.getServerId(id), type: npcEcs.getNpcTypeId(id), x: (map >> 8) * 64 + (npcEcs.getX(id) >> 7), y: (map & 255) * 64 + (npcEcs.getY(id) >> 7) }); });
-                const near = all.filter((npc) => npc.type === 3024).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
-                if (near) window.osrsClient.interactNpc({ npcServerId: near.server, option: "Attack" });
-                return JSON.stringify({ me: [x, y], near, count: all.length });
-            })}`);
-            await sleep(6000);
-            await shoot("fighting");
+    say(`carries ${await page.evaluate(PACK)}`);
+    await command(page, "::mortal");
+    await fight(page, panel, shoot, { ms: 25_000 });
+    await shoot("not-mortal");
+    await command(page, "::mortal");
+    const health = await fight(page, panel, shoot, { ms: 240_000 });
+    if (health.at(-1) > 0) throw new Error("he lives");
+    await sleep(2000);
+    await shoot("dead");
+    await sleep(8000);
+    say(`carries ${await page.evaluate(PACK)}, at ${await page.evaluate(TILE)}`);
+
+    // Every topic, as a player does: continue, or click the first answer that is not struck through.
+    for (let steps = 0, quiet = 0; steps < 80 && quiet < 4; steps++) {
+        const groups = await open(page);
+        const said = (await texts(page, groups)).filter(({ text }) => !/Click here|Please wait/.test(text));
+        if (!groups.length) { quiet++; await sleep(1200); continue; }
+        quiet = 0;
+        if (!groups.includes(219)) {
+            if (steps < 60) say(`  ${groups} ${said.map(({ text }) => text).join(" | ").slice(0, 150)}`);
+            await page.keyboard.press("Space");
+            await sleep(1300);
+            continue;
         }
-        if (health < 10 && !hurt) { hurt = true; await shoot("hurt"); }
-        if (health === 0 && !dead) {
-            dead = Date.now();
-            for (const [name, wait] of [["dead", 300], ["dead-2s", 1700], ["dead-5s", 3000], ["dead-10s", 5000], ["dead-20s", 10_000]]) { await sleep(wait); await shoot(name); say(`${name}: ${JSON.stringify(await look())}`); }
-            break;
-        }
-        await sleep(300);
+        const next = said.find(({ text }) => !/<str>|Select an option/.test(text));
+        say(`  choices: ${said.map(({ text, x, y, where }) => `${text} (${where} at ${Math.round(x)},${Math.round(y)})`).join(" | ")}`);
+        await shoot(`choices-${steps}`);
+        await page.mouse.move(next.x, next.y);
+        await sleep(250);
+        await page.mouse.down();
+        await sleep(80);
+        await page.mouse.up();
+        await sleep(1500);
+        if (JSON.stringify(await open(page)) === JSON.stringify(groups) && (await texts(page, groups)).some(({ text }) => text === next.text)) { say(`  the click did nothing; key ${said.indexOf(next)}`); await page.keyboard.press(String(said.indexOf(next))); await sleep(1500); }
     }
-    if (!hurt) await shoot("never-hurt");
-    say(`${hurt ? "was hurt" : "was never hurt"}, ${dead ? "died" : "lives"}; the panel says ${JSON.stringify((await panel("/api/players?name=Wayfarer"))).slice(0, 600)}`);
-    if (dead) {
-        // Through whatever comes now, as a player with the A button would.
-        for (let presses = 0; presses < 12; presses++) { await page.keyboard.press("Space"); await sleep(1500); }
-        await shoot("after-talking");
-        say(JSON.stringify(await look()));
-    }
+    await shoot("told");
+    const portal = await under(page, /portal/i);
+    say(`the portal is at ${portal.x},${portal.y}: ${portal.offers.join(", ")}`);
+    await shoot("portal");
+    await page.mouse.down();
+    await sleep(80);
+    await page.mouse.up();
+    for (let tries = 0; tries < 30 && !/^3[012]\d\d,3[12]\d\d$/.test(await page.evaluate(TILE)); tries++) await sleep(1000);
+    await sleep(4000);
+    say(`through the portal to ${await page.evaluate(TILE)}`);
+    await shoot("back");
+
+    say(JSON.stringify(await panel("/api/players/action?name=Wayfarer", { action: "teleport", x: 3299, y: 3306, z: 0 })));
+    await sleep(5000);
+    await shoot("grave");
+    const grave = await under(page, /^Loot/);
+    say(`the grave is at ${grave.x},${grave.y}: ${grave.offers.join(", ")}`);
+    await page.mouse.click(grave.x, grave.y, { button: "right" });
+    await sleep(1500);
+    await shoot("grave-menu");
+    await page.mouse.move(grave.x, grave.y - 60);
+    await sleep(500);
+    const loot = await under(page, /^Loot/);
+    // Loot by the client's own way: its left click may be Check.
+    say(`pressing Loot: ${await page.evaluate(() => { const { npcEcs } = window.osrsClient; const all = []; npcEcs.forEachActive((id) => all.push([npcEcs.getServerId(id), npcEcs.getNpcTypeId(id)])); return JSON.stringify(all); })}, offers ${loot.offers.join(", ")}`);
+    await page.mouse.down();
+    await sleep(80);
+    await page.mouse.up();
+    await sleep(6000);
+    await shoot("grave-pressed");
+    say(`carries ${await page.evaluate(PACK)}, at ${await page.evaluate(TILE)}; ${JSON.stringify(await look())}`);
 });
 await visit("plain", { ownerPowers: false }, async ({ page, panel, look, shoot }) => {
     await sleep(6000);
     await shoot("start");
-    say(`${JSON.stringify(await look())}; the panel says ${JSON.stringify((await panel("/api/players?name=Wayfarer"))).slice(0, 600)}`);
+    await page.evaluate("tspsGame.worldMap()");
+    await sleep(5000);
+    const before = await page.evaluate(TILE);
+    await page.mouse.click(420, 170, { delay: 80 });
+    await sleep(4000);
+    say(`a click on the map: from ${before} to ${await page.evaluate(TILE)}, the map is ${await page.evaluate(MAP) ? "open" : "closed"}`);
+    await page.evaluate("tspsGame.worldMap()");
+    await sleep(2000);
+    await command(page, "::mortal");
+    await shoot("refused");
+    say(`${JSON.stringify(await look())}; the panel says ${JSON.stringify((await panel("/api/players?name=Wayfarer"))).slice(0, 200)}`);
 });
