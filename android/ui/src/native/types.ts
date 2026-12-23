@@ -90,7 +90,17 @@ export interface World {
     bots?: Bot[];
     trial?: Trial;
     notice?: { message: string; at: number };
-    game?: { state: number; fps: number };
+    /** `controllers` says of each one used in the game what it is and has. */
+    game?: { state: number; fps: number; controllers?: string[] };
+}
+
+/** What a controller does in the game: for each of its buttons an entry of app/src/main/assets/controls.json. */
+export interface Controls {
+    buttons: Record<string, string>;
+    /** How fast the sticks are, where 1 is normal. */
+    cursorSpeed: number;
+    cameraSpeed: number;
+    invertCamera: boolean;
 }
 
 export interface Settings {
@@ -100,6 +110,7 @@ export interface Settings {
     population: number;
     xpRate: number;
     heapMb: number;
+    controls: Controls;
 }
 
 export interface About {

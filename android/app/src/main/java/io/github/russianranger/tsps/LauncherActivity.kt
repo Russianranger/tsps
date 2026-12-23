@@ -1,7 +1,6 @@
 package io.github.russianranger.tsps
 
 import android.Manifest
-import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -9,12 +8,11 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.view.KeyEvent
+import android.view.MotionEvent
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.FrameLayout
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -30,8 +28,7 @@ import java.io.File
  * can do. The page sends {"id","method","args"} and gets {"id","result"} or {"id","error"} back; the world's news
  * reaches it as {"event","data"}.
  */
-class LauncherActivity : Activity() {
-    private lateinit var page: WebView
+class LauncherActivity : PageActivity() {
     private lateinit var engine: Engine
     private lateinit var settings: Settings
     private lateinit var link: WorldLink
@@ -46,7 +43,17 @@ class LauncherActivity : Activity() {
         engine = Engine(this)
         settings = Settings(this)
         link = WorldLink(this, ::onWorld, ::onLines)
-        page = localWebView()
+        controller.bindings = mapOf(
+            PadButton.A to Action.Type(Keyboard.ENTER),
+            PadButton.B to Action.Do(::back),
+            PadButton.L1 to Action.Do { turnTab(-1) },
+            PadButton.R1 to Action.Do { turnTab(1) },
+            PadButton.UP to arrow(Keyboard.UP),
+            PadButton.DOWN to arrow(Keyboard.DOWN),
+            PadButton.LEFT to arrow(Keyboard.LEFT),
+            PadButton.RIGHT to arrow(Keyboard.RIGHT),
+            PadButton.R2 to Action.Click(MotionEvent.BUTTON_PRIMARY),
+        )
         page.setBackgroundColor(getColor(R.color.night))
         val files = WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build()
         page.webViewClient = object : WebViewClient() {
@@ -70,14 +77,11 @@ class LauncherActivity : Activity() {
                 message.data?.let(::onRequest)
             }
         }
-        val frame = FrameLayout(this).apply { addView(page) }
-        setContentView(frame)
         // The keyboard pushes the page up instead of covering the box being typed in.
         ViewCompat.setOnApplyWindowInsetsListener(frame) { view, insets ->
             view.setPadding(0, 0, 0, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
             insets
         }
-        fillScreen()
         page.loadUrl("$ORIGIN/assets/ui/index.html")
     }
 
@@ -92,33 +96,17 @@ class LauncherActivity : Activity() {
         super.onStop()
     }
 
-    override fun onDestroy() {
-        page.discard()
-        super.onDestroy()
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) fillScreen()
-    }
+    @Deprecated("Android 13's replacement needs targetSdk 34 behaviour this app does not use")
+    override fun onBackPressed() = back()
 
     /** The page closes a dialog or goes to its first tab; from there the app goes to the background, world running. */
-    @Deprecated("Android 13's replacement needs targetSdk 34 behaviour this app does not use")
-    override fun onBackPressed() {
+    private fun back() {
         page.evaluateJavascript("window.tspsBack?.() === true") { handled -> if (handled != "true") moveTaskToBack(true) }
     }
 
-    /** A controller: A presses what has the focus and the shoulder buttons turn the page's tabs. Android makes B Back. */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val step = when (event.keyCode) {
-            KeyEvent.KEYCODE_BUTTON_L1 -> -1
-            KeyEvent.KEYCODE_BUTTON_R1 -> 1
-            KeyEvent.KEYCODE_BUTTON_A -> return super.dispatchKeyEvent(KeyEvent(event.downTime, event.eventTime, event.action, KeyEvent.KEYCODE_ENTER, event.repeatCount))
-            else -> return super.dispatchKeyEvent(event)
-        }
-        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) page.evaluateJavascript("window.tspsTab?.($step)", null)
-        return true
-    }
+    private fun turnTab(step: Int) = page.evaluateJavascript("window.tspsTab?.($step)", null)
+
+    private fun arrow(key: Key) = Action.Type(key, repeats = true)
 
     private fun onWorld(state: JSONObject) {
         world = state
@@ -208,7 +196,9 @@ class LauncherActivity : Activity() {
             .appendQueryParameter("username", chosen.getString("character"))
             .appendQueryParameter("password", chosen.getString("password"))
         // A game already open comes back as it was left.
-        startActivity(Intent(this, GameActivity::class.java).setData(address.build()).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        startActivity(Intent(this, GameActivity::class.java).setData(address.build())
+            .putExtra(GameActivity.CONTROLS, chosen.getJSONObject("controls").toString())
+            .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
     private fun share(name: String, text: String) {

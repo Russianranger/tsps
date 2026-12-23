@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import type { IconName } from "../pixel/icons";
+import { ControlsScreen } from "./Controls";
 import { LogScreen } from "./Log";
 import { SettingsScreen } from "./Settings";
 import { TownsfolkScreen } from "./Townsfolk";
@@ -19,6 +20,7 @@ export interface ScreenEntry {
 export const screens: ScreenEntry[] = [
     { id: "world", name: "World", icon: "world", screen: WorldScreen, bare: true },
     { id: "folk", name: "Townsfolk", icon: "folk", screen: TownsfolkScreen },
+    { id: "controls", name: "Controls", icon: "controls", screen: ControlsScreen },
     { id: "trial", name: "Bot trial", icon: "trial", screen: TrialScreen },
     { id: "log", name: "Log", icon: "log", screen: LogScreen },
     { id: "settings", name: "Settings", icon: "settings", screen: SettingsScreen },

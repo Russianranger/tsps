@@ -6,6 +6,9 @@ const DIRECTIONS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], Arrow
 
 const middle = (box: DOMRect) => [box.x + box.width / 2, box.y + box.height / 2] as const;
 
+/** Added to what is left or right in another row, so that it only counts when there is nothing in the same one. */
+const OTHER_ROW = 10_000;
+
 /** How far `to` is from `from` in that direction, or null when it lies another way. Sideways distance counts double. */
 export function distance(from: DOMRect, to: DOMRect, [dx, dy]: [number, number]): number | null {
     const [fromX, fromY] = middle(from);
@@ -16,7 +19,7 @@ export function distance(from: DOMRect, to: DOMRect, [dx, dy]: [number, number])
     const aside = dx
         ? Math.max(0, Math.max(from.top, to.top) - Math.min(from.bottom, to.bottom))
         : Math.max(0, Math.max(from.left, to.left) - Math.min(from.right, to.right));
-    return ahead + aside * 2;
+    return ahead + aside * 2 + (dx && aside ? OTHER_ROW : 0);
 }
 
 function candidates(): HTMLElement[] {
@@ -24,10 +27,10 @@ function candidates(): HTMLElement[] {
     return [...scope.querySelectorAll<HTMLElement>(CONTROLS)].filter((control) => control.getClientRects().length > 0);
 }
 
-/** The first thing a controller should land on: a dialog's or a screen's way forward. */
+/** The first thing a controller should land on: the way forward, or else the tab of the screen it is on. */
 function first(): HTMLElement | undefined {
     const all = candidates();
-    return all.find((control) => control.classList.contains("forward")) ?? all[0];
+    return all.find((control) => control.classList.contains("forward")) ?? all.find((control) => control.ariaSelected === "true") ?? all[0];
 }
 
 function onKey(event: KeyboardEvent): void {
@@ -51,7 +54,8 @@ function onKey(event: KeyboardEvent): void {
         return;
     }
     // Nothing further that way: scroll what is there.
-    now.closest(".scroll")?.scrollBy({ left: way[0] * 80, top: way[1] * 80 });
+    const dialog = document.querySelector("[data-modal]");
+    (dialog ? dialog.querySelector(".scroll") : now.closest(".scroll"))?.scrollBy({ left: way[0] * 80, top: way[1] * 80 });
 }
 
 export function enableControllerFocus(): void {

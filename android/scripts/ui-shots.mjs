@@ -23,7 +23,8 @@ const LOOKS = [
     ["running", "world=running&bots=50"], ["stopping", "world=stopping"], ["failed", "world=failed"],
     ["folk", "world=running&bots=25&screen=folk"], ["folk-stopped", "world=stopped&screen=folk"], ["trial-empty", "world=running&bots=25&screen=trial"],
     ["trial-running", "world=running&bots=50&screen=trial&trial=running"], ["trial-done", "world=running&bots=25&screen=trial&trial=done"],
-    ["log", "world=running&screen=log"], ["settings", "world=stopped&screen=settings"],
+    ["controls", "world=stopped&screen=controls"], ["controls-choosing", "world=stopped&screen=controls", '[data-button="l2"]'],
+    ["log", "world=running&screen=log"], ["settings", "world=stopped&screen=settings"], ["licences", "world=stopped&screen=settings", '[data-action="licences"]'],
 ].filter(([name]) => !only || only.includes(name));
 
 const { base, browser, close } = await openLauncher();
@@ -32,16 +33,18 @@ for (const [size, [width, height, deviceScaleFactor]] of Object.entries(SIZES)) 
     const page = await browser.newPage();
     page.on("pageerror", (error) => { wrong++; console.error(`${size}: ${error}`); });
     await page.setViewport({ width, height, deviceScaleFactor, hasTouch: true });
-    for (const [name, query] of LOOKS) {
+    for (const [name, query, press] of LOOKS) {
         await page.goto(`${base}?${query}`, { waitUntil: "load" });
+        if (press) await (await page.waitForSelector(press)).tap();
         await page.evaluate(() => document.fonts.ready);
         await new Promise((resolve) => setTimeout(resolve, name === "running" ? 3500 : 700));
         // Text that does not fit its box, and controls pushed off the screen.
         const lost = await page.evaluate(() => {
-            const shown = [...document.querySelectorAll("button, h1, p, .hint, .name, td, th, input")].filter((each) => each.getClientRects().length);
+            const shown = [...document.querySelectorAll("button, h1, h2, p, .hint, .name, td, th, input")].filter((each) => each.getClientRects().length);
             return shown.filter((each) => {
                 const box = each.getBoundingClientRect();
-                const scrolls = each.closest(".scroll");
+                const dialog = each.closest("[data-modal]");
+                const scrolls = dialog ? dialog.querySelector(".scroll").contains(each) : each.closest(".scroll");
                 if (each.tagName === "H1" && box.height > parseFloat(getComputedStyle(each).fontSize) * 1.5) return true; // a title takes one line
                 return each.scrollWidth > each.clientWidth + 2 || box.right > innerWidth + 1 || box.left < -1 || (!scrolls && (box.bottom > innerHeight + 1 || box.top < -1));
             }).map((each) => `${each.tagName.toLowerCase()} "${each.textContent.slice(0, 40)}"`);

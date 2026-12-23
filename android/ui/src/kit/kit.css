@@ -197,6 +197,28 @@ h2 { font-weight: 600; font-size: 20px; line-height: 1.2; }
 .toggle[aria-checked="true"] .track { --face: #6b4d1d; }
 .toggle[aria-checked="true"] .knob { left: 32px; --face: var(--gold); --high: #ffdd93; --low: #a87525; }
 
+/* ---- a controller's buttons ---- */
+
+.keycap { display: grid; place-items: center; flex: none; min-width: 58px; height: 30px; padding-bottom: 2px; font: 600 17px/1 "Grenze", serif; font-variant-numeric: lining-nums; }
+
+/* A line that says what one of them does; pressing it changes that. Lines under each other share an edge. */
+.bindings { display: grid; padding-top: var(--u); }
+.bindings > .binding { margin-top: 0; }
+.binding {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 42px;
+    padding: 3px 12px 3px 3px;
+    border: 0;
+    border-radius: 0;
+    color: var(--bone);
+    font: 500 18px/1.15 "Grenze", serif;
+    text-align: left;
+    cursor: pointer;
+}
+
 /* ---- progress: gold blocks, laid one after another ---- */
 
 .meter { height: calc(var(--u) * 5); overflow: hidden; }
@@ -240,9 +262,11 @@ h2 { font-weight: 600; font-size: 20px; line-height: 1.2; }
 
 .toast.wrong { --face: var(--red); --high: var(--red-high); --low: var(--red-low); }
 
-.veil { position: fixed; inset: 0; display: grid; place-items: center; background: rgb(10 16 23 / 0.78); z-index: 10; padding: 20px; }
-.dialog { width: min(640px, 100%); max-height: 100%; display: flex; flex-direction: column; gap: 14px; padding: 18px 20px 20px; }
-.dialog .body { overflow: auto; min-height: 0; }
+.veil { position: fixed; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; background: rgb(10 16 23 / 0.78); z-index: 10; padding: 20px; }
+.dialog { width: min(640px, 100%); max-height: 100%; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 16px 20px; }
+.dialog > header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.dialog h2 { font: 400 30px/1 "Jacquard 24", serif; }
+.dialog .body { overflow: auto; min-height: 0; margin: calc(var(--u) * -3); padding: calc(var(--u) * 3); }
 .dialog .actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 .raw {

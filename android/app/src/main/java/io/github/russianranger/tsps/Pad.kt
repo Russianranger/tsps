@@ -1,0 +1,128 @@
+package io.github.russianranger.tsps
+
+import java.util.EnumSet
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.pow
+
+/** The buttons of a controller, by the names the settings use (in lower case). */
+enum class PadButton { R2, L2, R1, L1, A, B, X, Y, UP, RIGHT, DOWN, LEFT, R3, L3, START, SELECT }
+
+/** One reading of a controller's axes: sticks from -1 to 1, right and down positive, triggers from 0 to 1. */
+data class PadAxes(
+    val leftX: Float = 0f, val leftY: Float = 0f, val rightX: Float = 0f, val rightY: Float = 0f,
+    val leftTrigger: Float = 0f, val rightTrigger: Float = 0f, val hatX: Float = 0f, val hatY: Float = 0f,
+) {
+    /** For menus: the left stick does what the D-pad does, in the one direction it leans most. */
+    fun withStickAsHat(): PadAxes = when {
+        hatX != 0f || hatY != 0f -> this
+        abs(leftX) >= abs(leftY) -> copy(hatX = leftX)
+        else -> copy(hatY = leftY)
+    }
+}
+
+/**
+ * How far a trigger is pulled when it is measured as a stick is, from -1 at rest to 1. Before its first move Android
+ * says 0, which such a trigger never is again.
+ */
+fun pulled(value: Float): Float = if (value == 0f) 0f else (value + 1f) / 2f
+
+/** How far a stick is pushed past its dead zone: a direction, with a length from 0 to 1. */
+data class Push(val x: Float, val y: Float) {
+    val isNone: Boolean get() = x == 0f && y == 0f
+
+    /** The same direction, with a gentler start: small pushes for aiming, a full one for speed. */
+    fun curved(exponent: Float): Push {
+        val length = hypot(x, y)
+        if (length == 0f) return this
+        val scale = length.pow(exponent) / length
+        return Push(x * scale, y * scale)
+    }
+
+    companion object {
+        val NONE = Push(0f, 0f)
+        private const val DEAD_ZONE = 0.14f
+        private const val FULL_AT = 0.97f // few sticks reach 1 in every direction
+
+        /** Round, so that a diagonal is no faster than a straight push, and starting from 0 at the dead zone's edge. */
+        fun of(x: Float, y: Float): Push {
+            val length = hypot(x, y)
+            if (length <= DEAD_ZONE) return NONE
+            val scale = ((length - DEAD_ZONE) / (FULL_AT - DEAD_ZONE)).coerceAtMost(1f) / length
+            return Push(x * scale, y * scale)
+        }
+    }
+}
+
+/**
+ * What a controller is doing, from what it reports. Makers differ: a trigger comes as an axis, as a button or as both,
+ * a D-pad as buttons or as a hat. So a button is held while anything says it is, and changes are told once.
+ */
+class PadState(private val onButton: (PadButton, Boolean) -> Unit) {
+    var left = Push.NONE
+        private set
+    var right = Push.NONE
+        private set
+    private val byKey = EnumSet.noneOf(PadButton::class.java)
+    private val byAxis = EnumSet.noneOf(PadButton::class.java)
+
+    fun isHeld(button: PadButton): Boolean = button in byKey || button in byAxis
+
+    fun onAxes(axes: PadAxes) {
+        left = Push.of(axes.leftX, axes.leftY)
+        right = Push.of(axes.rightX, axes.rightY)
+        onAxis(PadButton.L2, axes.leftTrigger)
+        onAxis(PadButton.R2, axes.rightTrigger)
+        onAxis(PadButton.LEFT, -axes.hatX)
+        onAxis(PadButton.RIGHT, axes.hatX)
+        onAxis(PadButton.UP, -axes.hatY)
+        onAxis(PadButton.DOWN, axes.hatY)
+    }
+
+    fun onKey(button: PadButton, down: Boolean) = change(byKey, button, down)
+
+    /** The controller is gone, or someone else is listening to it: nothing may stay held. */
+    fun letGo() {
+        left = Push.NONE
+        right = Push.NONE
+        for (button in PadButton.entries) {
+            change(byKey, button, false)
+            change(byAxis, button, false)
+        }
+    }
+
+    /** Pressed at one point and released at a lower one, or a trigger resting in between would chatter. */
+    private fun onAxis(button: PadButton, value: Float) = change(byAxis, button, value > if (button in byAxis) RELEASE_AT else PRESS_AT)
+
+    private fun change(source: EnumSet<PadButton>, button: PadButton, down: Boolean) {
+        val before = isHeld(button)
+        if (down) source.add(button) else source.remove(button)
+        if (isHeld(button) != before) onButton(button, down)
+    }
+
+    companion object {
+        const val PRESS_AT = 0.4f
+        const val RELEASE_AT = 0.25f
+    }
+}
+
+/** When a held button acts again: as a held key does, after a pause and then steadily. */
+class Repeat(now: Long, pauseMs: Long, private val everyMs: Long) {
+    private var next = now + pauseMs
+    var count = 0
+        private set
+
+    /** How often it is due by `time`; a screen that stood still for a while does not make up for all of it. */
+    fun due(time: Long): Int {
+        if (time < next) return 0
+        val times = minOf(1 + (time - next) / everyMs, MOST_AT_ONCE)
+        next += times * everyMs
+        if (next <= time) next = time + everyMs
+        count += times.toInt()
+        return times.toInt()
+    }
+
+    private companion object {
+        const val MOST_AT_ONCE = 3L
+    }
+}

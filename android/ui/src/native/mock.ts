@@ -1,6 +1,7 @@
 // A pretend device, so the interface can be built and looked at in a browser on a PC (npm run ui).
 // ?world=stopped|first|downloading|starting|running|stopping|failed  &bots=0..100  &trial=running|done
 
+import { defaultControls } from "../controls";
 import type { Bot, Command, Hello, NativePort, Settings, Trial, TrialRow, World } from "./types";
 
 const TRADES = [
@@ -36,7 +37,7 @@ export function createMock(): NativePort {
     const wanted = query.get("world") ?? "stopped";
     let players = 0;
     let bots = Number(query.get("bots") ?? 25);
-    let settings: Settings = { character: "Wayfarer", ownerPowers: true, tutorial: false, population: bots, xpRate: 1, heapMb: 1536 };
+    let settings: Settings = { character: "Wayfarer", ownerPowers: true, tutorial: false, population: bots, xpRate: 1, heapMb: 1536, controls: defaultControls };
     let world: World = { state: "stopped" };
     let hasGameData = wanted !== "first" && wanted !== "downloading";
     let run = 0;

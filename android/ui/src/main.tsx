@@ -55,5 +55,5 @@ setPixel();
 window.addEventListener("resize", setPixel);
 enableControllerFocus();
 window.tspsBack = goBack;
-window.tsps = { request, world: () => appState().world, about: () => appState().app, get ready() { return appState().ready; } };
+window.tsps = { request, world: () => appState().world, about: () => appState().app, lines: () => appState().lines, get ready() { return appState().ready; } };
 createRoot(document.getElementById("app")!).render(<Shell />);

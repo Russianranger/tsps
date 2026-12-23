@@ -33,11 +33,17 @@ export function Icon({ name, scale = 0.67 }: { name: IconName; scale?: number })
     return <Sprite picture={icons[name]} scale={scale} />;
 }
 
+/** A button of a controller, as it looks on one. */
+export function KeyCap({ children }: { children: ReactNode }) {
+    return <span className="keycap cut" aria-hidden>{children}</span>;
+}
+
 interface ChoiceProps<T> {
     name: string;
     hint?: ReactNode;
     value: T;
     options: { value: T; label: string }[];
+    /** Also when it is the one it was. */
     onChange: (value: T) => void;
     disabled?: boolean;
 }
@@ -52,7 +58,7 @@ export function Choice<T extends string | number>({ name, hint, value, options, 
                 {options.map((option) => (
                     <button
                         key={option.value} type="button" role="radio" aria-checked={option.value === value} disabled={disabled}
-                        className="cut focusable" data-value={option.value} onClick={() => option.value !== value && onChange(option.value)}
+                        className="cut focusable" data-value={option.value} onClick={() => onChange(option.value)}
                     >
                         {option.label}
                     </button>
@@ -177,13 +183,20 @@ interface DialogProps {
 
 export function Dialog({ title, onClose, actions, children }: DialogProps) {
     const id = useId();
+    const veil = useRef<HTMLDivElement>(null);
     useEffect(() => onBack(onClose), [onClose]);
+    // Whoever came without a finger starts at what is chosen now, and is back where they were afterwards.
+    useEffect(() => {
+        const before = document.activeElement as HTMLElement | null;
+        (veil.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? veil.current?.querySelector("button"))?.focus();
+        return () => before?.focus();
+    }, []);
     return (
-        <div className="veil" data-modal onClick={(event) => event.target === event.currentTarget && onClose()}>
+        <div ref={veil} className="veil" data-modal onClick={(event) => event.target === event.currentTarget && onClose()}>
             <div className="dialog cut" role="dialog" aria-modal aria-labelledby={id}>
-                <h2 id={id}>{title}</h2>
+                <header><h2 id={id}>{title}</h2><Button onPress={onClose}>Close</Button></header>
                 <div className="body scroll">{children}</div>
-                <div className="actions">{actions}<Button onPress={onClose}>Close</Button></div>
+                {actions && <div className="actions">{actions}</div>}
             </div>
         </div>
     );

@@ -1,11 +1,11 @@
 package io.github.russianranger.tsps
 
-import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
@@ -14,40 +14,51 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * The game: the real web client, served by the world on this device and signed in through its address. Back goes to
  * the launcher and leaves the game as it is; it closes when the world stops.
  */
-class GameActivity : Activity() {
-    private lateinit var game: WebView
+class GameActivity : PageActivity() {
     private lateinit var link: WorldLink
     private val clock = Handler(Looper.getMainLooper())
     private var run = 0L
     private var told = 0
+    private lateinit var gameCamera: Camera
+    private val controllers = LinkedHashSet<String>()
+
+    override fun camera() = Camera(page, ORIGIN, keyboard).also { gameCamera = it }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        useControls(intent)
+        controller.onFirstUse = {
+            controllers.add(it.description)
+            tell("Controller: ${it.description}")
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Connected as long as the game is open, on screen or not, so that it closes with the world.
         link = WorldLink(this, ::onWorld)
         link.connect()
-        game = localWebView()
-        game.setBackgroundColor(Color.BLACK)
-        game.webChromeClient = object : WebChromeClient() {
+        page.setBackgroundColor(Color.BLACK)
+        page.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(message: ConsoleMessage): Boolean {
                 val level = message.messageLevel()
                 if (level == ConsoleMessage.MessageLevel.WARNING || level == ConsoleMessage.MessageLevel.ERROR) tell(message.message())
                 return true
             }
         }
-        game.webViewClient = object : WebViewClient() {
+        page.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (request.url.host == "127.0.0.1") return false
                 openOutside(request.url)
                 return true
             }
+
+            /** Android would make something of keys the page leaves alone, Back out of Esc for one. */
+            override fun onUnhandledKeyEvent(view: WebView, event: KeyEvent) = Unit
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (!request.isForMainFrame) return
@@ -61,16 +72,36 @@ class GameActivity : Activity() {
                 return true
             }
         }
-        setContentView(game)
-        fillScreen()
-        game.requestFocus()
         load()
     }
 
-    private fun load() = game.loadUrl(intent.data.toString())
+    private fun load() = page.loadUrl(intent.data.toString())
+
+    /** The game was open already and comes back, perhaps with other controls. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        useControls(intent)
+    }
+
+    private fun useControls(intent: Intent) {
+        val controls = Controls(this)
+        val chosen = controls.complete(intent.getStringExtra(CONTROLS)?.let(::JSONObject))
+        controller.bindings = controls.bindings(chosen) { name ->
+            when (name) {
+                "center" -> mouse::center
+                "launcher" -> ::toLauncher
+                else -> null
+            }
+        }
+        controller.cursorSpeed = chosen.getDouble("cursorSpeed").toFloat()
+        gameCamera.speed = chosen.getDouble("cameraSpeed").toFloat()
+        gameCamera.invert = chosen.getBoolean("invertCamera")
+    }
 
     private fun onWorld(state: JSONObject) {
         if (state.optString("state") != WorldState.RUNNING) return finish()
+        if (run == 0L && !Mouse.canClick) tell("This Android does not let the app press a mouse button: the controller cannot click")
         val now = state.optLong("since")
         if (run != 0L && run != now) load() // the world was started again while the game was out of sight
         run = now
@@ -88,24 +119,20 @@ class GameActivity : Activity() {
 
     override fun onDestroy() {
         link.disconnect()
-        game.discard()
         super.onDestroy()
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) fillScreen()
-    }
-
     @Deprecated("Android 13's replacement needs targetSdk 34 behaviour this app does not use")
-    override fun onBackPressed() {
+    override fun onBackPressed() = toLauncher()
+
+    private fun toLauncher() {
         startActivity(Intent(this, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
-    /** The client's own frame rate, for the launcher and the bot trial. */
+    /** The client's own frame rate, for the launcher and the bot trial, and what it is played with, for a problem report. */
     private fun measure() {
-        game.evaluateJavascript(STATS) { stats ->
-            if (stats != null && stats != "null") link.reportGame(stats)
+        page.evaluateJavascript(STATS) { stats ->
+            if (stats != null && stats != "null") link.reportGame(JSONObject(stats).put("controllers", JSONArray(controllers)).toString())
         }
         clock.postDelayed(::measure, MEASURE_EVERY_MS)
     }
@@ -116,6 +143,8 @@ class GameActivity : Activity() {
     }
 
     companion object {
+        const val CONTROLS = "controls"
+        private const val ORIGIN = "http://127.0.0.1:43580"
         private const val MEASURE_EVERY_MS = 4_000L
         private const val TOLD_AT_MOST = 150
         private const val STATS = "(() => { const c = window.osrsClient; return c ? { state: c.gameState, fps: Math.round(c.renderer?.stats?.frameTimeFps ?? 0) } : null; })()"

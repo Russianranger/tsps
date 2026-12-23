@@ -58,7 +58,28 @@ pretend device, so it can be worked on in a browser. `?world=running&bots=50`, `
 - **The town** (`ui/src/pixel/town.ts`) is the world's status: mist until the game data is there, night while stopped,
   dawn while starting, day with one figure a bot, dusk while saving, a storm after a failure. The windmill labours when
   ticks get long.
-- **Icons** are drawn as text in `pixel/icons.ts`, the app's mark in `art/scimitar.txt` (`python3 android/art/make-art.py`).
+- **Icons** are drawn as text in `pixel/icons.ts`, the app's mark in `art/scimitar.txt` and the mouse pointer in
+  `art/pointer.txt` (`python3 android/art/make-art.py`).
+
+## Controllers
+
+To the game a controller is a mouse and a keyboard. The right stick moves the mouse, R2 is its left button and L2 its
+right one, and the left stick turns the camera. The other buttons press keys: the launcher's *Controls* screen shows
+which, and changes them.
+
+[`controls.json`](app/src/main/assets/controls.json) lists everything a button can do and what each does to begin with,
+for the app and for that screen, so **a new action** for a key is one line there. `key` is Android's code for it and
+`scan` Linux's number for its place on a keyboard; a web page asks for both.
+
+- `Pad.kt` and `PadLayout.kt` find out what a controller is doing, whichever way its maker built it; `Controller.kt` does
+  what its buttons are set to.
+- `Mouse.kt` and `Keyboard.kt` send the web view the events a real mouse and keyboard would, so the client is unchanged
+  and anything it learns to do with a mouse works here too.
+- Keys turn the camera at one speed only, so `pad.js` shows the page a gamepad: the client turns the camera with the
+  right stick of one, the faster the further it is pushed. `Camera.kt` falls back to the arrow keys without that.
+
+If a stick or a trigger does nothing, look in *Log* for the line `Controller:`, or share a problem report: both say what
+the controller is, which axes it has, and which of them the app took for the right stick.
 
 ## Bots
 
@@ -95,10 +116,10 @@ file by its checksum.
 1. Unit tests of the runtime, the app and the interface, and pictures of every launcher screen (`launcher-shots`).
 2. The full world on a PC: boot, 0 to 100 bots, saving, a second start (`world-results`).
 3. The real client signing in with every other host out of reach (`client-shots`).
-4. The APK on Android 13 and 15 emulators: start, play, trial, stop, a controller, swipe away (`emulator-shots-13` and `-15`).
+4. The APK on Android 13 and 15 emulators: start, play by touch and with virtual controllers of three makes, trial, stop,
+   swipe away (`emulator-shots-13` and `-15`).
 
 ## Not there yet
 
-- Controller buttons inside the game. The launcher has them; the game takes touch.
 - The full Quest Helper, which is a Java program.
 - 32-bit devices.

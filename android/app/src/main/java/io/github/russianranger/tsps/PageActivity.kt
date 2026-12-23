@@ -1,0 +1,88 @@
+package io.github.russianranger.tsps
+
+import android.app.Activity
+import android.graphics.BitmapFactory
+import android.graphics.drawable.BitmapDrawable
+import android.os.Bundle
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.webkit.WebView
+import android.widget.FrameLayout
+import android.widget.ImageView
+import kotlin.math.roundToInt
+
+/** A screen of the app: one web view over the whole display, which can be worked by touch and with a controller. */
+abstract class PageActivity : Activity() {
+    protected lateinit var frame: FrameLayout
+        private set
+    protected lateinit var page: WebView
+        private set
+    protected lateinit var mouse: Mouse
+        private set
+    protected lateinit var keyboard: Keyboard
+        private set
+    protected lateinit var controller: Controller
+        private set
+
+    /** The camera of the screen's page, if it has one. */
+    protected open fun camera(): Camera? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        page = localWebView()
+        val pointer = pointerView()
+        frame = FrameLayout(this).apply {
+            addView(page)
+            addView(pointer)
+        }
+        setContentView(frame)
+        mouse = Mouse(page, pointer)
+        keyboard = Keyboard(page) { mouse.meta = it }
+        controller = Controller(mouse, keyboard, camera(), resources.displayMetrics.density)
+        fillScreen()
+        page.requestFocus()
+    }
+
+    /** The mouse pointer, a small pixel drawing (art/pointer.txt) shown in whole pixels of the screen. */
+    private fun pointerView(): ImageView {
+        val picture = BitmapFactory.decodeResource(resources, R.drawable.pointer, BitmapFactory.Options().apply { inScaled = false })
+        val pixel = (POINTER_PIXEL_DP * resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
+        return ImageView(this).apply {
+            setImageDrawable(BitmapDrawable(resources, picture).apply { isFilterBitmap = false })
+            scaleType = ImageView.ScaleType.FIT_XY
+            layoutParams = FrameLayout.LayoutParams(picture.width * pixel, picture.height * pixel)
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = controller.onKey(event) || super.dispatchKeyEvent(event)
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.isFromSource(InputDevice.SOURCE_MOUSE)) mouse.hide() // a real one, with Android's own pointer
+        return controller.onMotion(event) || super.dispatchGenericMotionEvent(event)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) mouse.hide()
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) fillScreen() else controller.letGo()
+    }
+
+    override fun onPause() {
+        controller.letGo()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        page.discard()
+        super.onDestroy()
+    }
+
+    private companion object {
+        const val POINTER_PIXEL_DP = 1.5f
+    }
+}

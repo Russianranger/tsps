@@ -4,7 +4,7 @@
     python3 android/art/make-art.py
 
 Writes android/app/src/main/res/mipmap-*/ic_launcher_{foreground,background,monochrome}.png, the
-notification icon and the launcher interface's copy of the mark.
+notification icon, the mouse pointer and the launcher interface's copy of the mark.
 """
 import json
 import random
@@ -22,6 +22,7 @@ PALETTE = {
     "K": "#10241f", "W": "#dcffd2", "L": "#8fe08a", "G": "#46ad5e", "D": "#2a7f4c", "S": "#1a5a3c",
     "Y": "#f0c75a", "O": "#b07a2c", "R": "#8a4a35", "B": "#5b2c26",
 }
+POINTER = {"K": "#1b1620", "W": "#fff8e6", "L": "#efe0b8", "Y": "#d59a3c"}
 NIGHT = ["#1c2c44", "#21344e", "#28405a", "#2f4d64", "#38596a", "#43676d"]
 
 
@@ -95,6 +96,10 @@ def main():
     save(background(), "ic_launcher_background", ICON_DP)
     save(centred(paint(mark, silhouette), CELLS), "ic_launcher_monochrome", ICON_DP)
     save(centred(paint(mark, silhouette), 28), "ic_notification", 28, folder="drawable")
+    # The app enlarges this one itself, by whole pixels of the screen it is on.
+    pointer = RES / "drawable-nodpi" / "pointer.png"
+    pointer.parent.mkdir(parents=True, exist_ok=True)
+    paint(drawing("pointer.txt"), {key: rgba(value) for key, value in POINTER.items()}).save(pointer)
     if UI.is_dir():
         (UI / "scimitar.json").write_text(json.dumps({"palette": PALETTE, "rows": mark}, indent=1) + "\n")
 

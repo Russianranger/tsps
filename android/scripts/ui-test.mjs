@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Uses the launcher with a controller's keys only, against the pretend device: starts the world, turns the tabs, sets
- * the townsfolk, runs a trial, changes the settings and goes back. Build the interface first (npm run ui:build).
+ * the townsfolk, gives a button something else to do, runs a trial, changes the settings and goes back. Build the
+ * interface first (npm run ui:build).
  *
  *   node android/scripts/ui-test.mjs
  */
@@ -15,9 +16,9 @@ page.on("pageerror", (error) => wrong.push(String(error)));
 await page.setViewport({ width: 768, height: 432, deviceScaleFactor: 1 });
 
 const press = async (...keys) => { for (const key of keys) await page.keyboard.press(key); };
-const focused = () => page.evaluate(() => { const now = document.activeElement; return now === document.body ? "nothing" : (now.dataset.action ?? now.dataset.tab ?? now.dataset.value ?? now.textContent.trim() ?? now.tagName); });
+const focused = () => page.evaluate(() => { const now = document.activeElement; return now === document.body ? "nothing" : (now.dataset.action ?? now.dataset.tab ?? now.dataset.button ?? now.dataset.value ?? now.textContent.trim() ?? now.tagName); });
 /** The controls with the gold corners that show where a controller is. */
-const marks = () => page.evaluate(() => [...document.querySelectorAll("button, input, [tabindex]")].filter((each) => getComputedStyle(each, "::after").content !== "none").map((each) => each.dataset.action ?? each.textContent));
+const marks = () => page.evaluate(() => [...document.querySelectorAll("button, input, [tabindex]")].filter((each) => getComputedStyle(each, "::after").content !== "none").map((each) => each.dataset.action ?? each.dataset.tab ?? each.dataset.button ?? each.dataset.value ?? each.textContent));
 const heading = () => page.$eval("h1", (title) => title.textContent);
 const until = (test, ...given) => page.waitForFunction(test, { timeout: 40_000, polling: 100 }, ...given);
 const has = (text) => until((wanted) => document.body.innerText.includes(wanted), text);
@@ -40,7 +41,7 @@ try {
     assert.equal(await focused(), "stop");
     assert.deepEqual(await marks(), ["stop"]);
     await press("ArrowLeft");
-    assert.match(await focused(), /folk|trial|log|settings|world/, "the tabs are to the left");
+    assert.match(await focused(), /world|folk|controls|trial|log|settings/, "the tabs are to the left");
 
     await tab(1);
     await until(() => document.querySelector("h1").textContent === "Townsfolk");
@@ -55,7 +56,38 @@ try {
     await until(() => document.querySelector("h1").textContent === "The town is up");
     assert.equal(await back(), false, "and from there out of the app");
 
-    await tab(2);
+    await page.goto(`${base}?world=stopped&screen=controls`, { waitUntil: "load" });
+    await until(() => document.querySelector("h1")?.textContent === "Controls");
+    const does = (button, action) => until((line, words) => document.querySelector(line).textContent.endsWith(words), `[data-button="${button}"]`, action);
+    await does("r2", "Left click");
+    await does("l2", "Right click");
+    await press("ArrowDown");
+    assert.deepEqual(await marks(), ["controls"], "without a way forward, the first press shows the open tab");
+    await press("ArrowRight");
+    assert.ok(await page.evaluate(() => Boolean(document.activeElement.closest("main"))), "and to the right of it is the screen");
+    await page.focus('[data-button="y"]');
+    await press("Enter");
+    await until(() => document.querySelector("[data-modal] h2")?.textContent === "Y");
+    assert.deepEqual(await marks(), ["skills"], "a choice starts at what is chosen now");
+    await press("ArrowRight");
+    assert.equal(await focused(), "quests");
+    await press("Enter");
+    await until(() => !document.querySelector("[data-modal]"));
+    await does("y", "Quests");
+    assert.deepEqual(await marks(), ["y"], "and ends where it began");
+    await press("Enter");
+    await until(() => document.querySelector("[data-modal]"));
+    await press("ArrowDown");
+    assert.equal(await back(), true);
+    await until(() => !document.querySelector("[data-modal]"));
+    await does("y", "Quests"); // Back changes nothing
+    await page.click('[data-action="restore"]');
+    await has("Defaults restored");
+    await does("y", "Skills");
+
+    await page.goto(`${base}?world=running&bots=50`, { waitUntil: "load" });
+    await until(() => document.querySelector("h1")?.textContent === "The town is up");
+    await tab(3);
     await until(() => document.querySelector("h1").textContent === "Bot trial");
     await press("ArrowDown");
     assert.equal(await focused(), "trial");
@@ -77,7 +109,8 @@ try {
     assert.equal(await box.evaluate((input) => input.value), "Bob the Bold");
     await page.evaluate(() => [...document.querySelectorAll("button")].find((button) => button.textContent === "Licences").click());
     await has("Jacquard 24 (typeface)");
-    await press("ArrowDown", "ArrowUp", "ArrowLeft");
+    await press("ArrowDown", "ArrowUp", "ArrowDown", "ArrowLeft");
+    assert.ok(await page.$eval("[data-modal] .scroll", (text) => text.scrollTop > 0), "down scrolls a text without controls");
     assert.ok(await page.evaluate(() => Boolean(document.activeElement.closest("[data-modal]"))), "the D-pad stays inside an open dialog");
     assert.equal(await back(), true);
     await until(() => !document.querySelector("[data-modal]")); // Back closes the dialog first

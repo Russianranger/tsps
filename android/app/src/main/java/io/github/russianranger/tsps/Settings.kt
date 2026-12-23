@@ -6,12 +6,14 @@ import java.security.SecureRandom
 
 /** What the player chose, kept on the device. The launcher owns it; the world gets a copy when it starts. */
 class Settings(context: Context) {
+    private val controls = Controls(context)
     private val store = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     fun read(): JSONObject {
         val saved = JSONObject(store.getString("json", "{}") ?: "{}")
         val settings = defaults()
         for (key in saved.keys()) settings.put(key, saved.get(key))
+        settings.put("controls", controls.complete(settings.optJSONObject("controls")))
         if (!settings.has("password")) return write(settings.put("password", secret(12)))
         return settings
     }
@@ -20,6 +22,7 @@ class Settings(context: Context) {
     fun update(patch: JSONObject): JSONObject {
         val settings = read()
         for (key in patch.keys()) if (key in EDITABLE) settings.put(key, patch.get(key))
+        settings.put("controls", controls.complete(settings.optJSONObject("controls")))
         if (!NAME.matches(settings.getString("character"))) throw IllegalArgumentException("A name is 1 to 12 letters, digits or spaces")
         return write(settings)
     }
@@ -38,7 +41,7 @@ class Settings(context: Context) {
         .put("heapMb", 1536) // the world alone needs some 760; with 1024 it dies before 100 bots
 
     companion object {
-        private val EDITABLE = setOf("character", "ownerPowers", "tutorial", "population", "xpRate", "heapMb")
+        private val EDITABLE = setOf("character", "ownerPowers", "tutorial", "population", "xpRate", "heapMb", "controls")
         private val NAME = Regex("[A-Za-z0-9][A-Za-z0-9 _-]{0,11}")
         private const val LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"
 

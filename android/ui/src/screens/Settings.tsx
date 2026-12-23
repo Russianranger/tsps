@@ -46,7 +46,7 @@ export function SettingsScreen() {
                             TSPS {app.version}, engine {app.engine.id.slice(0, 7)} from commit {app.engine.commit.slice(0, 7)}, game data {app.engine.cacheTarget.replace("osrs-", "").replace("_", " of ")}.<br />
                             {app.device.model}, Android {app.device.android}, {app.device.chip}, WebView {app.webView?.split(".")[0] ?? "missing"}.
                         </span>
-                        <div className="buttons"><Button onPress={() => setLicences(true)}>Licences</Button></div>
+                        <div className="buttons"><Button action="licences" onPress={() => setLicences(true)}>Licences</Button></div>
                     </div>}
                 </div>
             </div>

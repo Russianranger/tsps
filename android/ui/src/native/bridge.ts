@@ -31,7 +31,7 @@ let next = 0;
 let state: AppState = {
     ready: false,
     app: null,
-    settings: { character: "", ownerPowers: true, tutorial: false, population: 0, xpRate: 1, heapMb: 1536 },
+    settings: { character: "", ownerPowers: true, tutorial: false, population: 0, xpRate: 1, heapMb: 1536, controls: { buttons: {}, cursorSpeed: 1, cameraSpeed: 1, invertCamera: false } },
     world: { state: "stopped" },
     lines: [],
 };

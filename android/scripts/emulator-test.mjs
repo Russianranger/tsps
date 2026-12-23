@@ -1,170 +1,24 @@
 #!/usr/bin/env node
 /**
  * Installs the APK on a running Android emulator (or a phone with USB debugging) and uses it as its owner would:
- * starts the world, waits for the townsfolk, opens the real client, logs in, runs a short bot trial and stops.
+ * starts the world, waits for the townsfolk, opens the real client, logs in, plays by touch and with a controller,
+ * runs a short bot trial and stops.
  *
  *   node android/scripts/emulator-test.mjs --apk <file> --shots <folder> [--caches <world/caches>]
  *
  * `--caches` copies game data that is already on this computer into the app; without it the app downloads it.
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { APP, Launcher, Page, adb, asApp, processOf, say, screenshot, shell, shellOr, sleep, story, until } from "./emulator.mjs";
+import { browseWithController, playWithController } from "./emulator-pad.mjs";
+import { option } from "./world.mjs";
 
-const option = (name, fallback) => {
-    const at = process.argv.indexOf(`--${name}`);
-    return at < 0 ? fallback : process.argv[at + 1];
-};
-const APP = "io.github.russianranger.tsps";
-const PORT = 9333;
 const GAME = "http://127.0.0.1:43580/";
 const LOGGED_IN = 30;
 const apk = option("apk");
 const caches = option("caches", null);
-const shots = path.resolve(option("shots", "android/build/emulator"));
-fs.mkdirSync(shots, { recursive: true });
-
-const began = Date.now();
-const story = [];
-const say = (text) => {
-    const line = `[${((Date.now() - began) / 1000).toFixed(0).padStart(4)} s] ${text}`;
-    story.push(line);
-    console.log(line);
-};
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const SLOW_MS = 5_000;
-/** Runs adb and says so when it took long: a tap that waits is an app that does not answer. */
-function adbRaw(args, options) {
-    const from = Date.now();
-    try {
-        return execFileSync("adb", args, { maxBuffer: 256 * 1048576, stdio: ["ignore", "pipe", "pipe"], ...options });
-    } finally {
-        const took = Date.now() - from;
-        if (took > SLOW_MS && !["install", "push"].includes(args[0]) && !args.join(" ").includes("run-as")) say(`slow: adb ${args.join(" ").slice(0, 90)} took ${Math.round(took / 1000)} s`);
-    }
-}
-const adb = (...args) => adbRaw(args, { encoding: "utf8" });
-const shell = (command) => adb("shell", command).trim();
-const shellOr = (command, fallback = "") => { try { return shell(command); } catch { return fallback; } };
-const asApp = (command) => shell(`run-as ${APP} sh -c '${command}'`);
-
-let shot = 0;
-function screenshot(name) {
-    const png = adbRaw(["exec-out", "screencap", "-p"]);
-    fs.writeFileSync(path.join(shots, `${String(++shot).padStart(2, "0")}-${name}.png`), png);
-}
-
-/** The launcher's process, or the game's with `:game`; "" when there is none. */
-const processOf = (part = "") => shellOr(`pidof ${APP}${part}`);
-
-/** A web page inside the app, through the WebView's own developer tools. */
-class Page {
-    static async list() {
-        const pages = [];
-        for (const [index, part] of ["", ":game"].entries()) {
-            const pid = processOf(part);
-            if (!pid) continue;
-            adb("forward", `tcp:${PORT + index}`, `localabstract:webview_devtools_remote_${pid}`);
-            pages.push(...await fetch(`http://127.0.0.1:${PORT + index}/json/list`, { signal: AbortSignal.timeout(5_000) }).then((answer) => answer.json()).catch(() => []));
-        }
-        return pages.filter((page) => page.type === "page");
-    }
-
-    static async open(prefix, limitMs = 60_000) {
-        const deadline = Date.now() + limitMs;
-        for (;;) {
-            const found = (await Page.list().catch(() => [])).find((page) => page.url.startsWith(prefix));
-            if (found) {
-                const page = new Page();
-                page.socket = new WebSocket(found.webSocketDebuggerUrl);
-                await new Promise((resolve, reject) => { page.socket.onopen = resolve; page.socket.onerror = () => reject(new Error("The page's developer tools refused")); });
-                page.waiting = new Map();
-                page.next = 0;
-                page.socket.onmessage = ({ data }) => {
-                    const reply = JSON.parse(data);
-                    page.waiting.get(reply.id)?.(reply);
-                    page.waiting.delete(reply.id);
-                };
-                page.socket.onclose = () => { page.gone = true; for (const answer of page.waiting.values()) answer({}); };
-                return page;
-            }
-            if (Date.now() > deadline) throw new Error(`No page at ${prefix}`);
-            await sleep(1000);
-        }
-    }
-
-    async run(expression) {
-        if (this.gone) throw new Error("The page is gone");
-        const id = ++this.next;
-        const reply = await new Promise((resolve, reject) => {
-            const timer = setTimeout(() => reject(new Error(`No answer to ${expression.slice(0, 80)}`)), 30_000);
-            this.waiting.set(id, (value) => { clearTimeout(timer); resolve(value); });
-            this.socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
-        });
-        if (!reply.result) throw new Error("The page is gone");
-        const { result, exceptionDetails } = reply.result;
-        if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
-        return result?.value;
-    }
-
-    /** Touches the screen where the element is, as a finger would. */
-    async tap(selector) {
-        const at = await this.run(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: (r.x + r.width / 2) * devicePixelRatio, y: (r.y + r.height / 2) * devicePixelRatio }; })()`);
-        assert.ok(at, `${selector} is on the page`);
-        shell(`input tap ${Math.round(at.x)} ${Math.round(at.y)}`);
-    }
-
-    close() { this.socket.close(); }
-}
-
-async function until(what, test, limitMs, everyMs = 1000) {
-    const deadline = Date.now() + limitMs;
-    for (;;) {
-        const value = await test();
-        if (value) return value;
-        if (Date.now() > deadline) throw new Error(`${what} did not happen in ${limitMs / 1000} s`);
-        await sleep(everyMs);
-    }
-}
-
-/**
- * The launcher's page. Android may end the screens' process at any time, and does when Google Play services restarts, as
- * it likes to on a new emulator. Then the app is opened again, as its owner would, and the world must still be there.
- */
-class Launcher {
-    async open() {
-        shell(`am start -W -n ${APP}/.LauncherActivity`);
-        await sleep(1500);
-        // Android brings back the screen it was on: with the game open that is the game, and Back leads to the launcher.
-        if (/ResumedActivity.*GameActivity/.test(shellOr("dumpsys activity activities"))) shell("input keyevent KEYCODE_BACK");
-        await this.attach();
-    }
-
-    async attach() {
-        this.page = await Page.open("https://appassets.androidplatform.net/");
-        await until("the launcher", () => this.page.run("!!window.tsps?.ready"), 30_000);
-    }
-
-    async run(expression) {
-        try {
-            return await this.page.run(expression);
-        } catch (error) {
-            await sleep(1500);
-            if (processOf()) throw error;
-            say(`Android ended the app's screens (${shellOr(`dumpsys activity exit-info ${APP}`).match(new RegExp(`process=${APP} reason=\\d+ \\(([^)]+)\\)`))?.[1] ?? "?"}); opening the app again`);
-            await this.open();
-            return this.page.run(expression);
-        }
-    }
-
-    world() { return this.run("window.tsps.world()"); }
-
-    async tap(selector) {
-        await this.world(); // there, or there again
-        await this.page.tap(selector);
-    }
-}
 
 const landscape = (on) => shell(`settings put system accelerometer_rotation 0; settings put system user_rotation ${on ? 1 : 0}`);
 
@@ -267,6 +121,7 @@ async function main() {
     await sleep(20_000);
     screenshot("game");
     await walk(game);
+    await playWithController(game, launcher, shell("getprop ro.build.version.release") === "13" ? "handheld" : "xbox");
     say(`client: ${await game.run("JSON.stringify({ state: window.osrsClient.gameState, fps: Math.round(window.osrsClient.renderer?.stats?.frameTimeFps ?? 0) })")}`);
     game.close();
 
@@ -313,10 +168,8 @@ async function main() {
     await until("the world panel", () => panel.run("document.body?.innerText.length > 200"), 20_000);
     await sleep(1500);
     say(`panel: ${await panel.run("document.title + ', ' + document.body.innerText.slice(0, 80).replaceAll('\\n', ' | ')")}`);
-    screenshot("panel");
+    await browseWithController(panel);
     panel.close();
-    shell("input keyevent KEYCODE_BACK");
-    await sleep(1000);
     await launcher.run('window.tsps.request("share", { name: "tsps-test.txt", text: "test" })');
     await sleep(2500);
     screenshot("share");
