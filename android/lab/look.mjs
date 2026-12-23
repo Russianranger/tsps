@@ -176,7 +176,9 @@ await visit("powers", { ownerPowers: true }, async ({ page, panel, look, shoot }
     let portal = await under(page, /portal/i, 4);
     if (!portal) throw new Error("no portal");
     await shoot("portal");
-    await page.mouse.click(portal.x, portal.y, { delay: 80 });
+    await page.mouse.click(portal.x, portal.y, { delay: 80 }); // closes the menu
+    await sleep(800);
+    await page.mouse.click(portal.x, portal.y, { delay: 80 }); // the portal's first option
     for (let tries = 0; tries < 30 && !/^3[012]\d\d,3[12]\d\d$/.test(await page.evaluate(TILE)); tries++) await sleep(1000);
     await sleep(4000);
     say(`through the portal to ${await page.evaluate(TILE)}`);
@@ -190,9 +192,9 @@ await visit("powers", { ownerPowers: true }, async ({ page, panel, look, shoot }
     await page.mouse.click(grave.x, grave.y, { button: "right", delay: 80 });
     await sleep(1200);
     await shoot("grave-menu");
-    await page.evaluate(() => { Object.assign(window.osrsClient, { menuOpen: false, menuPinnedEntries: undefined, menuEntries: [] }); });
-    await sleep(400);
-    await page.mouse.click(grave.x, grave.y, { delay: 80 });
+    await page.mouse.click(grave.x, grave.y, { delay: 80 }); // closes the menu
+    await sleep(800);
+    await page.mouse.click(grave.x, grave.y, { delay: 80 }); // the grave's first option
     await sleep(6000);
     await shoot("grave-pressed");
     const groups = await page.evaluate("[...window.osrsClient.widgetManager.interfaceParents.values()].map((parent) => parent?.group).filter((group) => group > 0)");
