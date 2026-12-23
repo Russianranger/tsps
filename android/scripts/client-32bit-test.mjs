@@ -184,7 +184,7 @@ try {
     assert.equal((await page.run(STATE)).state, 30, "still in the game");
     console.log(`Never fewer than ${least} MB of addresses free`);
 } catch (error) {
-    console.error(execFileSync("sh", ["-c", "docker logs chromium 2>&1 | grep -vE 'dbus|CONSOLE|DevTools|PushPull|ptrace|process_(memory|snapshot)' | tail -20"], { encoding: "utf8" }));
+    console.error(execFileSync("sh", ["-c", "docker logs chromium 2>&1 | grep -E '^\\[[0-9:]+/[0-9.]+:(ERROR|FATAL)' | grep -vE 'CONSOLE|bus.cc|ptrace|process_(memory|snapshot)' | tail -20"], { encoding: "utf8" }));
     throw error;
 } finally {
     try { run("docker", "rm", "-f", "chromium"); } catch { /* it never started */ }

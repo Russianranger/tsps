@@ -97,6 +97,7 @@ export class Launcher {
             await sleep(1500);
             // Android brings back the screen it was on: with the game open that is the game, and Back leads to the launcher.
             if (/ResumedActivity.*GameActivity/.test(shellOr("dumpsys activity activities"))) shell("input keyevent KEYCODE_BACK");
+            for (let waits = 0; processOf() === "" && waits < 30; waits++) await sleep(500); // after a crash it has yet to start
             try {
                 this.page = await Page.find("https://appassets.androidplatform.net/", 60_000, () => processOf() !== "");
                 return await until("the launcher", () => this.page.run("!!window.tsps?.ready"), 30_000);
