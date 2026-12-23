@@ -43,6 +43,7 @@ jobs:
       - run: npm ci --prefix android
       - run: cp android/runtime/plugin/*.js engine/server/plugins/tools/
         if: matrix.plugins
+      - run: cp android/lab/LabProbe.plugin.js engine/server/plugins/tools/
       - run: node android/lab/look.mjs --engine engine --data world --shots shots
       - name: Small screenshots in the log
         if: always()

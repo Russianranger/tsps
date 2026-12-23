@@ -76,12 +76,28 @@ await visit("powers", { ownerPowers: true }, async ({ page, panel, look, shoot }
     if ((await look()).groups.split(",").includes("595")) { await page.keyboard.press("Escape"); await sleep(3000); say(`after Esc: ${JSON.stringify(await look())}`); }
 
     say(JSON.stringify(await panel("/api/players/action?name=Wayfarer", { action: "teleport", x: 3299, y: 3296, z: 0 })));
-    let [last, hurt, dead] = ["", false, 0];
+    let [last, hurt, dead, attacked] = ["", false, 0, false];
+    const began = Date.now();
     for (const until = Date.now() + 150_000; Date.now() < until;) {
         const now = await look();
         const text = `${now.health} at ${now.at}, orbs ${now.orbs}`;
         if (text !== last) say(last = text);
         const health = Number(now.health.split("/")[0]);
+        if (!attacked && !hurt && Date.now() - began > 30_000) {
+            attacked = true;
+            say(`attacking: ${await page.evaluate(() => {
+                const { npcEcs, playerEcs, controlledPlayerServerId } = window.osrsClient;
+                const me = playerEcs.getIndexForServerId(controlledPlayerServerId);
+                const [x, y] = [playerEcs.getX(me) >> 7, playerEcs.getY(me) >> 7];
+                const all = [];
+                npcEcs.forEachActive((id) => { const map = npcEcs.getMapId(id); all.push({ server: npcEcs.getServerId(id), type: npcEcs.getNpcTypeId(id), x: (map >> 8) * 64 + (npcEcs.getX(id) >> 7), y: (map & 255) * 64 + (npcEcs.getY(id) >> 7) }); });
+                const near = all.filter((npc) => npc.type === 3024).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
+                if (near) window.osrsClient.interactNpc({ npcServerId: near.server, option: "Attack" });
+                return JSON.stringify({ me: [x, y], near, count: all.length });
+            })}`);
+            await sleep(6000);
+            await shoot("fighting");
+        }
         if (health < 10 && !hurt) { hurt = true; await shoot("hurt"); }
         if (health === 0 && !dead) {
             dead = Date.now();
