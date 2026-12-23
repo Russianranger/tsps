@@ -6,7 +6,7 @@
       "middle-click": { "name": "Middle click", "mouse": "middle" },
       "zoom-in": { "name": "Zoom in, scroll up", "wheel": 1 },
       "zoom-out": { "name": "Zoom out, scroll down", "wheel": -1 },
-      "center": { "name": "Cursor to the middle", "app": "center" }
+      "center": { "name": "Mouse to the middle", "app": "center" }
     },
     "Keys": {
       "space": { "name": "Space: continue", "key": 62, "scan": 57, "repeats": true },

@@ -83,6 +83,6 @@ abstract class PageActivity : Activity() {
     }
 
     private companion object {
-        const val POINTER_PIXEL_DP = 1.5f
+        const val POINTER_PIXEL_DP = 1.2f
     }
 }

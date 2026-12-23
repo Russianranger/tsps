@@ -66,9 +66,13 @@ class Hands {
         this.pad = pad;
     }
 
-    /** Where the mouse is, once the page has drawn it there; null before its first move. */
-    mouse() {
-        return this.page.run(`${LISTEN} new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(window.heard.mouse))))`);
+    /** Where the mouse has come to rest, by what the page draws; null before its first move. */
+    async mouse() {
+        for (let last; ;) {
+            const now = await this.page.run(`${LISTEN} new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(JSON.stringify(window.heard.mouse)))))`);
+            if (now === last) return JSON.parse(now);
+            last = now;
+        }
     }
 
     /** What the page heard since the last time it was asked. */
@@ -83,13 +87,14 @@ class Hands {
     }
 
     async steer(x, y) {
-        for (let pushes = 0; pushes < 50; pushes++) {
+        for (let pushes = 0; pushes < 15; pushes++) {
             const at = await this.mouse() ?? { x, y: y + 50 };
             const far = Math.hypot(x - at.x, y - at.y);
-            if (far < 5) return;
-            // Two thirds of what is left, by the speeds of Controller.kt; it gets there by repeating that.
-            const push = Math.min(1, 0.14 + 0.83 * Math.sqrt(far / 150));
-            await this.push("right", ((x - at.x) / far) * push, ((y - at.y) / far) * push, 100);
+            if (far < 4) return;
+            // By Pad.kt a full push makes 0.9 px a ms, and the speed grows with the square of what is past the dead zone.
+            const ms = Math.max(250, far / 0.9);
+            const push = 0.14 + 0.83 * Math.sqrt(far / ms / 0.9);
+            await this.push("right", ((x - at.x) / far) * push, ((y - at.y) / far) * push, ms);
         }
         throw new Error(`The mouse should be at ${Math.round(x)}, ${Math.round(y)} and is at ${JSON.stringify(await this.mouse())}`);
     }
@@ -113,9 +118,11 @@ export async function playWithController(game, launcher, kind) {
     };
 
     await hands.heard();
-    await hands.push("right", 0.7, -0.7, 500);
+    await hands.push("right", 0.5, -0.5, 300);
     const start = await until("the mouse to appear", () => hands.mouse(), 10_000, 200);
-    assert.ok(start.x > width / 2 && start.y < height / 2, `pushed right and up, it went from the middle to ${JSON.stringify(start)}`);
+    const [right, up] = [start.x - width / 2, height / 2 - start.y];
+    say(`right stick: 0.3 s to the upper right took the mouse ${Math.round(right)} px right and ${Math.round(up)} px up`);
+    assert.ok(right > 40 && up > 40 && Math.abs(right - up) < 5, "from the middle");
     await sleep(1500); // the emulator draws a few frames a second
     screenshot("pad-mouse");
 

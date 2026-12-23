@@ -31,8 +31,8 @@ class Controller(
     private val pad = PadState(::onButton)
     private val layouts = HashMap<Int, PadLayout>()
     private val held = EnumMap<PadButton, Held>(PadButton::class.java)
+    private val glide = Glide()
     private var awake = false
-    private var lastFrame = 0L
 
     /** A screen's `dispatchGenericMotionEvent`: true when the event was a controller's. */
     fun onMotion(event: MotionEvent): Boolean {
@@ -40,7 +40,10 @@ class Controller(
         if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
             letGo() // it was unplugged, or ran out of battery
         } else if (event.actionMasked == MotionEvent.ACTION_MOVE) {
-            for (axes in layoutOf(event.deviceId, event.device).read(event)) pad.onAxes(if (camera == null) axes.withStickAsHat() else axes)
+            for (axes in layoutOf(event.deviceId, event.device).read(event)) {
+                glide.hold(pad.right, speed(), axes.time)
+                pad.onAxes(if (camera == null) axes.withStickAsHat() else axes)
+            }
             wake()
         }
         return true
@@ -65,6 +68,7 @@ class Controller(
     private fun onButton(button: PadButton, down: Boolean) {
         if (down) {
             val action = bindings[button] ?: return
+            moveMouse() // a click belongs where the stick has brought the mouse by now
             held[button] = Held(action, repeatOf(action))
             begin(action)
             wake()
@@ -113,19 +117,13 @@ class Controller(
     private fun wake() {
         if (awake) return
         awake = true
-        lastFrame = System.nanoTime()
         Choreographer.getInstance().postFrameCallback(this)
     }
 
     /** Runs only while a stick is pushed or a repeating button is held. */
     override fun doFrame(frameTimeNanos: Long) {
-        val seconds = ((frameTimeNanos - lastFrame) / 1e9f).coerceIn(0f, LONGEST_FRAME)
-        lastFrame = frameTimeNanos
-        if (!pad.right.isNone) {
-            val push = pad.right.curved(CURSOR_CURVE)
-            val reach = CURSOR_DP_A_SECOND * density * cursorSpeed * seconds
-            mouse.move(push.x * reach, push.y * reach)
-        }
+        glide.hold(pad.right, speed(), frameTimeNanos / 1_000_000)
+        moveMouse()
         camera?.turn(pad.left)
         val now = SystemClock.uptimeMillis()
         for (button in held.values.toList()) {
@@ -136,9 +134,15 @@ class Controller(
         if (awake) Choreographer.getInstance().postFrameCallback(this)
     }
 
+    private fun moveMouse() {
+        val way = glide.take()
+        if (!way.isNone) mouse.move(way.x, way.y)
+    }
+
+    /** Of the mouse at a full push, in pixels a second. */
+    private fun speed() = MOUSE_DP_A_SECOND * density * cursorSpeed
+
     private companion object {
-        const val CURSOR_DP_A_SECOND = 900f
-        const val CURSOR_CURVE = 2f
-        const val LONGEST_FRAME = 0.05f
+        const val MOUSE_DP_A_SECOND = 900f
     }
 }

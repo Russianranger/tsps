@@ -33,9 +33,10 @@ class PadLayout(device: InputDevice?) {
 
     /** Every reading in the event, oldest first: between two frames a trigger can be pulled and let go again. */
     fun read(event: MotionEvent): List<PadAxes> =
-        List(event.historySize) { past -> axes { event.getHistoricalAxisValue(it, past) } } + axes(event::getAxisValue)
+        List(event.historySize) { past -> axes(event.getHistoricalEventTime(past)) { event.getHistoricalAxisValue(it, past) } } +
+            axes(event.eventTime, event::getAxisValue)
 
-    private fun axes(value: (Int) -> Float) = PadAxes(
+    private fun axes(time: Long, value: (Int) -> Float) = PadAxes(
         leftX = value(MotionEvent.AXIS_X),
         leftY = value(MotionEvent.AXIS_Y),
         rightX = value(rightX),
@@ -44,6 +45,7 @@ class PadLayout(device: InputDevice?) {
         rightTrigger = if (triggersOnZ) pulled(value(MotionEvent.AXIS_RZ)) else maxOf(value(MotionEvent.AXIS_RTRIGGER), value(MotionEvent.AXIS_GAS)),
         hatX = value(MotionEvent.AXIS_HAT_X),
         hatY = value(MotionEvent.AXIS_HAT_Y),
+        time = time,
     )
 
     companion object {

@@ -70,6 +70,26 @@ class PadTest {
         assertEquals(Push.NONE, Push.NONE.curved(2f))
     }
 
+    @Test fun `the mouse goes as far as the stick was pushed, however seldom anyone looks`() {
+        val right = Push(1f, 0f)
+        val often = Glide()
+        often.hold(Push.NONE, 900f, 1000)
+        for (time in 1010L..1100L step 10) often.hold(right, 900f, time)
+        assertEquals(90f, often.take().x, 0.01f)
+        assertEquals("what was taken is gone", Push.NONE, often.take())
+        val once = Glide()
+        once.hold(Push.NONE, 900f, 1000) // rest until here
+        once.hold(right, 900f, 1100) // pushed until here, and back
+        once.hold(Push.NONE, 900f, 1300)
+        assertEquals(90f, once.take().x, 0.01f)
+        once.hold(right, 900f, 1250)
+        assertEquals("time does not run backwards", Push.NONE, once.take())
+        once.hold(right, 900f, 9000)
+        assertEquals("a long standstill does not throw it across the screen", 108f, once.take().x, 0.01f)
+        once.hold(Push(0f, -0.5f), 900f, 9100)
+        assertEquals("half a push is for aiming", -22.5f, once.take().y, 0.01f)
+    }
+
     @Test fun `in menus the stick is a D-pad that goes one way at a time`() {
         assertEquals(0.9f, PadAxes(leftX = 0.4f, leftY = 0.9f).withStickAsHat().hatY)
         assertEquals(0f, PadAxes(leftX = 0.4f, leftY = 0.9f).withStickAsHat().hatX)

@@ -8,10 +8,10 @@ import kotlin.math.pow
 /** The buttons of a controller, by the names the settings use (in lower case). */
 enum class PadButton { R2, L2, R1, L1, A, B, X, Y, UP, RIGHT, DOWN, LEFT, R3, L3, START, SELECT }
 
-/** One reading of a controller's axes: sticks from -1 to 1, right and down positive, triggers from 0 to 1. */
+/** One reading of a controller's axes, at `time` ms: sticks from -1 to 1, right and down positive, triggers from 0 to 1. */
 data class PadAxes(
     val leftX: Float = 0f, val leftY: Float = 0f, val rightX: Float = 0f, val rightY: Float = 0f,
-    val leftTrigger: Float = 0f, val rightTrigger: Float = 0f, val hatX: Float = 0f, val hatY: Float = 0f,
+    val leftTrigger: Float = 0f, val rightTrigger: Float = 0f, val hatX: Float = 0f, val hatY: Float = 0f, val time: Long = 0L,
 ) {
     /** For menus: the left stick does what the D-pad does, in the one direction it leans most. */
     fun withStickAsHat(): PadAxes = when {
@@ -27,7 +27,7 @@ data class PadAxes(
  */
 fun pulled(value: Float): Float = if (value == 0f) 0f else (value + 1f) / 2f
 
-/** How far a stick is pushed past its dead zone: a direction, with a length from 0 to 1. */
+/** A direction with a length; as what a stick does, how far it is pushed past its dead zone, from 0 to 1. */
 data class Push(val x: Float, val y: Float) {
     val isNone: Boolean get() = x == 0f && y == 0f
 
@@ -103,6 +103,38 @@ class PadState(private val onButton: (PadButton, Boolean) -> Unit) {
     companion object {
         const val PRESS_AT = 0.4f
         const val RELEASE_AT = 0.25f
+    }
+}
+
+/**
+ * How far a stick has moved something: by how long each push lasted, not by how often anyone looked. Between two pictures
+ * on a busy screen a stick can be pushed and be back again.
+ */
+class Glide {
+    private var x = 0f
+    private var y = 0f
+    private var at = 0L
+
+    /** Until `time` (in ms) the stick was at `push`, which moves `speed` a second when it is a full one. */
+    fun hold(push: Push, speed: Float, time: Long) {
+        if (time <= at) return
+        // Nobody can steer through a longer standstill than this, so it does not count in full.
+        val seconds = minOf(time - at, LONGEST_MS) / 1000f
+        at = time
+        val curved = push.curved(CURVE)
+        x += curved.x * speed * seconds
+        y += curved.y * speed * seconds
+    }
+
+    /** What has come together since the last time it was taken. */
+    fun take(): Push = Push(x, y).also {
+        x = 0f
+        y = 0f
+    }
+
+    private companion object {
+        const val CURVE = 2f
+        const val LONGEST_MS = 120L
     }
 }
 
