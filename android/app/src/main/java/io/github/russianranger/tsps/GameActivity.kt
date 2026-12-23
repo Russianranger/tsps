@@ -87,10 +87,11 @@ class GameActivity : PageActivity() {
     private fun useControls(intent: Intent) {
         val controls = Controls(this)
         val chosen = controls.complete(intent.getStringExtra(CONTROLS)?.let(::JSONObject))
-        controller.bindings = controls.bindings(chosen) { name ->
-            when (name) {
-                "center" -> mouse::center
-                "launcher" -> ::toLauncher
+        controller.bindings = controls.bindings(chosen) { entry ->
+            when {
+                entry.has("game") -> { -> page.evaluateJavascript("window.tspsGame?.${entry.getString("game")}", null) }
+                entry.optString("app") == "center" -> mouse::center
+                entry.optString("app") == "launcher" -> ::toLauncher
                 else -> null
             }
         }

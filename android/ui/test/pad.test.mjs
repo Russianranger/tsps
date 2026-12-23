@@ -1,4 +1,4 @@
-// The script that shows the game's page a gamepad (app/src/main/assets/pad.js), against a page made of plain objects.
+// What the app does inside the game's page (app/src/main/assets/pad.js), against a page made of plain objects.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
@@ -7,7 +7,7 @@ import vm from "node:vm";
 const script = fs.readFileSync(new URL("../../app/src/main/assets/pad.js", import.meta.url), "utf8");
 
 function open(osrsClient) {
-    const page = { told: [], heard: [], navigator: {}, performance, Event, tspsPad: { postMessage: (text) => page.told.push(text) } };
+    const page = { told: [], heard: [], navigator: {}, performance, Event, console: { warn: (text) => page.told.push(text) }, tspsPad: { postMessage: (text) => page.told.push(text) } };
     page.window = { osrsClient, dispatchEvent: (event) => page.heard.push(event) };
     vm.runInNewContext(script, page);
     return { ...page, push: (data) => page.tspsPad.onmessage({ data }), pad: () => page.navigator.getGamepads()[0] };
@@ -39,9 +39,41 @@ test("a client that no longer takes gamepads gets the arrow keys instead", () =>
     assert.deepEqual([...pad().axes], [0, 0, 0, 0]);
 });
 
+/** A client with one interface mounted, on which the map's orb is one widget of several. */
+function client({ loggedIn = true, orb = "Floating World Map", hidden = false } = {}) {
+    const asked = [];
+    const widgets = new Map([[1, { uid: 1 }], [2, { uid: 2, actions: ["Toggle Run"] }], [3, { uid: 3, actions: [undefined, orb] }]]);
+    return {
+        asked, isLoggedIn: () => loggedIn, inputManager: { noteActivity: () => asked.push("active") },
+        switchToTab: (tab) => asked.push(`tab ${tab}`),
+        handleWidgetAction: ({ widget, source, opIndex, option }) => asked.push(`${source} ${widget.uid} option ${opIndex} ${option}`),
+        widgetManager: { interfaceParents: new Map([[7, undefined], [8, { group: 897 }]]), getGroup: (group) => group === 897 && { widgetsByUid: widgets }, isEffectivelyHidden: (uid) => hidden && uid === 3 },
+    };
+}
+
+test("a button opens a panel, and presses the world map's orb", () => {
+    const osrsClient = client();
+    const { window } = open(osrsClient);
+    window.tspsGame.panel(3);
+    window.tspsGame.worldMap();
+    assert.deepEqual(osrsClient.asked, ["active", "tab 3", "active", "shortcut 3 option 2 Floating World Map"]);
+});
+
+test("without the orb the log says so, and on the login screen a button does nothing", () => {
+    const without = open(client({ hidden: true }));
+    without.window.tspsGame.worldMap();
+    assert.match(without.told.at(-1), /orb is not there/);
+    const outside = client({ loggedIn: false });
+    const { window } = open(outside);
+    window.tspsGame.panel(3);
+    window.tspsGame.worldMap();
+    assert.deepEqual(outside.asked, []);
+});
+
 test("before the client is there nothing happens", () => {
-    const { told, push } = open(undefined);
+    const { told, push, window } = open(undefined);
     push("0.5 0");
     push("0 0");
+    window.tspsGame.panel(3);
     assert.deepEqual(told, ["ready"]);
 });

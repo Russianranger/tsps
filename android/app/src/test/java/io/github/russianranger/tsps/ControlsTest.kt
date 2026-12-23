@@ -13,7 +13,9 @@ class ControlsTest {
     private val catalog = JSONObject(File("src/main/assets/controls.json").readText())
     private val controls = Controls(catalog)
     private val asked = ArrayList<String>()
-    private fun bindings(chosen: JSONObject?) = controls.bindings(controls.complete(chosen)) { name -> { asked.add(name) } }
+    private fun bindings(chosen: JSONObject?) = controls.bindings(controls.complete(chosen)) { entry ->
+        listOf("app", "game").firstOrNull(entry::has)?.let { kind -> { asked.add(entry.getString(kind)) } }
+    }
 
     @Test fun `the triggers click, the left one with the right button`() {
         val bindings = bindings(null)
@@ -28,13 +30,10 @@ class ControlsTest {
         for (group in groups.keys()) for (id in groups.getJSONObject(group).keys()) {
             val action = bindings(JSONObject().put("buttons", JSONObject().put("a", id)))[PadButton.A]
             if (id == "nothing") assertEquals(null, action) else assertNotNull(id, action)
-            // From where F3 is on a keyboard the client also opens its performance display; the Quests panel asks only for the key.
-            if (action is Action.Type) assertEquals("$id has a place on the keyboard", id != "quests", action.key.scan > 0)
         }
-        assertEquals(Action.Type(Key(KeyEvent.KEYCODE_M, 50, withCtrl = true)), bindings(null)[PadButton.START])
         assertEquals(Action.Type(Key(KeyEvent.KEYCODE_SPACE, 57), repeats = true), bindings(null)[PadButton.A])
-        (bindings(null)[PadButton.SELECT] as Action.Do).run()
-        assertEquals(listOf("launcher"), asked)
+        for (button in listOf(PadButton.SELECT, PadButton.Y, PadButton.START)) (bindings(null)[button] as Action.Do).run()
+        assertEquals(listOf("launcher", "panel(3)", "worldMap()"), asked)
     }
 
     @Test fun `a player's changes are kept, and what is unknown falls back`() {

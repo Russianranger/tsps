@@ -69,7 +69,8 @@ which, and changes them.
 
 [`controls.json`](app/src/main/assets/controls.json) lists everything a button can do and what each does to begin with,
 for the app and for that screen, so **a new action** for a key is one line there. `key` is Android's code for it and
-`scan` Linux's number for its place on a keyboard; a web page asks for both.
+`scan` Linux's number for its place on a keyboard; a web page asks for both. The panels have no key in the client's
+mobile layout, or one that the game's settings can change, so `game` calls a function of `pad.js` instead.
 
 - `Pad.kt` and `PadLayout.kt` find out what a controller is doing, whichever way its maker built it; `Controller.kt` does
   what its buttons are set to.
@@ -77,6 +78,8 @@ for the app and for that screen, so **a new action** for a key is one line there
   and anything it learns to do with a mouse works here too.
 - Keys turn the camera at one speed only, so `pad.js` shows the page a gamepad: the client turns the camera with the
   right stick of one, the faster the further it is pushed. `Camera.kt` falls back to the arrow keys without that.
+- `pad.js` is the only place that knows the client's insides. After an update from upstream the emulator test says
+  whether they are still the same.
 
 If a stick or a trigger does nothing, look in *Log* for the line `Controller:`, or share a problem report: both say what
 the controller is, which axes it has, and which of them the app took for the right stick.

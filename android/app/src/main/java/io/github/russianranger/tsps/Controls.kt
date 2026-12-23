@@ -45,20 +45,19 @@ class Controls(private val catalog: JSONObject) {
             .put("invertCamera", chosen?.optBoolean("invertCamera") ?: false)
     }
 
-    /** What the buttons do. `app` is asked for what only the screen can do. */
-    fun bindings(controls: JSONObject, app: (String) -> (() -> Unit)?): Map<PadButton, Action> = buildMap {
+    /** What the buttons do. `screen` is asked for the entries that are neither the mouse nor a key. */
+    fun bindings(controls: JSONObject, screen: (JSONObject) -> (() -> Unit)?): Map<PadButton, Action> = buildMap {
         val buttons = controls.getJSONObject("buttons")
         for (button in PadButton.entries) {
-            action(actions[buttons.getString(button.name.lowercase())] ?: continue, app)?.let { put(button, it) }
+            action(actions[buttons.getString(button.name.lowercase())] ?: continue, screen)?.let { put(button, it) }
         }
     }
 
-    private fun action(entry: JSONObject, app: (String) -> (() -> Unit)?): Action? = when {
+    private fun action(entry: JSONObject, screen: (JSONObject) -> (() -> Unit)?): Action? = when {
         entry.has("mouse") -> Action.Click(MOUSE_BUTTONS.getValue(entry.getString("mouse")))
         entry.has("wheel") -> Action.Wheel(entry.getInt("wheel").toFloat())
-        entry.has("key") -> Action.Type(Key(entry.getInt("key"), entry.optInt("scan"), entry.optBoolean("ctrl")), entry.optBoolean("repeats"))
-        entry.has("app") -> app(entry.getString("app"))?.let { Action.Do(it) }
-        else -> null
+        entry.has("key") -> Action.Type(Key(entry.getInt("key"), entry.getInt("scan")), entry.optBoolean("repeats"))
+        else -> screen(entry)?.let { Action.Do(it) }
     }
 
     private companion object {

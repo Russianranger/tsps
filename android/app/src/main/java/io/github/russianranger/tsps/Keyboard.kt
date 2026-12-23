@@ -6,15 +6,14 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.View
 
-/** A key by Android's code and by its place on a keyboard (Linux's number for it, 0 for none): a web page asks for both. */
-data class Key(val code: Int, val scan: Int, val withCtrl: Boolean = false)
+/** A key by Android's code and by its place on a keyboard, for which Linux has a number: a web page asks for both. */
+data class Key(val code: Int, val scan: Int)
 
 /** Presses keys in one view as a keyboard would. `onMeta` hears which of Shift and Ctrl are held. */
 class Keyboard(private val view: View, private val onMeta: (Int) -> Unit = {}) {
     private var meta = 0
 
     fun press(key: Key, repeat: Int = 0) {
-        if (key.withCtrl && repeat == 0) press(CTRL)
         hold(key, true)
         send(KeyEvent.ACTION_DOWN, key, repeat)
     }
@@ -22,7 +21,6 @@ class Keyboard(private val view: View, private val onMeta: (Int) -> Unit = {}) {
     fun release(key: Key) {
         hold(key, false)
         send(KeyEvent.ACTION_UP, key, 0)
-        if (key.withCtrl) release(CTRL)
     }
 
     private fun hold(key: Key, down: Boolean) {
@@ -41,7 +39,6 @@ class Keyboard(private val view: View, private val onMeta: (Int) -> Unit = {}) {
     }
 
     companion object {
-        private val CTRL = Key(KeyEvent.KEYCODE_CTRL_LEFT, 29)
         val UP = Key(KeyEvent.KEYCODE_DPAD_UP, 103)
         val DOWN = Key(KeyEvent.KEYCODE_DPAD_DOWN, 108)
         val LEFT = Key(KeyEvent.KEYCODE_DPAD_LEFT, 105)

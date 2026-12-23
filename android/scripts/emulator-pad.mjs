@@ -20,13 +20,13 @@ const LISTEN = `(() => {
     for (const type of ["keydown", "keyup"]) listen(type, (event) => [event.ctrlKey && "ctrl", event.shiftKey && "shift", event.code || event.key].filter(Boolean).join("+"));
 })();`;
 
-/** What the client makes of it. Yaw and pitch are in its own units, 2048 to a full turn. */
+/** What the client makes of it. Its camera's pitch is in units of its own, 2048 to a full turn. */
 const STATE = `(() => {
-    const { camera, menuOpen, varManager, inputManager, playerEcs, controlledPlayerServerId } = window.osrsClient;
+    const { camera, menuOpen, varManager, inputManager, widgetManager, playerEcs, controlledPlayerServerId } = window.osrsClient;
     const me = playerEcs.getIndexForServerId(controlledPlayerServerId);
     return {
         tile: [playerEcs.getX(me) >> 7, playerEcs.getY(me) >> 7].join(), menu: menuOpen, tab: varManager.getVarcInt(171), shift: inputManager.shiftDown,
-        pitch: camera.pitch, zoom: camera.viewportZoom,
+        pitch: Math.round(camera.pitch), zoom: Math.round(camera.viewportZoom), map: [...widgetManager.interfaceParents.values()].some((parent) => parent?.group === 595),
     };
 })()`;
 
@@ -45,6 +45,9 @@ const TURNING = `new Promise((done) => {
 })`;
 
 const ARROW = (type) => `document.querySelector("canvas").dispatchEvent(new KeyboardEvent("${type}", { code: "ArrowRight", key: "ArrowRight", keyCode: 39, bubbles: true }))`;
+
+/** The widgets by the minimap that can be pressed, for when the world map's is not found. */
+const ORBS = `[...window.osrsClient.widgetManager.interfaceParents.values()].filter((parent) => [160, 895, 897, 898].includes(parent?.group)).flatMap(({ group }) => [...window.osrsClient.widgetManager.getGroup(group).widgetsByUid.values()]).filter(({ actions }) => actions?.some(Boolean)).map(({ uid, actions }) => (uid >>> 16) + ":" + (uid & 65535) + " " + actions.join("/")).join(", ")`;
 
 const inFront = (screen) => shellOr("dumpsys activity activities").match(/ResumedActivity.*/g)?.some((line) => line.includes(screen));
 
@@ -115,7 +118,16 @@ export async function playWithController(game, launcher, kind) {
     let hands = new Hands(game, pad);
     const { width, height } = await game.run("({ width: innerWidth, height: innerHeight })");
     const state = () => game.run(STATE);
-    const soon = (what, test) => until(what, async () => test(await state()), 10_000, 200);
+    const soon = (what, test) => until(what, async () => test(await state()), 20_000, 200);
+    /** A value once it stands still: the zoom glides. */
+    const settled = async (what) => {
+        for (let last; ;) {
+            const now = (await state())[what];
+            if (now === last) return now;
+            last = now;
+            await sleep(700);
+        }
+    };
     const opens = async (button, tab) => {
         await pad.press(button);
         await soon(`${button} opening ${tab}`, (now) => now.tab === TABS[tab]);
@@ -187,8 +199,7 @@ export async function playWithController(game, launcher, kind) {
         const heights = [];
         for (const y of [1, -1]) {
             await hands.push("left", 0, y, 1200);
-            await sleep(700);
-            heights.push(Math.round((await state()).pitch));
+            heights.push(await settled("pitch"));
         }
         assert.ok(heights[1] > heights[0], `up raises the camera: ${heights}`);
         return `the camera turns ${all} units a second, and rises from ${heights.join(" to ")}`;
@@ -202,26 +213,23 @@ export async function playWithController(game, launcher, kind) {
                 await pad.press(button);
                 await sleep(150);
             }
-            await sleep(1000);
-            zooms.push(Math.round((await state()).zoom));
+            zooms.push(await settled("zoom"));
         }
         assert.deepEqual([...new Set(await hands.heard())], ["wheel down", "wheel up"]);
         assert.ok(zooms[1] > zooms[0], `L1 zooms out and R1 in: ${zooms}`);
         return `zoomed from ${zooms.join(" to ")}`;
     });
     await step("panels", async () => {
-        await opens("up", "prayer");
-        await sleep(1000);
-        screenshot("pad-panel");
-        await pad.press("b"); // Esc closes what is open, and opens the inventory when nothing is
-        await soon("b closing prayer", (now) => now.tab !== TABS.prayer);
-        const closed = (await state()).tab;
-        if (closed !== TABS.inventory) await opens("b", "inventory");
         await opens("right", "magic");
         await opens("down", "equipment");
         await opens("left", "combat");
-        await opens("y", "skills");
-        return `all open; closed is ${closed}`;
+        await opens("y", "inventory");
+        await opens("up", "prayer");
+        await sleep(3000);
+        screenshot("pad-panel");
+        await pad.press("b");
+        await soon("b closing it", (now) => now.tab === -1);
+        return "all open, and B closes one";
     });
     await step("held Shift", async () => {
         pad.set("x", true);
@@ -231,19 +239,22 @@ export async function playWithController(game, launcher, kind) {
         assert.equal((await state()).shift, true, "still held while the mouse moves");
         pad.set("x", false);
         await soon("Shift let go", (now) => !now.shift);
-        return "held as long as X is";
+        await hands.heard();
+        await pad.press("a");
+        await sleep(700);
+        assert.ok((await hands.heard()).includes("keydown Space"), "A is Space");
+        return "held as long as X is, and A is Space";
     });
     await step("world map", async () => {
         await pad.press("r3");
         await until("the mouse in the middle", async () => { const { x, y } = await hands.mouse(); return Math.abs(x - width / 2) < 2 && Math.abs(y - height / 2) < 2; }, 10_000, 200);
-        await hands.heard();
         await pad.press("start");
-        await sleep(4000);
-        assert.deepEqual(await hands.heard(), ["keydown ctrl+ControlLeft", "keydown ctrl+KeyM", "keyup ctrl+KeyM", "keyup ControlLeft"]);
+        await soon("the map", (now) => now.map).catch(async (error) => { throw new Error(`${error.message}; there are ${await game.run(ORBS)}`); });
+        await sleep(5000);
         screenshot("pad-world-map");
         await pad.press("b");
-        await sleep(1500);
-        return "Ctrl+M";
+        await soon("b closing it", (now) => !now.map);
+        return "Start opens it and B closes it";
     });
     await step("launcher", async () => {
         await pad.press("select");
@@ -252,11 +263,12 @@ export async function playWithController(game, launcher, kind) {
         assert.ok(known.startsWith(pad.name), known);
         await changeButton(launcher, pad);
         await until("the game again", () => inFront("GameActivity"), 10_000, 500);
-        await sleep(1000);
-        await opens("y", "quests");
+        await hands.mouse(); // it draws again; this slow, Android would take it for dead if a button came before that
+        await opens("y", "skills");
         return `Y got something else to do and does it. A problem report says: ${known}`;
     });
     if (!inFront("GameActivity")) await launcher.run('window.tsps.request("play")');
+    await hands.mouse();
     await step("unplugged", async () => {
         pad.stick("left", 1, 0);
         pad.set("x", true);
@@ -264,7 +276,8 @@ export async function playWithController(game, launcher, kind) {
         pad.unplug();
         await soon("Shift let go", (now) => !now.shift);
         await sleep(1000);
-        assert.equal(await game.run(TURNING), 0, "the camera rests");
+        const turning = await game.run(TURNING);
+        assert.equal(turning, 0, `the camera still turns by ${turning}`);
         return "nothing stays held";
     });
     await step("one that Android does not know", async () => {
@@ -304,7 +317,7 @@ export async function browseWithController(panel) {
     pad.unplug();
 }
 
-/** In the launcher: opens the controls with the mouse, has Y open the quests, and goes back into the game. */
+/** In the launcher: opens the controls with the mouse, has Y open the skills, and goes back into the game. */
 async function changeButton(launcher, pad) {
     const hands = new Hands(launcher, pad);
     const shows = (what, test) => until(what, () => launcher.run(test), 10_000, 200);
@@ -315,11 +328,11 @@ async function changeButton(launcher, pad) {
     await hands.click("[data-button=y]");
     await shows("the choice", "Boolean(document.querySelector('[data-modal]'))");
     await pad.press("right");
-    await shows("the next one", "document.activeElement.dataset.value === 'quests'");
+    await shows("the next one", "document.activeElement.dataset.value === 'skills'");
     await sleep(1500);
     screenshot("pad-choice");
     await pad.press("a");
-    await shows("the change", "document.querySelector('[data-button=y]').textContent.endsWith('Quests')");
+    await shows("the change", "document.querySelector('[data-button=y]').textContent.endsWith('Skills')");
     await pad.press("b");
     await shows("the first screen", "Boolean(document.querySelector('[data-action=play]'))");
     await hands.push("left", 0, 1, 150); // here the stick is a D-pad

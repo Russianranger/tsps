@@ -37,9 +37,7 @@ class Controller(
     /** A screen's `dispatchGenericMotionEvent`: true when the event was a controller's. */
     fun onMotion(event: MotionEvent): Boolean {
         if (!event.isFromSource(InputDevice.SOURCE_JOYSTICK)) return false
-        if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
-            letGo() // it was unplugged, or ran out of battery
-        } else if (event.actionMasked == MotionEvent.ACTION_MOVE) {
+        if (event.actionMasked == MotionEvent.ACTION_MOVE) {
             for (axes in layoutOf(event.deviceId, event.device).read(event)) {
                 glide.hold(pad.right, speed(), axes.time)
                 pad.onAxes(if (camera == null) axes.withStickAsHat() else axes)
@@ -55,6 +53,11 @@ class Controller(
         layoutOf(event.deviceId, event.device)
         if (event.repeatCount == 0) pad.onKey(button, event.action == KeyEvent.ACTION_DOWN)
         return true
+    }
+
+    /** A controller was unplugged, ran out of battery or changed. Nothing says any more what was held on it. */
+    fun forget(id: Int) {
+        if (layouts.remove(id) != null) letGo()
     }
 
     private fun layoutOf(id: Int, device: InputDevice?) = layouts.getOrPut(id) { PadLayout(device).also(onFirstUse) }

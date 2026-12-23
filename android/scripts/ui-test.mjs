@@ -68,22 +68,22 @@ try {
     await page.focus('[data-button="y"]');
     await press("Enter");
     await until(() => document.querySelector("[data-modal] h2")?.textContent === "Y");
-    assert.deepEqual(await marks(), ["skills"], "a choice starts at what is chosen now");
+    assert.deepEqual(await marks(), ["inventory"], "a choice starts at what is chosen now");
     await press("ArrowRight");
-    assert.equal(await focused(), "quests");
+    assert.equal(await focused(), "skills");
     await press("Enter");
     await until(() => !document.querySelector("[data-modal]"));
-    await does("y", "Quests");
+    await does("y", "Skills");
     assert.deepEqual(await marks(), ["y"], "and ends where it began");
     await press("Enter");
     await until(() => document.querySelector("[data-modal]"));
     await press("ArrowDown");
     assert.equal(await back(), true);
     await until(() => !document.querySelector("[data-modal]"));
-    await does("y", "Quests"); // Back changes nothing
+    await does("y", "Skills"); // Back changes nothing
     await page.click('[data-action="restore"]');
     await has("Defaults restored");
-    await does("y", "Skills");
+    await does("y", "Inventory");
 
     await page.goto(`${base}?world=running&bots=50`, { waitUntil: "load" });
     await until(() => document.querySelector("h1")?.textContent === "The town is up");

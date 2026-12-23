@@ -1,6 +1,8 @@
-// Runs in the game's page before the client does (Camera.kt). To the client this is a standard gamepad of which only the
-// right stick is ever touched: that one turns the camera. The app works out everything else a controller does itself.
+// Runs in the game's page before the client does. Everything the app has to know about the client's insides is here; the
+// rest of a controller reaches the client as a mouse and a keyboard.
 (() => {
+    // The camera (Camera.kt). To the client this is a standard gamepad of which only the right stick is ever touched:
+    // that one turns the camera, the faster the further it is pushed.
     const button = () => ({ pressed: false, touched: false, value: 0 });
     const pad = { id: "TSPS controller", index: 0, connected: true, mapping: "standard", timestamp: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, button), vibrationActuator: null };
     navigator.getGamepads = () => [pad];
@@ -20,5 +22,32 @@
         window.dispatchEvent(Object.assign(new Event("gamepadconnected"), { gamepad: pad }));
         client?.inputManager?.noteActivity?.();
     };
+
+    // What a button can ask for that no key does in the mobile layout (controls.json, "game").
+    const inGame = (act) => (...given) => {
+        const client = window.osrsClient;
+        if (!client?.isLoggedIn?.()) return;
+        client.inputManager.noteActivity();
+        act(client, ...given);
+    };
+    window.tspsGame = {
+        /** Opens a side panel by its number, or closes it when it is the open one, as the F-keys do. */
+        panel: inGame((client, number) => client.switchToTab(number)),
+
+        /** Presses the orb by the minimap, which opens the world map and closes it. */
+        worldMap: inGame((client) => {
+            const { widgetManager } = client;
+            for (const parent of widgetManager.interfaceParents.values()) {
+                for (const widget of (parent && widgetManager.getGroup(parent.group))?.widgetsByUid.values() ?? []) {
+                    const option = widget.actions?.findIndex((action) => /world map/i.test(action ?? "")) ?? -1;
+                    if (option < 0 || widgetManager.isEffectivelyHidden(widget.uid)) continue;
+                    client.handleWidgetAction({ widget, source: "shortcut", opIndex: option + 1, option: widget.actions[option], target: "" });
+                    return;
+                }
+            }
+            console.warn("The world map's orb is not there");
+        }),
+    };
+
     tspsPad.postMessage("ready");
 })();

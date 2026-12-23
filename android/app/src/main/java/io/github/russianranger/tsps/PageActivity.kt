@@ -3,6 +3,7 @@ package io.github.russianranger.tsps
 import android.app.Activity
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
+import android.hardware.input.InputManager
 import android.os.Bundle
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -25,6 +26,12 @@ abstract class PageActivity : Activity() {
     protected lateinit var controller: Controller
         private set
 
+    private val devices = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(id: Int) = Unit
+        override fun onInputDeviceChanged(id: Int) = controller.forget(id)
+        override fun onInputDeviceRemoved(id: Int) = controller.forget(id)
+    }
+
     /** The camera of the screen's page, if it has one. */
     protected open fun camera(): Camera? = null
 
@@ -40,6 +47,7 @@ abstract class PageActivity : Activity() {
         mouse = Mouse(page, pointer)
         keyboard = Keyboard(page) { mouse.meta = it }
         controller = Controller(mouse, keyboard, camera(), resources.displayMetrics.density)
+        getSystemService(InputManager::class.java).registerInputDeviceListener(devices, null)
         fillScreen()
         page.requestFocus()
     }
@@ -78,6 +86,7 @@ abstract class PageActivity : Activity() {
     }
 
     override fun onDestroy() {
+        getSystemService(InputManager::class.java).unregisterInputDeviceListener(devices)
         page.discard()
         super.onDestroy()
     }
