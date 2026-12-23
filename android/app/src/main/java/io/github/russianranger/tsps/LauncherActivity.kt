@@ -162,12 +162,17 @@ class LauncherActivity : PageActivity() {
         else -> throw IllegalArgumentException("Unknown request $method")
     }.let { if (it is Unit) null else it }
 
-    private fun about() = JSONObject()
-        .put("version", BuildConfig.VERSION_NAME)
-        .put("engine", engine.manifest)
-        .put("hasGameData", engine.hasGameData)
-        .put("device", Device.about(this))
-        .put("webView", WebViewCompat.getCurrentWebViewPackage(this)?.versionName)
+    private fun about(): JSONObject {
+        val webView = WebViewCompat.getCurrentWebViewPackage(this)
+        return JSONObject()
+            .put("version", BuildConfig.VERSION_NAME)
+            .put("engine", engine.manifest)
+            .put("hasGameData", engine.hasGameData)
+            .put("device", Device.about(this))
+            .put("webView", webView?.versionName)
+            // Its pages run as the package is installed, whatever the device could do, and in 32 bits have 4 GB at most.
+            .put("webViewBits", webView?.applicationInfo?.nativeLibraryDir?.let { if (it.endsWith("64")) 64 else 32 })
+    }
 
     /** The page has no use for the password. */
     private fun publicSettings(all: JSONObject) = JSONObject(all.toString()).apply { remove("password") }

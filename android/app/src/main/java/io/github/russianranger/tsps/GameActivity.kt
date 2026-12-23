@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.webkit.ConsoleMessage
@@ -14,18 +15,21 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * The game: the real web client, served by the world on this device and signed in through its address. Back goes to
- * the launcher and leaves the game as it is; it closes when the world stops.
+ * the launcher and leaves the game as it is; it closes when the world stops, and opens again by itself after a crash.
  */
 class GameActivity : PageActivity() {
     private lateinit var link: WorldLink
     private val clock = Handler(Looper.getMainLooper())
     private var run = 0L
     private var told = 0
+    private var shown = false
+    private var gone = false
     private lateinit var gameCamera: Camera
     private val controllers = LinkedHashSet<String>()
 
@@ -67,8 +71,11 @@ class GameActivity : PageActivity() {
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                tell(if (detail.didCrash()) "It crashed" else "Android closed it to free memory")
-                finish()
+                if (!gone) {
+                    gone = true
+                    tell(if (detail.didCrash()) "It crashed" else "Android closed it to free memory")
+                    comeBack()
+                }
                 return true
             }
         }
@@ -76,6 +83,23 @@ class GameActivity : PageActivity() {
     }
 
     private fun load() = page.loadUrl(intent.data.toString())
+
+    /**
+     * Opens the game again after its page has gone, and signs in as before: the world has gone on. Not out of sight,
+     * where it would only take back what Android has just freed, and not over and over.
+     */
+    private fun comeBack() {
+        clock.removeCallbacksAndMessages(null)
+        val now = SystemClock.elapsedRealtime()
+        val again = wentAt != 0L && now - wentAt < TOO_SOON_MS
+        wentAt = now
+        if (!shown || again) {
+            if (again) Toast.makeText(this, "The game keeps stopping. Please share the log from the launcher.", Toast.LENGTH_LONG).show()
+            return finish()
+        }
+        Toast.makeText(this, "The game stopped. Opening it again\u2026", Toast.LENGTH_LONG).show()
+        recreate()
+    }
 
     /** The game was open already and comes back, perhaps with other controls. */
     override fun onNewIntent(intent: Intent) {
@@ -110,10 +134,12 @@ class GameActivity : PageActivity() {
 
     override fun onStart() {
         super.onStart()
+        shown = true
         clock.postDelayed(::measure, MEASURE_EVERY_MS)
     }
 
     override fun onStop() {
+        shown = false
         clock.removeCallbacksAndMessages(null)
         super.onStop()
     }
@@ -148,6 +174,10 @@ class GameActivity : PageActivity() {
         private const val ORIGIN = "http://127.0.0.1:43580"
         private const val MEASURE_EVERY_MS = 4_000L
         private const val TOLD_AT_MOST = 150
+        private const val TOO_SOON_MS = 120_000L
+
+        /** When the game's page last went, for the next screen to know. */
+        private var wentAt = 0L
         private const val STATS = "(() => { const c = window.osrsClient; return c ? { state: c.gameState, fps: Math.round(c.renderer?.stats?.frameTimeFps ?? 0) } : null; })()"
     }
 }

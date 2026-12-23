@@ -119,6 +119,8 @@ export interface About {
     hasGameData: boolean;
     device: { model: string; android: string; chip: string; memoryMb: number; cores: number };
     webView: string | null;
+    /** How wide its pages' process is: in 32 bits they have 4 GB to live in, however much the device has. */
+    webViewBits?: 32 | 64;
 }
 
 export interface Hello {

@@ -19,17 +19,10 @@ env:
   BUILT_BY: "51416765020" # the run whose world and app are measured
 
 jobs:
-  old:
-    name: Chromium 109, ${{ matrix.name }}
+  as-it-was:
+    name: The last build in a 32-bit web view
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: 32-bit, platform: linux/386, cap: false }
-          - { name: "32-bit, capped", platform: linux/386, cap: true }
-          - { name: 64-bit, platform: linux/amd64, cap: false }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,14 +34,8 @@ jobs:
         with:
           path: world/caches
           key: osrs-game-data-${{ hashFiles('server/target.txt') }}
-      - run: node android/lab/groups.mjs world/caches/$(cat server/target.txt)
-      - run: node android/scripts/wasm-memory.mjs engine/client/build
-        if: matrix.cap
-      - run: docker build --platform ${{ matrix.platform }} -t old -f android/lab/old.Dockerfile android/lab
-      - run: node android/lab/old.mjs --image old --engine engine --data world --seconds 300
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "lab-old-${{ strategy.job-index }}", path: lab-end.png, if-no-files-found: ignore, retention-days: 3 }
+      - run: docker build --platform linux/386 -t chromium-32bit - < android/scripts/chromium-32bit.Dockerfile
+      - run: node android/scripts/client-32bit-test.mjs --engine engine --data world --shots shots
 
   emulator:
     if: false

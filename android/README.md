@@ -40,7 +40,11 @@ game data, logs) lives in `files/world`, which no update touches.
 
 The launcher, the game and the world each have a process of their own, so that none can stall another or take it down.
 Android ends any app with a web view when Google Play services restarts, for one; the world goes on, and the launcher
-finds it again when it is opened. Swiping the app away saves the world and stops it.
+finds it again when it is opened. When only the game's page crashes, the game opens again by itself and signs in as
+before. Swiping the app away saves the world and stops it.
+
+Tutorial Island is off until it is switched on in Settings. Characters then start in Lumbridge, and
+`AndroidStarterKit.plugin.js` gives each of them, once, the equipment that players leave the island with.
 
 ## The interface
 
@@ -84,6 +88,18 @@ a panel or the world map, so `game` calls a function of `pad.js` for those inste
 If a stick or a trigger does nothing, look in *Log* for the line `Controller:`, or share a problem report: both say what
 the controller is, which axes it has, and which of them the app took for the right stick.
 
+## Room for the game's page
+
+Plenty of 64-bit devices run web pages in a 32-bit process, because *Android System WebView* asks for one: the version
+of Android 13 did unless it was built otherwise. Such a page has 4 GB of addresses to live in, however much memory the
+device has, and Android's own runtime is in there too. A problem report says which kind a device has
+(`WebView 109.0.5414.123 (32-bit)`).
+
+A WebAssembly module names the most memory it may ever use, and a 32-bit page sets that aside at once, up to 1 GB each.
+The client's bzip2 names 2 GB and runs twice, which left the game too little: it crashed after half a minute.
+`scripts/wasm-memory.mjs` lowers that to 64 MB in `client/node_modules` before the client is built, and
+`build-payload.mjs` refuses a client with a module that names more. `scripts/client-32bit-test.mjs` plays in such a page.
+
 ## Bots
 
 The townsfolk are copies of the plan `offline-towns`, 25 bots each, run through `bots:control` as `::bots` runs plans.
@@ -103,6 +119,7 @@ Needs Node.js 22.16 or later, JDK 17 and the Android SDK with an NDK (`ANDROID_H
 
 ```bash
 npm run setup && (cd server && yarn build)
+node android/scripts/wasm-memory.mjs client/node_modules/@foxglove/wasm-bz2/wasm  # room in a 32-bit web view, see above
 (set -a; . android/client.env; cd client && yarn build)              # the client, set up for a world on this device
 node android/scripts/build-payload.mjs --zip android/build/assets/payload.zip
 node android/scripts/build-native.mjs                                # Node.js for Android, pinned in node-runtime.json
@@ -118,9 +135,10 @@ file by its checksum.
 
 1. Unit tests of the runtime, the app and the interface, and pictures of every launcher screen (`launcher-shots`).
 2. The full world on a PC: boot, 0 to 100 bots, saving, a second start (`world-results`).
-3. The real client signing in with every other host out of reach (`client-shots`).
-4. The APK on Android 13 and 15 emulators: start, play by touch and with virtual controllers of three makes, trial, stop,
-   swipe away (`emulator-shots-13` and `-15`).
+3. The real client signing in with every other host out of reach (`client-shots`), and going round ten towns in a 32-bit
+   Chromium 109 with as much of its room taken as Android takes (`client-shots-32bit`).
+4. The APK on Android 13 and 15 emulators: start, play by touch and with virtual controllers of three makes, a crash of
+   the page, trial, stop, swipe away (`emulator-shots-13` and `-15`).
 
 ## Not there yet
 

@@ -48,6 +48,8 @@ jobs:
         run: node --test android/runtime/test/*.test.cjs
       - name: Install server and client packages
         run: npm run setup
+      - name: Make the client's bzip2 fit a 32-bit web view
+        run: node android/scripts/wasm-memory.mjs client/node_modules/@foxglove/wasm-bz2/wasm
       - name: Build the server
         working-directory: server
         run: $YARN build
@@ -56,7 +58,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: client/build
-          key: client-build-${{ hashFiles('client/**', '!client/node_modules/**', '!client/build/**', 'server/plugins/interface/**', 'server/plugins/items/**', 'server/plugins/world/ContinuousMotion.FreeMovement.js', 'server/plugins/tools/adminpanel/**', 'server/plugins/modes/pvp/**', 'android/client.env') }}
+          key: client-build-${{ hashFiles('client/**', '!client/node_modules/**', '!client/build/**', 'server/plugins/interface/**', 'server/plugins/items/**', 'server/plugins/world/ContinuousMotion.FreeMovement.js', 'server/plugins/tools/adminpanel/**', 'server/plugins/modes/pvp/**', 'android/client.env', 'android/scripts/wasm-memory.mjs') }}
       - name: Build the client for a local world
         if: steps.client.outputs.cache-hit != 'true'
         working-directory: client
@@ -135,6 +137,52 @@ jobs:
         if: always()
         with:
           name: client-shots
+          path: shots/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  client-32bit:
+    name: Real client in a 32-bit web view
+    needs: [payload, world]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      IMAGE: chromium-32bit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: payload
+          path: payload
+      - run: mkdir engine && unzip -q payload/payload.zip -d engine
+      - uses: actions/cache/restore@v4
+        with:
+          path: world/caches
+          key: osrs-game-data-${{ hashFiles('server/target.txt') }}
+      - name: Chromium 109 for 32 bits (from Debian's archive, once)
+        id: browser
+        uses: actions/cache@v4
+        with:
+          path: browser.tar.zst
+          key: ${{ env.IMAGE }}-${{ hashFiles('android/scripts/chromium-32bit.Dockerfile') }}
+      - if: steps.browser.outputs.cache-hit != 'true'
+        run: |
+          docker build --platform linux/386 -t "$IMAGE" - < android/scripts/chromium-32bit.Dockerfile
+          docker save "$IMAGE" | zstd -T0 -q > browser.tar.zst
+      - if: steps.browser.outputs.cache-hit == 'true'
+        run: zstd -dc browser.tar.zst | docker load
+      - name: Go round the towns
+        run: node android/scripts/client-32bit-test.mjs --engine engine --data world --shots shots
+      - name: Small screenshots in the log
+        if: always()
+        run: sudo apt-get install -qq -y python3-pil > /dev/null && python3 android/scripts/preview.py shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: client-shots-32bit
           path: shots/
           if-no-files-found: ignore
           retention-days: 14

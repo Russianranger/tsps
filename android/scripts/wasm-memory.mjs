@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-/** The largest piece of game data that comes as bzip2 unpacks to 3 MB, and unpacking takes 4 MB more. */
+/** The largest piece of game data packed with bzip2 unpacks to 5 MB, and unpacking takes 4 MB more. */
 export const MOST_MB = 64;
 const PAGES_PER_MB = 16;
 const MEMORY_SECTION = 5;

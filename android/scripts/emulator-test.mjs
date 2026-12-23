@@ -10,11 +10,13 @@
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { APP, Launcher, Page, adb, asApp, processOf, say, screenshot, shell, shellOr, sleep, story, until } from "./emulator.mjs";
 import { browseWithController, playWithController } from "./emulator-pad.mjs";
 import { option } from "./world.mjs";
 
+const { KIT } = createRequire(import.meta.url)("../runtime/plugin/AndroidStarterKit.plugin.js");
 const GAME = "http://127.0.0.1:43580/";
 const LOGGED_IN = 30;
 const apk = option("apk");
@@ -77,6 +79,38 @@ async function walk(game) {
     throw new Error(`The character stayed at ${from} however the ground was tapped`);
 }
 
+/** The client's own state as it goes from loading to being in the world. */
+async function signedIn(game, limitMs) {
+    let before = null;
+    await until("the login", async () => {
+        const state = await game.run("window.osrsClient?.gameState ?? null").catch(() => null);
+        if (state !== before) say(`client: state ${before = state}`);
+        return state >= LOGGED_IN && state < 40;
+    }, limitMs);
+}
+
+/** How many of what the character carries, in the backpack's order. */
+const pack = (game) => game.run("window.osrsClient.inventory.getSlots().filter((slot) => slot.itemId > 0).map((slot) => slot.quantity)");
+
+/** The page's process crashes under the game, as one short of memory does. The game must come back by itself. */
+async function comeBack(game, launcher) {
+    const carried = await pack(game);
+    const since = (await launcher.world()).since;
+    const from = Date.now();
+    void game.send("Page.crash").catch(() => {}); // nobody is left to answer
+    await until("the crash of the page", () => game.gone, 20_000, 200);
+    await sleep(1500);
+    screenshot("game-crashed");
+    const again = await Page.find(GAME, 60_000, () => processOf(":game") !== "");
+    await signedIn(again, 8 * 60_000);
+    assert.deepEqual(await pack(again), carried, "with what the character had");
+    assert.equal((await launcher.world()).since, since, "in the same world");
+    say(`the game's page crashed: it came back by itself and was signed in again after ${Math.round((Date.now() - from) / 1000)} s`);
+    await sleep(5000);
+    screenshot("game-came-back");
+    return again;
+}
+
 async function main() {
     say(`${shell("getprop ro.product.model")}, Android ${shell("getprop ro.build.version.release")}, ${shell("getprop ro.product.cpu.abi")}, GLES ${shell("getprop ro.opengles.version")}`);
     adb("install", "-r", "-g", apk);
@@ -112,19 +146,16 @@ async function main() {
     screenshot("launcher-running");
 
     await launcher.tap("[data-action=play]");
-    const game = await Page.open(GAME);
+    let game = await Page.find(GAME);
     const opened = Date.now();
-    let before = null;
-    await until("the login", async () => {
-        const state = await game.run("window.osrsClient?.gameState ?? null").catch(() => null);
-        if (state !== before) say(`client: state ${before = state}`);
-        return state >= LOGGED_IN && state < 40;
-    }, 8 * 60_000);
+    await signedIn(game, 8 * 60_000);
     say(`in the game ${((Date.now() - opened) / 1000).toFixed(0)} s after opening it; ${await game.run("document.querySelector('canvas')?.width + 'x' + document.querySelector('canvas')?.height + ' canvas, ' + innerWidth + 'x' + innerHeight + ' page'")}`);
     await sleep(20_000);
     screenshot("game");
+    assert.deepEqual(await pack(game), KIT.map(([, amount = 1]) => amount), "a new character has the basic equipment");
     await walk(game);
     await playWithController(game, launcher, shell("getprop ro.build.version.release") === "13" ? "handheld" : "xbox");
+    game = await comeBack(game, launcher);
     say(`client: ${await game.run("JSON.stringify({ state: window.osrsClient.gameState, fps: Math.round(window.osrsClient.renderer?.stats?.frameTimeFps ?? 0) })")}`);
     game.close();
 
@@ -166,7 +197,7 @@ async function main() {
 
     // The server's own panel, and the report on its way to another app.
     await launcher.run('window.tsps.request("panel")');
-    const panel = await Page.open("http://127.0.0.1:43581/");
+    const panel = await Page.find("http://127.0.0.1:43581/");
     say("the panel is open");
     await until("the world panel", () => panel.run("document.body?.innerText.length > 200"), 20_000);
     await sleep(1500);

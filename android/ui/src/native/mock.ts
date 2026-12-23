@@ -101,7 +101,7 @@ export function createMock(): NativePort {
         hello: (): Hello => ({
             app: {
                 version: "0.1.0", engine: { id: "18c3f0a9d2b47e61", commit: "cd426abb", cacheTarget: "osrs-243_2026-12-09", bytes: 204e6 }, hasGameData,
-                device: { model: "AYN Thor", android: "13", chip: "QCS8550", memoryMb: 11400, cores: 8 }, webView: "146.0.7680.31",
+                device: { model: "AYN Thor", android: "13", chip: "QCS8550", memoryMb: 11400, cores: 8 }, webView: "146.0.7680.31", webViewBits: 64,
             },
             settings, world, lines: ["[Server] Offline world", "[Server] Loading plugins"],
         }),

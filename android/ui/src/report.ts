@@ -18,7 +18,7 @@ export function report({ app, settings, world, lines }: AppState, { withLog = tr
     const parts = [
         app && [
             `TSPS ${app.version}, engine ${app.engine.id}, commit ${app.engine.commit.slice(0, 10)}, game data ${app.engine.cacheTarget}`,
-            `${app.device.model}, Android ${app.device.android}, ${app.device.chip}, ${app.device.cores} cores, ${app.device.memoryMb} MB, WebView ${app.webView ?? "none"}`,
+            `${app.device.model}, Android ${app.device.android}, ${app.device.chip}, ${app.device.cores} cores, ${app.device.memoryMb} MB, WebView ${app.webView ?? "none"}${app.webViewBits ? ` (${app.webViewBits}-bit)` : ""}`,
         ].join("\n"),
         `World ${world.state}${world.message ? ` (${world.message})` : ""}, ${settings.heapMb} MB for the world, ${settings.population} townsfolk, ${settings.xpRate}x experience${world.ready ? `, started in ${(world.ready.bootMs / 1000).toFixed(1)} s` : ""}`,
         [

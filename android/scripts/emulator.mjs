@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { DevTools } from "./devtools.mjs";
 import { option } from "./world.mjs";
 
 export const APP = "io.github.russianranger.tsps";
@@ -44,7 +45,7 @@ export function screenshot(name) {
 export const processOf = (part = "") => shellOr(`pidof ${APP}${part}`);
 
 /** A web page inside the app, through the WebView's own developer tools. */
-export class Page {
+export class Page extends DevTools {
     static async list() {
         const pages = [];
         for (const [index, part] of ["", ":game"].entries()) {
@@ -57,41 +58,14 @@ export class Page {
     }
 
     /** Waits for the page to be there, as long as `mayCome` says that it still can. */
-    static async open(prefix, limitMs = 60_000, mayCome = () => true) {
+    static async find(prefix, limitMs = 60_000, mayCome = () => true) {
         const deadline = Date.now() + limitMs;
         for (;;) {
             const found = (await Page.list().catch(() => [])).find((page) => page.url.startsWith(prefix));
-            if (found) {
-                const page = new Page();
-                page.socket = new WebSocket(found.webSocketDebuggerUrl);
-                await new Promise((resolve, reject) => { page.socket.onopen = resolve; page.socket.onerror = () => reject(new Error("The page's developer tools refused")); });
-                page.waiting = new Map();
-                page.next = 0;
-                page.socket.onmessage = ({ data }) => {
-                    const reply = JSON.parse(data);
-                    page.waiting.get(reply.id)?.(reply);
-                    page.waiting.delete(reply.id);
-                };
-                page.socket.onclose = () => { page.gone = true; for (const answer of page.waiting.values()) answer({}); };
-                return page;
-            }
+            if (found) return Page.open(found.webSocketDebuggerUrl);
             if (Date.now() > deadline || !mayCome()) throw new Error(`No page at ${prefix}`);
             await sleep(1000);
         }
-    }
-
-    async run(expression) {
-        if (this.gone) throw new Error("The page is gone");
-        const id = ++this.next;
-        const reply = await new Promise((resolve, reject) => {
-            const timer = setTimeout(() => reject(new Error(`No answer to ${expression.slice(0, 80)}`)), 30_000);
-            this.waiting.set(id, (value) => { clearTimeout(timer); resolve(value); });
-            this.socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
-        });
-        if (!reply.result) throw new Error("The page is gone");
-        const { result, exceptionDetails } = reply.result;
-        if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
-        return result?.value;
     }
 
     /** Touches the screen where the element is, as a finger would. */
@@ -100,8 +74,6 @@ export class Page {
         assert.ok(at, `${selector} is on the page`);
         shell(`input tap ${Math.round(at.x)} ${Math.round(at.y)}`);
     }
-
-    close() { this.socket.close(); }
 }
 
 export async function until(what, test, limitMs, everyMs = 1000) {
@@ -126,7 +98,7 @@ export class Launcher {
             // Android brings back the screen it was on: with the game open that is the game, and Back leads to the launcher.
             if (/ResumedActivity.*GameActivity/.test(shellOr("dumpsys activity activities"))) shell("input keyevent KEYCODE_BACK");
             try {
-                this.page = await Page.open("https://appassets.androidplatform.net/", 60_000, () => processOf() !== "");
+                this.page = await Page.find("https://appassets.androidplatform.net/", 60_000, () => processOf() !== "");
                 return await until("the launcher", () => this.page.run("!!window.tsps?.ready"), 30_000);
             } catch (error) {
                 if (processOf() || tries === 3) throw error;

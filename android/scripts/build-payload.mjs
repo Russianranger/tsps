@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { memoryLimit, modulesIn, MOST_MB } from "./wasm-memory.mjs";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const option = (name, fallback) => {
@@ -120,6 +121,11 @@ function hashTree(dir) {
 requireBuilt("server/dist/Server.js", "Build the server first.");
 requireBuilt("client/build/index.html", "Build the client first.");
 requireBuilt("server/node_modules/ws/package.json", "Run npm run setup first.");
+for (const file of modulesIn(path.join(REPO, "client", "build"))) {
+    if ((memoryLimit(fs.readFileSync(file))?.mb ?? 0) <= MOST_MB) continue;
+    console.error(`[payload] ${path.relative(REPO, file)} may grow so far that it does not fit a 32-bit web view. Cap it with android/scripts/wasm-memory.mjs before building the client.`);
+    process.exit(1);
+}
 
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
