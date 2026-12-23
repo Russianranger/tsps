@@ -61,6 +61,12 @@ test("a button opens a panel, and presses the world map's orb", () => {
     assert.deepEqual(osrsClient.asked, ["active", "script 914 with 1,1745,3", "active", "shortcut 3 option 2 Floating World Map"]);
 });
 
+test("the orb closes the world map again, by the name it has then", () => {
+    const osrsClient = client({ orb: "Close <col=ff9040>Floating panel</col>" });
+    open(osrsClient).window.tspsGame.worldMap();
+    assert.deepEqual(osrsClient.asked, ["active", "shortcut 3 option 2 Close <col=ff9040>Floating panel</col>"]);
+});
+
 test("a panel that is marked as open but hidden opens at the first press", () => {
     const pane = (601 << 16) | 119;
     for (const [state, presses] of [[{ marked: 3, hidden: [pane] }, 2], [{ marked: 3 }, 1], [{ marked: 5, hidden: [pane] }, 1]]) {

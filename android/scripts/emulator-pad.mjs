@@ -266,9 +266,13 @@ export async function playWithController(game, launcher, kind) {
         await soon("the map", (now) => now.map).catch(async (error) => { throw new Error(`${error.message}; there are ${await game.run(ORBS)}`); });
         await sleep(5000);
         screenshot("pad-world-map");
+        await pad.press("start");
+        await soon("start closing it", (now) => !now.map);
+        await pad.press("start");
+        await soon("the map again", (now) => now.map);
         await pad.press("b");
         await soon("b closing it", (now) => !now.map);
-        return "Start opens it and B closes it";
+        return "Start opens it, Start and B close it";
     });
     await step("launcher", async () => {
         await pad.press("select");

@@ -46,6 +46,11 @@ before. Swiping the app away saves the world and stops it.
 Tutorial Island is off until it is switched on in Settings. Characters then start in Lumbridge, and
 `AndroidStarterKit.plugin.js` gives each of them, once, the equipment that players leave the island with.
 
+*Owner powers* make the character a developer of the server, who may use every `::` command and goes wherever he clicks
+on the world map. The server also spares a developer: hits show on him and take no health, and he loses nothing when he
+dies. `AndroidOwner.plugin.js` has him hurt and die like anyone, until he types `::mortal` or logs in again, and takes
+the rank back once the switch is off.
+
 ## The interface
 
 `npm ci --prefix android`, then `npm run ui --prefix android` opens the launcher at http://localhost:5180 with a
@@ -135,8 +140,9 @@ file by its checksum.
 
 1. Unit tests of the runtime, the app and the interface, and pictures of every launcher screen (`launcher-shots`).
 2. The full world on a PC: boot, 0 to 100 bots, saving, a second start (`world-results`).
-3. The real client signing in with every other host out of reach (`client-shots`), and going round ten towns in a 32-bit
-   Chromium 109 with as much of its room taken as Android takes (`client-shots-32bit`).
+3. The real client signing in with every other host out of reach, a fight to the death, and a start without Owner powers
+   (`client-shots`); then a round of ten towns in a 32-bit Chromium 109 with as much of its room taken as Android takes
+   (`client-shots-32bit`).
 4. The APK on Android 13 and 15 emulators: start, play by touch and with virtual controllers of three makes, a crash of
    the page, trial, stop, swipe away (`emulator-shots-13` and `-15`).
 

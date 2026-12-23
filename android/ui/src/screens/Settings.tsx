@@ -28,7 +28,7 @@ export function SettingsScreen() {
                     <TextField name="Character" hint="Each name is a character of its own. Go back to a name to go back to its progress." value={settings.character} maxLength={12} check={checkName} onSave={(character) => set({ character })} />
                     <Choice name="Experience" value={settings.xpRate} options={RATES.map((value) => ({ value, label: `${value}×` }))} onChange={(xpRate) => set({ xpRate })} />
                     <Toggle name="Tutorial Island" hint="New characters start there instead of in Lumbridge." on={settings.tutorial} onChange={(tutorial) => set({ tutorial })} />
-                    <Toggle name="Owner powers" hint="Your character may use every :: command." on={settings.ownerPowers} onChange={(ownerPowers) => set({ ownerPowers })} />
+                    <Toggle name="Owner powers" hint="Every :: command works, and a click on the world map takes you there." on={settings.ownerPowers} onChange={(ownerPowers) => set({ ownerPowers })} />
                 </div>
                 <div className="stack roomy">
                     <Choice

@@ -2,7 +2,8 @@
 /**
  * Plays the packaged world with its real web client, in Chrome dressed as the app's WebView: loads the client from
  * the world's own file server, signs a new character in through the URL as the app does, and checks it is in the
- * world and saved, with no other host within reach: the game must work without internet. Takes screenshots on the way.
+ * world and saved, with no other host within reach: the game must work without internet. Then the character fights
+ * until it dies, and comes back to a world without Owner powers. Takes screenshots on the way.
  *
  *   node android/scripts/client-test.mjs --engine android/build/payload --data <folder> --shots <folder>
  */
@@ -20,79 +21,144 @@ const shots = path.resolve(option("shots", "android/build/shots"));
 const { KIT } = createRequire(import.meta.url)("../runtime/plugin/AndroidStarterKit.plugin.js");
 const NAME = "Wayfarer";
 const LOGGED_IN = 30;
+const [WIDTH, HEIGHT] = [853, 480];
+/** Where scorpions walk that attack a new character on sight, in the mine of Al Kharid. */
+const SCORPIONS = "3298 3304";
 fs.mkdirSync(shots, { recursive: true });
-
-const lines = [];
-const world = startWorld({ engine, data, log: (line) => lines.push(line), config: { owner: NAME, population: 25, tutorial: false } });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-let browser;
-try {
-    const ready = await world.waitFor((event) => event.type === "ready", 5 * 60_000);
-    browser = await puppeteer.launch({
-        executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome", headless: "new",
-        args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required",
-            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
-    });
-    const page = await browser.newPage();
-    await page.setUserAgent("Mozilla/5.0 (Linux; Android 13; AYN Thor Build/TQ3A.230901.001; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/146.0.0.0 Mobile Safari/537.36");
-    await page.setViewport({ width: 853, height: 480, deviceScaleFactor: 1.5, isMobile: true, hasTouch: true, isLandscape: true });
-    const console_ = [];
-    const failed = [];
-    page.on("console", (message) => console_.push(`${message.type()}: ${message.text().slice(0, 300)}`));
-    page.on("pageerror", (error) => console_.push(`pageerror: ${String(error).slice(0, 300)}`));
-    page.on("requestfailed", (request) => failed.push(`${request.url().slice(0, 120)} ${request.failure()?.errorText}`));
-    const outside = new Set();
-    page.on("request", (request) => { const url = new URL(request.url()); if (/^http|^ws/.test(url.protocol) && url.hostname !== "127.0.0.1") outside.add(url.host); });
 
-    const state = () => page.evaluate(() => {
-        const client = window.osrsClient;
-        return client ? { game: client.gameState, message: client.loginState?.response1 ?? "", download: client.loginState?.downloadLabel ?? "" } : null;
-    });
-    const until = async (test, what, limitMs) => {
-        const deadline = Date.now() + limitMs;
-        for (;;) {
-            const now = await state().catch(() => null);
-            if (test(now)) return now;
-            if (Date.now() > deadline) throw new Error(`${what} did not happen; client state ${JSON.stringify(now)}`);
-            await sleep(500);
-        }
+/** What the client shows of the character. `orb` is the number by the red heart, as text. */
+const CHARACTER = `(() => {
+    const { skillsMap, inventory, widgetManager, playerEcs, controlledPlayerServerId } = window.osrsClient;
+    const me = playerEcs.getIndexForServerId(controlledPlayerServerId);
+    return {
+        health: skillsMap.get(3)?.currentLevel, orb: widgetManager.getGroup(897)?.widgetsByUid.get((897 << 16) | 6)?.text,
+        tile: [playerEcs.getX(me) >> 7, playerEcs.getY(me) >> 7].join(" "), pack: inventory.getSlots().filter((slot) => slot.itemId > 0).map((slot) => slot.quantity),
     };
-    const shoot = (name) => page.screenshot({ path: path.join(shots, `${name}.jpg`), type: "jpeg", quality: 70 });
+})()`;
 
-    const started = Date.now();
-    await page.goto(`http://127.0.0.1:${ready.clientPort}/?username=${NAME}&password=correct-horse-9`, { waitUntil: "domcontentloaded" });
+/** Has the client note every hit it draws on the character. */
+const NOTE_HITS = `(() => {
+    const { renderer } = window.osrsClient;
+    const draw = renderer.registerHitsplat.bind(renderer);
+    window.hits = [];
+    renderer.registerHitsplat = (hit) => {
+        if (hit.targetType === "player" && hit.targetId === window.osrsClient.controlledPlayerServerId) window.hits.push(hit.damage);
+        return draw(hit);
+    };
+})()`;
+
+/** Starts the world, signs the character in as the app does, lets `play` do its part and stops the world again. */
+async function visit(name, config, play) {
+    const lines = [];
+    const world = startWorld({ engine, data, log: (line) => lines.push(line), config: { owner: NAME, tutorial: false, ...config } });
+    let browser;
     try {
-        await until((now) => now?.game >= 0, "The cache download", 180_000);
-        await shoot("1-loading");
-        await until((now) => now?.game >= LOGGED_IN && now.game < 40, "The login", 240_000);
-        console.log(`In the world ${((Date.now() - started) / 1000).toFixed(1)} s after opening the client`);
-        const pack = await page.evaluate(() => window.osrsClient.inventory.getSlots().filter((slot) => slot.itemId > 0).map((slot) => slot.quantity));
-        assert.deepEqual(pack, KIT.map(([, amount = 1]) => amount), "a new character has the basic equipment");
-        await sleep(15_000);
-        await shoot("2-in-world");
-        assert.equal(await page.evaluate(() => new URLSearchParams(location.search).has("password")), false, "the client drops the password from the address");
-        await sleep(15_000);
-        await shoot("3-later");
-        const metrics = world.events.filter((event) => event.type === "metrics").at(-1);
-        assert.equal(metrics.players, 1, "the server sees one real player");
-        console.log(`Server: ${metrics.players} player, ${metrics.bots} bots, tick avg ${metrics.tick.avg} p95 ${metrics.tick.p95} max ${metrics.tick.max} ms`);
-    } finally {
-        await shoot("9-last").catch(() => {});
-        console.log(`Outside hosts asked for, in vain: ${[...outside].join(", ") || "none"}`);
-        console.log(`Failed requests: ${[...new Set(failed)].slice(0, 12).join("\n  ") || "none"}`);
-        console.log(`Console (${console_.length}):\n  ${[...new Set(console_)].slice(0, 45).join("\n  ")}`);
+        const ready = await world.waitFor((event) => event.type === "ready", 5 * 60_000);
+        browser = await puppeteer.launch({
+            executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome", headless: "new",
+            args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required",
+                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
+        });
+        const page = await browser.newPage();
+        await page.setUserAgent("Mozilla/5.0 (Linux; Android 13; AYN Thor Build/TQ3A.230901.001; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/146.0.0.0 Mobile Safari/537.36");
+        await page.setViewport({ width: WIDTH, height: HEIGHT, deviceScaleFactor: 1.5, isMobile: true, hasTouch: true, isLandscape: true });
+        const console_ = [];
+        const failed = [];
+        page.on("console", (message) => console_.push(`${message.type()}: ${message.text().slice(0, 300)}`));
+        page.on("pageerror", (error) => console_.push(`pageerror: ${String(error).slice(0, 300)}`));
+        page.on("requestfailed", (request) => failed.push(`${request.url().slice(0, 120)} ${request.failure()?.errorText}`));
+        const outside = new Set();
+        page.on("request", (request) => { const url = new URL(request.url()); if (/^http|^ws/.test(url.protocol) && url.hostname !== "127.0.0.1") outside.add(url.host); });
+
+        const until = async (look, test, what, limitMs) => {
+            for (const deadline = Date.now() + limitMs; ;) {
+                const now = await look().catch(() => null);
+                if (test(now)) return now;
+                if (Date.now() > deadline) throw new Error(`${what} did not happen; it is ${JSON.stringify(now)}`);
+                await sleep(250);
+            }
+        };
+        const shoot = (shot) => page.screenshot({ path: path.join(shots, `${shot}.jpg`), type: "jpeg", quality: 70 });
+        const state = () => page.evaluate(() => {
+            const client = window.osrsClient;
+            return client ? { game: client.gameState, message: client.loginState?.response1 ?? "", download: client.loginState?.downloadLabel ?? "" } : null;
+        });
+        const character = () => page.evaluate(CHARACTER);
+
+        const started = Date.now();
+        await page.goto(`http://127.0.0.1:${ready.clientPort}/?username=${NAME}&password=correct-horse-9`, { waitUntil: "domcontentloaded" });
+        try {
+            await until(state, (now) => now?.game >= 0, "The cache download", 180_000);
+            await shoot(`${name}-1-loading`);
+            await until(state, (now) => now?.game >= LOGGED_IN && now.game < 40, "The login", 240_000);
+            console.log(`${name}: in the world ${((Date.now() - started) / 1000).toFixed(1)} s after opening the client`);
+            await play({
+                page, world, shoot, character,
+                until: (test, what, limitMs) => until(character, test, what, limitMs),
+                async say(text) {
+                    await page.keyboard.type(text, { delay: 60 });
+                    await page.keyboard.press("Enter");
+                },
+            });
+        } finally {
+            await shoot(`${name}-9-last`).catch(() => {});
+            console.log(`Outside hosts asked for, in vain: ${[...outside].join(", ") || "none"}`);
+            console.log(`Failed requests: ${[...new Set(failed)].slice(0, 12).join("\n  ") || "none"}`);
+            console.log(`Console (${console_.length}):\n  ${[...new Set(console_)].slice(0, 45).join("\n  ")}`);
+        }
+        await browser.close();
+        browser = null;
+        assert.equal((await world.stop()).code, 0);
+    } catch (error) {
+        console.error(lines.slice(-40).join("\n"));
+        await browser?.close().catch(() => {});
+        world.kill();
+        throw error;
     }
-    await browser.close();
-    browser = null;
-    const stop = await world.stop();
-    assert.equal(stop.code, 0);
     const saves = new DatabaseSync(path.join(data, "saves", "players.sqlite"), { readOnly: true });
-    const names = saves.prepare("SELECT username FROM player_saves").all().map((row) => row.username);
-    console.log(`Saved characters: ${names.join(", ")}`);
-    assert.ok(names.some((name) => name.toLowerCase() === NAME.toLowerCase()), "the character is saved");
-} catch (error) {
-    console.error(lines.slice(-40).join("\n"));
-    await browser?.close().catch(() => {});
-    world.kill();
-    throw error;
+    const saved = saves.prepare("SELECT username AS name, save_json AS json FROM player_saves").all();
+    saves.close();
+    console.log(`Saved characters: ${saved.map((row) => row.name).join(", ")}`);
+    const mine = saved.find((row) => row.name.toLowerCase() === NAME.toLowerCase());
+    assert.ok(mine, "the character is saved");
+    return JSON.parse(mine.json);
 }
+
+const owner = await visit("owner", { population: 25 }, async ({ page, world, shoot, character, until, say }) => {
+    assert.deepEqual((await character()).pack, KIT.map(([, amount = 1]) => amount), "a new character has the basic equipment");
+    await sleep(15_000);
+    await shoot("owner-2-in-world");
+    assert.equal(await page.evaluate(() => new URLSearchParams(location.search).has("password")), false, "the client drops the password from the address");
+    await page.touchscreen.tap(WIDTH * 0.457, HEIGHT * 0.869); // Confirm, in the character creator
+    await sleep(5000);
+    await page.touchscreen.tap(WIDTH * 0.717, HEIGHT * 0.323); // the cross of the Ironman setup that opens next
+    await sleep(10_000);
+    await shoot("owner-3-later");
+    const metrics = world.events.filter((event) => event.type === "metrics").at(-1);
+    assert.equal(metrics.players, 1, "the server sees one real player");
+    console.log(`Server: ${metrics.players} player, ${metrics.bots} bots, tick avg ${metrics.tick.avg} p95 ${metrics.tick.p95} max ${metrics.tick.max} ms`);
+
+    // A fight. What a hit shows is what it costs, and at 0 the character dies.
+    await page.evaluate(NOTE_HITS);
+    await say(`::tele ${SCORPIONS}`);
+    await until((now) => now?.tile === SCORPIONS, "The owner's ::tele", 20_000);
+    const hurt = await until((now) => now?.health < 10 && now.orb === String(now.health), "Losing health", 90_000);
+    await shoot("owner-4-hurt");
+    await until((now) => now?.health === 0 && now.orb === "0", "Dying", 240_000);
+    const hits = await page.evaluate("window.hits");
+    console.log(`Hits of ${hits.join(", ")} took the character's health to ${hurt.health} and in the end to 0`);
+    assert.ok(hits.reduce((sum, hit) => sum + hit, 0) >= 10, "the hits that were shown add up");
+    await sleep(1500);
+    await shoot("owner-5-dead");
+    await until((now) => now?.health === 10 && now.pack.length === 3, "Coming back with the three things a death leaves", 30_000);
+    await sleep(6000);
+    await shoot("owner-6-after-death");
+});
+assert.equal(owner.rankId, 4, "the owner is a developer of the server");
+
+const plain = await visit("plain", { population: 0, ownerPowers: false }, async ({ shoot }) => {
+    await sleep(5000);
+    await shoot("plain-2-in-world");
+});
+assert.equal(plain.rankId, 0, "without Owner powers the character is a player like any other");

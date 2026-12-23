@@ -46,12 +46,12 @@
             press();
         }),
 
-        /** Presses the orb by the minimap, which opens the world map and closes it. */
+        /** Presses the orb by the minimap. It opens the world map, and while that is open it says "Close Floating panel". */
         worldMap: inGame((client) => {
             const { widgetManager } = client;
             for (const parent of widgetManager.interfaceParents.values()) {
                 for (const widget of (parent && widgetManager.getGroup(parent.group))?.widgetsByUid.values() ?? []) {
-                    const option = widget.actions?.findIndex((action) => /world map/i.test(action ?? "")) ?? -1;
+                    const option = widget.actions?.findIndex((action) => /world map|floating panel/i.test(action ?? "")) ?? -1;
                     if (option < 0 || widgetManager.isEffectivelyHidden(widget.uid)) continue;
                     client.handleWidgetAction({ widget, source: "shortcut", opIndex: option + 1, option: widget.actions[option], target: "" });
                     return;
