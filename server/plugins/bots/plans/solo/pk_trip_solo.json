@@ -1,0 +1,18 @@
+{
+  "id": "pk_trip_solo",
+  "name": "PK trip solo",
+  "description": "One bot on a PK trip: it runs on a new bot, on you or on another player.",
+  "category": "combat",
+  "requires": {
+    "scripts": [
+      "pk_trip"
+    ]
+  },
+  "rows": [
+    {
+      "script": "pk_trip",
+      "count": 1,
+      "params": {}
+    }
+  ]
+}

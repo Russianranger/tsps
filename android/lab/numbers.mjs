@@ -1,4 +1,5 @@
 /** What each kind of bot costs, and what they get done. node android/lab/numbers.mjs --engine <e> --data <d> */
+import fs from "node:fs";
 import path from "node:path";
 import { option, startWorld } from "../scripts/world.mjs";
 
@@ -7,9 +8,10 @@ const from = Date.now();
 const say = (text) => console.log(`[${((Date.now() - from) / 1000).toFixed(1).padStart(6)} s] ${text}`);
 const mb = (bytes) => Math.round(bytes / 1048576);
 const lines = [];
+const whole = option("log", null) ? fs.createWriteStream(option("log")) : null;
 const world = startWorld({
     engine: path.resolve(option("engine")), data: path.resolve(option("data")), heapMb: Number(option("heap", "1536")), config: { owner: "Tester" },
-    log: (line) => { lines.push(line); if (/^\[lab\]|\berror\b|exception|failed|\[Bots\]|No item/i.test(line)) say(line.slice(0, 900)); },
+    log: (line) => { lines.push(line); whole?.write(`${line}\n`); if (/^\[lab\]|\berror\b|exception|failed|\[Bots\]|No item/i.test(line)) say(line.slice(0, 900)); },
 });
 await world.waitFor((event) => event.type === "ready", 10 * 60_000);
 say("ready");

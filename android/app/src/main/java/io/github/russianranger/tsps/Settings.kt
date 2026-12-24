@@ -5,13 +5,13 @@ import org.json.JSONObject
 import java.security.SecureRandom
 
 /** What the player chose, kept on the device. The launcher owns it; the world gets a copy when it starts. */
-class Settings(context: Context) {
+class Settings(private val context: Context) {
     private val controls = Controls(context)
     private val store = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     fun read(): JSONObject {
         val saved = JSONObject(store.getString("json", "{}") ?: "{}")
-        saved.remove("population")?.let { saved.put("townsfolk", it) } // its name when there was only one kind of bot
+        carryOver(saved)
         val settings = defaults()
         for (key in saved.keys()) settings.put(key, saved.get(key))
         settings.put("controls", controls.complete(settings.optJSONObject("controls")))
@@ -41,7 +41,13 @@ class Settings(context: Context) {
         .put("hunters", 25)
         .put("pkers", 25)
         .put("xpRate", 1)
-        .put("heapMb", 1536) // the world alone needs some 760; with 1024 it dies before 100 bots
+        .put("heapMb", if (Device.memoryMb(context) >= 7_000) 2048 else 1536) // the world alone needs some 770, and each bot 5 or 6 more
+
+    /** Settings of versions up to 0.1.32, which had one kind of bot and gave the world as much memory as that needed. */
+    private fun carryOver(saved: JSONObject) {
+        saved.put("townsfolk", saved.remove("population") ?: return)
+        if (saved.optInt("heapMb") == 1536) saved.remove("heapMb")
+    }
 
     companion object {
         private val EDITABLE = setOf("character", "ownerPowers", "tutorial", "townsfolk", "hunters", "pkers", "xpRate", "heapMb", "controls")

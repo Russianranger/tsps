@@ -15,8 +15,10 @@ object Device {
         .put("model", "${Build.MANUFACTURER} ${Build.MODEL}")
         .put("android", Build.VERSION.RELEASE)
         .put("chip", if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else Build.HARDWARE)
-        .put("memoryMb", memory(context).totalMem / Engine.MB)
+        .put("memoryMb", memoryMb(context))
         .put("cores", Runtime.getRuntime().availableProcessors())
+
+    fun memoryMb(context: Context) = memory(context).totalMem / Engine.MB
 
     fun sample(context: Context): JSONObject {
         val memory = memory(context)

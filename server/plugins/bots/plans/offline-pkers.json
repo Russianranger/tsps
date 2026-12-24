@@ -5,16 +5,16 @@
   "category": "combat",
   "requires": {
     "scripts": [
-      "pvp_fighter"
+      "pk_trip"
     ]
   },
   "rows": [
     {
-      "script": "pvp_fighter",
+      "script": "pk_trip",
       "count": 3,
       "params": {
         "hotspot": "edge_low",
-        "fightsPerHour": 40,
+        "fightsPerHour": 120,
         "retreatChance": 0
       },
       "location": {
@@ -22,15 +22,25 @@
         "y": 3531,
         "z": 0
       },
+      "setup": {
+        "replace": "all",
+        "pvpKit": {
+          "hotspot": "edge_low",
+          "band": {
+            "min": 70,
+            "max": 76
+          }
+        }
+      },
       "keep": true,
       "prefix": "Pker"
     },
     {
-      "script": "pvp_fighter",
+      "script": "pk_trip",
       "count": 3,
       "params": {
         "hotspot": "edge_mid",
-        "fightsPerHour": 40,
+        "fightsPerHour": 120,
         "retreatChance": 0
       },
       "location": {
@@ -38,15 +48,25 @@
         "y": 3531,
         "z": 0
       },
+      "setup": {
+        "replace": "all",
+        "pvpKit": {
+          "hotspot": "edge_mid",
+          "band": {
+            "min": 85,
+            "max": 89
+          }
+        }
+      },
       "keep": true,
       "prefix": "Pker"
     },
     {
-      "script": "pvp_fighter",
+      "script": "pk_trip",
       "count": 3,
       "params": {
         "hotspot": "edge_mains",
-        "fightsPerHour": 40,
+        "fightsPerHour": 120,
         "retreatChance": 0
       },
       "location": {
@@ -54,14 +74,25 @@
         "y": 3531,
         "z": 0
       },
+      "setup": {
+        "replace": "all",
+        "pvpKit": {
+          "hotspot": "edge_mains",
+          "band": {
+            "min": 104,
+            "max": 108
+          }
+        }
+      },
       "keep": true,
       "prefix": "Pker"
     },
     {
-      "script": "pvp_fighter",
+      "script": "pk_trip",
       "count": 4,
       "params": {
         "hotspot": "varrock_ditch",
+        "fightsPerHour": 120,
         "retreatChance": 0
       },
       "location": {
@@ -69,17 +100,27 @@
         "y": 3533,
         "z": 0
       },
+      "setup": {
+        "replace": "all",
+        "pvpKit": {
+          "hotspot": "varrock_ditch",
+          "band": {
+            "min": 70,
+            "max": 76
+          }
+        }
+      },
       "keep": true,
       "prefix": "Pker"
     },
     {
-      "script": "pvp_fighter",
+      "script": "pk_trip",
       "count": 2,
       "params": {
         "profile": "novice",
         "kit": "low_level_dds_pure",
         "hotspot": "roaming",
-        "fightsPerHour": 60,
+        "fightsPerHour": 120,
         "retreatChance": 0
       },
       "location": {
@@ -90,10 +131,10 @@
       "setup": {
         "replace": "all",
         "skills": {
-          "attack": 8,
-          "strength": 10,
-          "defence": 5,
-          "hitpoints": 16,
+          "attack": 4,
+          "strength": 5,
+          "defence": 3,
+          "hitpoints": 12,
           "ranged": 1,
           "prayer": 1,
           "magic": 1
@@ -108,7 +149,7 @@
         "inventory": [
           [
             "Trout",
-            8
+            6
           ]
         ]
       },
@@ -116,13 +157,56 @@
       "prefix": "Pker"
     },
     {
-      "script": "pvp_fighter",
+      "script": "pk_trip",
       "count": 2,
       "params": {
         "profile": "novice",
         "kit": "low_level_dds_pure",
         "hotspot": "roaming",
-        "fightsPerHour": 60,
+        "fightsPerHour": 120,
+        "retreatChance": 0
+      },
+      "location": {
+        "x": 3220,
+        "y": 3565,
+        "z": 0
+      },
+      "setup": {
+        "replace": "all",
+        "skills": {
+          "attack": 12,
+          "strength": 14,
+          "defence": 10,
+          "hitpoints": 18,
+          "ranged": 1,
+          "prayer": 1,
+          "magic": 1
+        },
+        "equipment": [
+          "Black scimitar",
+          "Black full helm",
+          "Black chainbody",
+          "Black platelegs",
+          "Black kiteshield"
+        ],
+        "inventory": [
+          [
+            "Trout",
+            10
+          ]
+        ]
+      },
+      "keep": true,
+      "prefix": "Pker"
+    },
+    {
+      "script": "pk_trip",
+      "count": 2,
+      "params": {
+        "profile": "novice",
+        "kit": "low_level_dds_pure",
+        "hotspot": "roaming",
+        "fightsPerHour": 120,
         "retreatChance": 0
       },
       "location": {
@@ -133,10 +217,10 @@
       "setup": {
         "replace": "all",
         "skills": {
-          "attack": 20,
+          "attack": 22,
           "strength": 24,
-          "defence": 20,
-          "hitpoints": 28,
+          "defence": 22,
+          "hitpoints": 30,
           "ranged": 1,
           "prayer": 1,
           "magic": 1
@@ -159,13 +243,13 @@
       "prefix": "Pker"
     },
     {
-      "script": "pvp_fighter",
+      "script": "pk_trip",
       "count": 2,
       "params": {
         "profile": "novice",
         "kit": "low_level_dds_pure",
         "hotspot": "roaming",
-        "fightsPerHour": 60,
+        "fightsPerHour": 120,
         "retreatChance": 0
       },
       "location": {
@@ -203,11 +287,11 @@
       "prefix": "Pker"
     },
     {
-      "script": "pvp_fighter",
-      "count": 3,
+      "script": "pk_trip",
+      "count": 2,
       "params": {
         "hotspot": "roaming",
-        "fightsPerHour": 40,
+        "fightsPerHour": 60,
         "retreatChance": 0
       },
       "location": {
@@ -219,8 +303,8 @@
         "replace": "all",
         "pvpKit": {
           "band": {
-            "min": 70,
-            "max": 95
+            "min": 85,
+            "max": 96
           }
         }
       },
@@ -228,24 +312,24 @@
       "prefix": "Pker"
     },
     {
-      "script": "pvp_fighter",
-      "count": 3,
+      "script": "pk_trip",
+      "count": 2,
       "params": {
         "hotspot": "roaming",
-        "fightsPerHour": 40,
+        "fightsPerHour": 60,
         "retreatChance": 0
       },
       "location": {
-        "x": 3228,
-        "y": 3664,
+        "x": 3340,
+        "y": 3676,
         "z": 0
       },
       "setup": {
         "replace": "all",
         "pvpKit": {
           "band": {
-            "min": 75,
-            "max": 100
+            "min": 100,
+            "max": 108
           }
         }
       },
@@ -253,11 +337,11 @@
       "prefix": "Pker"
     },
     {
-      "script": "pvp_fighter",
+      "script": "pk_trip",
       "count": 6,
       "params": {
         "hotspot": "roaming",
-        "fightsPerHour": 20,
+        "fightsPerHour": 60,
         "retreatChance": 0
       },
       "near": "wilderness-players",

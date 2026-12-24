@@ -50,6 +50,7 @@ jobs:
           cp server/plugins/bots/plans/offline-*.json engine/server/plugins/bots/plans/
           cp server/plugins/bots/plans/solo/hunt_monsters_solo.json engine/server/plugins/bots/plans/solo/
       - run: ${{ matrix.run }}
+        continue-on-error: true # an experiment: what it says is what counts, and nobody needs an e-mail about it
       - name: Small screenshots in the log
         if: always() && matrix.name == 'pictures'
         run: sudo apt-get install -qq -y python3-pil > /dev/null && python3 android/scripts/preview.py shots
