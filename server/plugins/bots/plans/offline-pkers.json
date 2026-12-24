@@ -1,0 +1,268 @@
+{
+  "id": "offline-pkers",
+  "name": "PKers",
+  "description": "25 player killers for a world with few players: they fight each other and you in the Wilderness, beginners among them, and a few turn up wherever a player goes there. Run it again for 25 more.",
+  "category": "combat",
+  "requires": {
+    "scripts": [
+      "pvp_fighter"
+    ]
+  },
+  "rows": [
+    {
+      "script": "pvp_fighter",
+      "count": 3,
+      "params": {
+        "hotspot": "edge_low",
+        "fightsPerHour": 40,
+        "retreatChance": 0
+      },
+      "location": {
+        "x": 3073,
+        "y": 3531,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "Pker"
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 3,
+      "params": {
+        "hotspot": "edge_mid",
+        "fightsPerHour": 40,
+        "retreatChance": 0
+      },
+      "location": {
+        "x": 3090,
+        "y": 3531,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "Pker"
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 3,
+      "params": {
+        "hotspot": "edge_mains",
+        "fightsPerHour": 40,
+        "retreatChance": 0
+      },
+      "location": {
+        "x": 3108,
+        "y": 3531,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "Pker"
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 4,
+      "params": {
+        "hotspot": "varrock_ditch",
+        "retreatChance": 0
+      },
+      "location": {
+        "x": 3245,
+        "y": 3533,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "Pker"
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 2,
+      "params": {
+        "profile": "novice",
+        "kit": "low_level_dds_pure",
+        "hotspot": "roaming",
+        "fightsPerHour": 60,
+        "retreatChance": 0
+      },
+      "location": {
+        "x": 3238,
+        "y": 3545,
+        "z": 0
+      },
+      "setup": {
+        "replace": "all",
+        "skills": {
+          "attack": 8,
+          "strength": 10,
+          "defence": 5,
+          "hitpoints": 16,
+          "ranged": 1,
+          "prayer": 1,
+          "magic": 1
+        },
+        "equipment": [
+          "Iron scimitar",
+          "Iron full helm",
+          "Iron chainbody",
+          "Iron platelegs",
+          "Wooden shield"
+        ],
+        "inventory": [
+          [
+            "Trout",
+            8
+          ]
+        ]
+      },
+      "keep": true,
+      "prefix": "Pker"
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 2,
+      "params": {
+        "profile": "novice",
+        "kit": "low_level_dds_pure",
+        "hotspot": "roaming",
+        "fightsPerHour": 60,
+        "retreatChance": 0
+      },
+      "location": {
+        "x": 3150,
+        "y": 3545,
+        "z": 0
+      },
+      "setup": {
+        "replace": "all",
+        "skills": {
+          "attack": 20,
+          "strength": 24,
+          "defence": 20,
+          "hitpoints": 28,
+          "ranged": 1,
+          "prayer": 1,
+          "magic": 1
+        },
+        "equipment": [
+          "Mithril scimitar",
+          "Mithril full helm",
+          "Mithril chainbody",
+          "Mithril platelegs",
+          "Mithril kiteshield"
+        ],
+        "inventory": [
+          [
+            "Salmon",
+            12
+          ]
+        ]
+      },
+      "keep": true,
+      "prefix": "Pker"
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 2,
+      "params": {
+        "profile": "novice",
+        "kit": "low_level_dds_pure",
+        "hotspot": "roaming",
+        "fightsPerHour": 60,
+        "retreatChance": 0
+      },
+      "location": {
+        "x": 3085,
+        "y": 3550,
+        "z": 0
+      },
+      "setup": {
+        "replace": "all",
+        "skills": {
+          "attack": 40,
+          "strength": 42,
+          "defence": 35,
+          "hitpoints": 42,
+          "ranged": 1,
+          "prayer": 1,
+          "magic": 1
+        },
+        "equipment": [
+          "Rune scimitar",
+          "Adamant full helm",
+          "Adamant chainbody",
+          "Adamant platelegs",
+          "Adamant kiteshield",
+          "Amulet of strength"
+        ],
+        "inventory": [
+          [
+            "Lobster",
+            14
+          ]
+        ]
+      },
+      "keep": true,
+      "prefix": "Pker"
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 3,
+      "params": {
+        "hotspot": "roaming",
+        "fightsPerHour": 40,
+        "retreatChance": 0
+      },
+      "location": {
+        "x": 3176,
+        "y": 3668,
+        "z": 0
+      },
+      "setup": {
+        "replace": "all",
+        "pvpKit": {
+          "band": {
+            "min": 70,
+            "max": 95
+          }
+        }
+      },
+      "keep": true,
+      "prefix": "Pker"
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 3,
+      "params": {
+        "hotspot": "roaming",
+        "fightsPerHour": 40,
+        "retreatChance": 0
+      },
+      "location": {
+        "x": 3228,
+        "y": 3664,
+        "z": 0
+      },
+      "setup": {
+        "replace": "all",
+        "pvpKit": {
+          "band": {
+            "min": 75,
+            "max": 100
+          }
+        }
+      },
+      "keep": true,
+      "prefix": "Pker"
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 6,
+      "params": {
+        "hotspot": "roaming",
+        "fightsPerHour": 20,
+        "retreatChance": 0
+      },
+      "near": "wilderness-players",
+      "perRegion": 3,
+      "prefix": "Pker"
+    }
+  ]
+}

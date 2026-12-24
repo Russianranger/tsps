@@ -1,0 +1,453 @@
+{
+  "id": "offline-hunters",
+  "name": "Monster hunters",
+  "description": "25 hunters for a world with few players: beginners at the cows and goblins, others in a dungeon and at the monsters of the Wilderness. Run it again for 25 more.",
+  "category": "combat",
+  "requires": {
+    "scripts": [
+      "hunt_monsters"
+    ]
+  },
+  "rows": [
+    {
+      "script": "hunt_monsters",
+      "count": 2,
+      "params": {
+        "monsters": [
+          "Cow",
+          "Cow calf"
+        ],
+        "area": {
+          "x": 3253,
+          "y": 3270,
+          "z": 0
+        },
+        "radius": 14,
+        "minutes": 30,
+        "whenDone": "log out"
+      },
+      "location": {
+        "x": 3253,
+        "y": 3270,
+        "z": 0
+      },
+      "setup": {
+        "skills": {
+          "attack": 8,
+          "strength": 8,
+          "defence": 5,
+          "hitpoints": 14
+        },
+        "equipment": [
+          "Iron scimitar",
+          "Bronze med helm",
+          "Leather body",
+          "Leather chaps",
+          "Wooden shield"
+        ],
+        "inventory": [
+          [
+            "Bread",
+            12
+          ]
+        ]
+      },
+      "keep": true,
+      "prefix": "Hunter"
+    },
+    {
+      "script": "hunt_monsters",
+      "count": 2,
+      "params": {
+        "monsters": [
+          "Goblin"
+        ],
+        "area": {
+          "x": 3250,
+          "y": 3236,
+          "z": 0
+        },
+        "radius": 14,
+        "minutes": 30,
+        "whenDone": "log out"
+      },
+      "location": {
+        "x": 3250,
+        "y": 3236,
+        "z": 0
+      },
+      "setup": {
+        "skills": {
+          "ranged": 14,
+          "defence": 5,
+          "hitpoints": 16
+        },
+        "equipment": [
+          "Shortbow",
+          [
+            "Bronze arrow",
+            1000
+          ],
+          "Leather cowl",
+          "Leather body",
+          "Leather chaps",
+          "Leather vambraces"
+        ],
+        "inventory": [
+          [
+            "Shrimps",
+            12
+          ]
+        ]
+      },
+      "keep": true,
+      "prefix": "Hunter"
+    },
+    {
+      "script": "hunt_monsters",
+      "count": 2,
+      "params": {
+        "monsters": [
+          "Al Kharid warrior"
+        ],
+        "area": {
+          "x": 3292,
+          "y": 3171,
+          "z": 0
+        },
+        "radius": 9,
+        "minutes": 30,
+        "whenDone": "log out"
+      },
+      "location": {
+        "x": 3292,
+        "y": 3171,
+        "z": 0
+      },
+      "setup": {
+        "skills": {
+          "attack": 20,
+          "strength": 22,
+          "defence": 20,
+          "hitpoints": 26
+        },
+        "equipment": [
+          "Mithril scimitar",
+          "Mithril full helm",
+          "Mithril chainbody",
+          "Mithril platelegs",
+          "Mithril kiteshield"
+        ],
+        "inventory": [
+          [
+            "Trout",
+            16
+          ]
+        ]
+      },
+      "keep": true,
+      "prefix": "Hunter"
+    },
+    {
+      "script": "hunt_monsters",
+      "count": 2,
+      "params": {
+        "monsters": [
+          "Barbarian"
+        ],
+        "area": {
+          "x": 3079,
+          "y": 3421,
+          "z": 0
+        },
+        "radius": 14,
+        "minutes": 30,
+        "whenDone": "log out"
+      },
+      "location": {
+        "x": 3079,
+        "y": 3421,
+        "z": 0
+      },
+      "setup": {
+        "skills": {
+          "attack": 28,
+          "strength": 30,
+          "defence": 22,
+          "hitpoints": 32
+        },
+        "equipment": [
+          "Black battleaxe",
+          "Black full helm",
+          "Black chainbody",
+          "Black platelegs",
+          "Amulet of strength"
+        ],
+        "inventory": [
+          [
+            "Salmon",
+            16
+          ]
+        ]
+      },
+      "keep": true,
+      "prefix": "Hunter"
+    },
+    {
+      "script": "hunt_monsters",
+      "count": 2,
+      "params": {
+        "monsters": [
+          "Dark wizard"
+        ],
+        "area": {
+          "x": 3227,
+          "y": 3371,
+          "z": 0
+        },
+        "radius": 9,
+        "minutes": 30,
+        "whenDone": "log out"
+      },
+      "location": {
+        "x": 3227,
+        "y": 3371,
+        "z": 0
+      },
+      "setup": {
+        "skills": {
+          "attack": 40,
+          "strength": 42,
+          "defence": 40,
+          "hitpoints": 44
+        },
+        "equipment": [
+          "Rune scimitar",
+          "Adamant full helm",
+          "Adamant chainbody",
+          "Adamant platelegs",
+          "Adamant kiteshield",
+          "Amulet of strength"
+        ],
+        "inventory": [
+          [
+            "Lobster",
+            18
+          ]
+        ]
+      },
+      "keep": true,
+      "prefix": "Hunter"
+    },
+    {
+      "script": "hunt_monsters",
+      "count": 2,
+      "params": {
+        "monsters": [
+          "Guard"
+        ],
+        "area": {
+          "x": 2962,
+          "y": 3384,
+          "z": 0
+        },
+        "radius": 14,
+        "minutes": 30,
+        "whenDone": "log out"
+      },
+      "location": {
+        "x": 2962,
+        "y": 3384,
+        "z": 0
+      },
+      "setup": {
+        "skills": {
+          "ranged": 42,
+          "defence": 40,
+          "hitpoints": 42
+        },
+        "equipment": [
+          "Maple shortbow",
+          [
+            "Mithril arrow",
+            1000
+          ],
+          "Coif",
+          "Studded body",
+          "Green d'hide chaps",
+          "Green d'hide vambraces"
+        ],
+        "inventory": [
+          [
+            "Lobster",
+            18
+          ]
+        ]
+      },
+      "keep": true,
+      "prefix": "Hunter"
+    },
+    {
+      "script": "hunt_monsters",
+      "count": 3,
+      "params": {
+        "monsters": [
+          "Hill Giant"
+        ],
+        "area": {
+          "x": 3111,
+          "y": 9838,
+          "z": 0
+        },
+        "radius": 14,
+        "minutes": 30,
+        "whenDone": "log out"
+      },
+      "location": {
+        "x": 3111,
+        "y": 9838,
+        "z": 0
+      },
+      "setup": {
+        "pvpKit": "f2p_rune_tank",
+        "quests": {
+          "all": "complete"
+        },
+        "postQuestEquipment": true
+      },
+      "keep": true,
+      "prefix": "Hunter"
+    },
+    {
+      "script": "hunt_monsters",
+      "count": 2,
+      "params": {
+        "monsters": [
+          "Skeleton"
+        ],
+        "area": {
+          "x": 3102,
+          "y": 3566,
+          "z": 0
+        },
+        "radius": 10,
+        "minutes": 30,
+        "whenDone": "log out"
+      },
+      "location": {
+        "x": 3102,
+        "y": 3566,
+        "z": 0
+      },
+      "setup": {
+        "pvpKit": "f2p_rscim_r2h",
+        "quests": {
+          "all": "complete"
+        },
+        "postQuestEquipment": true
+      },
+      "keep": true,
+      "prefix": "Hunter"
+    },
+    {
+      "script": "hunt_monsters",
+      "count": 2,
+      "params": {
+        "monsters": [
+          "Black unicorn"
+        ],
+        "area": {
+          "x": 3216,
+          "y": 3676,
+          "z": 0
+        },
+        "radius": 14,
+        "minutes": 30,
+        "whenDone": "log out"
+      },
+      "location": {
+        "x": 3216,
+        "y": 3676,
+        "z": 0
+      },
+      "setup": {
+        "pvpKit": "budget_scim",
+        "quests": {
+          "all": "complete"
+        },
+        "postQuestEquipment": true
+      },
+      "keep": true,
+      "prefix": "Hunter"
+    },
+    {
+      "script": "hunt_monsters",
+      "count": 3,
+      "params": {
+        "monsters": [
+          "Zombie"
+        ],
+        "area": {
+          "x": 3168,
+          "y": 3676,
+          "z": 0
+        },
+        "radius": 16,
+        "minutes": 30,
+        "whenDone": "log out"
+      },
+      "location": {
+        "x": 3168,
+        "y": 3676,
+        "z": 0
+      },
+      "setup": {
+        "pvpKit": "zerker_dscim",
+        "quests": {
+          "all": "complete"
+        },
+        "postQuestEquipment": true
+      },
+      "keep": true,
+      "prefix": "Hunter"
+    },
+    {
+      "script": "hunt_monsters",
+      "count": 3,
+      "params": {
+        "monsters": [
+          "Green dragon"
+        ],
+        "area": {
+          "x": 3336,
+          "y": 3692,
+          "z": 0
+        },
+        "radius": 16,
+        "minutes": 30,
+        "whenDone": "log out"
+      },
+      "location": {
+        "x": 3336,
+        "y": 3692,
+        "z": 0
+      },
+      "setup": [
+        {
+          "pvpKit": "main_whip",
+          "quests": {
+            "all": "complete"
+          },
+          "postQuestEquipment": true
+        },
+        {
+          "equipment": [
+            "Anti-dragon shield"
+          ]
+        }
+      ],
+      "keep": true,
+      "prefix": "Hunter"
+    }
+  ]
+}

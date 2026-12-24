@@ -1,16 +1,19 @@
 "use strict";
 
-// The bot trial: the world runs with 0, 25, 50 and 100 bots in turn, and each step's tick time and
-// memory are measured once it has settled. It answers one question: how many bots does this device
-// carry? The same code runs on the phone and in CI, so the numbers compare.
+// The bot trial: the world runs with 0, 25, 75 and 150 bots in turn, of every kind there is, and each
+// step's tick time and memory are measured once it has settled. It answers one question: how many bots
+// does this device carry? The same code runs on the phone and in CI, so the numbers compare.
 
 const fs = require("node:fs");
 const path = require("node:path");
 
 const TICK_MS = 600;
-const DEFAULT_STEPS = [0, 25, 50, 100];
+const DEFAULT_STEPS = [0, 25, 75, 150];
 /** How long a step waits for bots to come and go: one that was just in a fight stays up to a minute, as a player's does. */
 const ARRIVE_LIMIT_MS = 90_000;
+
+/** Whether the world has the bots of a step. Fighters die and come back, so a few of many may be on their way. */
+const arrived = (bots, target) => Math.abs(bots - target) <= target / 20;
 
 /** How a step went, from its slowest ticks: a tick has 600 ms, and the client needs the processor too. */
 function verdictOf({ p95, max, late }) {
@@ -30,7 +33,7 @@ function pause(ms, signal) {
 }
 
 /**
- * `host` is the server plugin: setPopulation(count), stats(sinceMs) and bots(). Emits `trial` events:
+ * `host` is the server plugin: setPopulation(counts), mixOf(count), stats(sinceMs) and bots(). Emits `trial` events:
  * step (settling, measuring with progress), row (a finished step) and done, cancelled or failed.
  */
 async function runTrial({ steps = DEFAULT_STEPS, settleSeconds = 20, measureSeconds = 60, host, emit, signal, saveTo, now = Date.now }) {
@@ -44,9 +47,9 @@ async function runTrial({ steps = DEFAULT_STEPS, settleSeconds = 20, measureSeco
   try {
     for (const [index, target] of wanted.entries()) {
       say("step", { index, target, phase: "arriving", progress: 0 });
-      await host.setPopulation(target);
+      await host.setPopulation(host.mixOf(target));
       const deadline = now() + ARRIVE_LIMIT_MS;
-      while (host.population().bots !== target && now() < deadline) await pause(500, signal);
+      while (!arrived(host.population().bots, target) && now() < deadline) await pause(500, signal);
       say("step", { index, target, phase: "settling", progress: 0, bots: host.population().bots });
       await pause(settleSeconds * 1000, signal);
 

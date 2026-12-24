@@ -1,0 +1,18 @@
+{
+  "id": "hunt_monsters_solo",
+  "name": "Hunt monsters solo",
+  "description": "One bot on Hunt monsters: it runs on a new bot, on you or on another player.",
+  "category": "combat",
+  "requires": {
+    "scripts": [
+      "hunt_monsters"
+    ]
+  },
+  "rows": [
+    {
+      "script": "hunt_monsters",
+      "count": 1,
+      "params": {}
+    }
+  ]
+}

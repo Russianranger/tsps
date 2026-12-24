@@ -1,20 +1,22 @@
 "use strict";
 
 // The app's eyes and hands inside the game server: tick times, memory and who is online, and how
-// many townsfolk bots the world has. It is added to the server's plugins only in the Android payload
+// many bots of each kind the world has. It is added to the server's plugins only in the Android payload
 // (android/scripts/build-payload.mjs); host.cjs finds it through the global below.
 //
-// It decides nothing about bots: it asks `bots:control` to run or stop copies of the shipped plan
-// `offline-towns` (plugins/bots/plans), as ::bots and the world panel do.
+// It decides nothing about bots: each kind is a shipped plan (plugins/bots/plans), and it asks
+// `bots:control` to run or stop copies of them, as ::bots and the world panel do.
 
 const HOST = Symbol.for("tsps.android.host");
-const TOWN_PLAN = "offline-towns";
+const PLANS = Object.freeze({ townsfolk: "offline-towns", hunters: "offline-hunters", pkers: "offline-pkers" });
+const KINDS = Object.keys(PLANS);
 const KEPT_TICKS = 2_000; // 20 minutes of ticks
 const TICK_MS = 600;
 
 let api = null;
-let townsPerCopy = 25;
-let target = 0;
+/** How many bots of a kind one copy of its plan logs in, and how many the app asked for. */
+const perCopy = { townsfolk: 25, hunters: 25, pkers: 25 };
+const target = { townsfolk: 0, hunters: 0, pkers: 0 };
 let busy = Promise.resolve();
 const ticks = [];
 let cpu = { at: performance.now(), usage: process.cpuUsage() };
@@ -74,7 +76,7 @@ function cpuShare() {
 
 function stats(since) {
   const { rss, heapUsed, heapTotal, external } = process.memoryUsage();
-  return { ...counts(), target, tick: tickSummary(since), cpu: cpuShare(), memory: { rss, heapUsed, heapTotal, external }, uptimeMs: Math.round(process.uptime() * 1000) };
+  return { ...counts(), tick: tickSummary(since), cpu: cpuShare(), memory: { rss, heapUsed, heapTotal, external }, uptimeMs: Math.round(process.uptime() * 1000) };
 }
 
 function control(action, args = {}) {
@@ -84,58 +86,89 @@ function control(action, args = {}) {
   return event.result;
 }
 
-const townCopies = () => (control("plans").find((plan) => plan.id === TOWN_PLAN)?.instances ?? []).map((copy) => copy.name);
+/** What a bot is fighting, by name, or null. */
+function foeOf(username) {
+  const foe = api.core.World.getPlayerByName(username)?.getCombat().getTarget();
+  if (!foe) return null;
+  return foe.isPlayer() ? foe.getAsPlayer().getUsername() : foe.getAsNpc().getCurrentDefinition().getName();
+}
 
 /** Every bot with what it is doing and its last error, if its script has one. */
 function bots() {
   return control("list").map(({ username, at, script, status, state, lastError }) => ({
-    username, at, script: script?.id ?? null, state, status: typeof status === "string" ? status : status?.text ?? status?.message ?? null,
+    username, at, script: script?.id ?? null, foe: foeOf(username), state, status: typeof status === "string" ? status : status?.text ?? status?.message ?? null,
     error: lastError ? String(lastError.message ?? lastError) : null,
   }));
 }
 
-const population = () => ({ target, bots: counts().bots, step: townsPerCopy });
+const population = () => ({ target: { ...target }, bots: counts().bots });
 
-/** Runs or stops copies of the town plan until the world has about `count` townsfolk. One change at a time. */
-function setPopulation(count) {
-  const wanted = Math.max(0, Math.round(Number(count) / townsPerCopy));
-  if (!Number.isFinite(wanted)) return Promise.reject(new Error("The population is a number of bots"));
-  target = wanted * townsPerCopy;
+/** `count` bots as a mix of all kinds: a copy of each in turn, the townsfolk first. */
+function mixOf(count) {
+  const mix = Object.fromEntries(KINDS.map((kind) => [kind, 0]));
+  for (let left = count, turn = 0; left > 0; turn++) {
+    const kind = KINDS[turn % KINDS.length];
+    mix[kind] += perCopy[kind];
+    left -= perCopy[kind];
+  }
+  return mix;
+}
+
+/** Runs or stops copies of a plan until there are `wanted`. Returns what went wrong for some of its bots. */
+async function setCopies(id, wanted) {
+  const running = () => (control("plans").find((plan) => plan.id === id)?.instances ?? []).map((copy) => copy.name);
+  const problems = [];
+  let copies = running();
+  while (copies.length > wanted) {
+    control("plan-stop", { id: copies.pop() });
+    copies = running();
+  }
+  while (copies.length < wanted) {
+    const run = control("plan-deploy", { id, source: "app" });
+    problems.push(...(run?.problems ?? []));
+    const next = running();
+    if (next.length <= copies.length) throw new Error(problems[0] ?? `The bots of ${id} could not log in`);
+    copies = next;
+    await new Promise((resolve) => setTimeout(resolve, TICK_MS)); // a copy logs in per tick, not all at once
+  }
+  return problems;
+}
+
+/** Sees to it that the world has about this many bots of each kind named: `{ townsfolk, hunters, pkers }`. One change at a time. */
+async function setPopulation(counts) {
+  const wanted = Object.entries(counts).map(([kind, count]) => {
+    const copies = Math.max(0, Math.round(Number(count) / perCopy[kind]));
+    if (!Number.isFinite(copies)) throw new Error(`Not a number of bots of a kind there is: ${kind} ${count}`);
+    return [kind, copies];
+  });
+  for (const [kind, copies] of wanted) target[kind] = copies * perCopy[kind];
   busy = busy.catch(() => {}).then(async () => {
     const problems = [];
-    let copies = townCopies();
-    while (copies.length > wanted) {
-      control("plan-stop", { id: copies.pop() });
-      copies = townCopies();
-    }
-    while (copies.length < wanted) {
-      const run = control("plan-deploy", { id: TOWN_PLAN, source: "app" });
-      problems.push(...(run?.problems ?? []));
-      const next = townCopies();
-      if (next.length <= copies.length) throw new Error(problems[0] ?? "The townsfolk could not log in");
-      copies = next;
-      await new Promise((resolve) => setTimeout(resolve, TICK_MS)); // a copy logs in per tick, not all at once
-    }
+    for (const [kind, copies] of wanted) problems.push(...await setCopies(PLANS[kind], copies));
     return { ...population(), problems };
   });
   return busy;
 }
 
 function start() {
-  const plan = control("plans").find((entry) => entry.id === TOWN_PLAN);
-  if (plan) townsPerCopy = plan.rows.reduce((sum, row) => sum + (Number(row.count) || 0), 0) || townsPerCopy;
-  else console.warn(`[android-host] the plan ${TOWN_PLAN} is missing, so the world has no townsfolk`);
+  const plans = control("plans");
+  for (const kind of KINDS) {
+    const plan = plans.find((entry) => entry.id === PLANS[kind]);
+    // Bots that turn up near a player in the Wilderness come on top.
+    if (plan) perCopy[kind] = plan.rows.reduce((sum, row) => sum + (row.near ? 0 : Number(row.count) || 0), 0) || perCopy[kind];
+    else console.warn(`[android-host] the plan ${PLANS[kind]} is missing, so the world has no ${kind}`);
+  }
 }
 
 function install(pluginApi) {
   api = pluginApi;
   watchTicks(api.core.ServerPerf);
-  globalThis[HOST] = { stats, bots, population, setPopulation };
+  globalThis[HOST] = { stats, bots, population, mixOf, setPopulation };
 }
 
 module.exports = {
   name: "AndroidHost",
-  description: "Reports tick time, memory and bots to the Android app, and sets how many townsfolk the offline world has.",
+  description: "Reports tick time, memory and bots to the Android app, and sets how many bots of each kind the offline world has.",
   register(pluginApi) {
     install(pluginApi);
     pluginApi.onServerStartup(start);

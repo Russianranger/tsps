@@ -2,9 +2,7 @@
 name: Android test app
 
 on:
-  push:
-    branches: [android-test-app]
-  workflow_dispatch:
+  workflow_dispatch: # only while the lab below runs
 
 permissions:
   contents: read
