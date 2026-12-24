@@ -1,0 +1,50 @@
+# Publishes a version of the Android app: android/release.md names it and says what is in it. The APK is not built again but
+# taken from that version's own run of "Android test app", so that people get what was tested and played.
+name: Android release
+
+on:
+  push:
+    branches: [android-test-app]
+    paths: [android/release.md]
+
+permissions:
+  actions: read # the run and its APK
+  contents: write # the release and its tag
+
+concurrency: android-release
+
+jobs:
+  publish:
+    name: Publish the tested APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the version
+        run: |
+          version=$(sed -nE '1s/^# TSPS ([0-9]+\.[0-9]+\.[0-9]+) for Android$/\1/p' android/release.md)
+          [ -n "$version" ] || { echo "::error::The first line of android/release.md must look like: # TSPS 0.1.35 for Android"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          tail -n +3 android/release.md > notes.md
+      - name: Publish it, or only bring its notes up to date
+        run: |
+          tag="v$VERSION"
+          apk="TSPS-$VERSION.apk"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release edit "$tag" --notes-file notes.md
+            exit
+          fi
+          # The last part of a version is the number of the run that built it.
+          read -r run commit < <(gh api "repos/$GH_REPO/actions/workflows/android.yml/runs?per_page=100" \
+            --jq ".workflow_runs[] | select(.run_number == ${VERSION##*.} and .conclusion == \"success\") | \"\(.id) \(.head_sha)\"") \
+            || { echo "::error::There is no run ${VERSION##*.} of android.yml that passed"; exit 1; }
+          gh run download "$run" --name TSPS-android-arm64 --dir app
+          gh release create "$tag" "app/$apk" --target "$commit" --title "TSPS $VERSION for Android" --notes-file notes.md --latest
+
+          # What anyone gets from the page is that very file.
+          curl -fsSL --retry 5 --retry-all-errors -o public.apk "https://github.com/$GH_REPO/releases/latest/download/$apk"
+          cmp public.apk "app/$apk"
+          sha256sum "app/$apk"

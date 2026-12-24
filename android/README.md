@@ -1,4 +1,4 @@
-# TSPS for Android (test app)
+# TSPS for Android
 
 One app that holds the whole game: the server, its bots and the web client, on the device, without internet after
 the first start. It is built to answer one question first: how many bots does a handheld carry?
@@ -11,12 +11,20 @@ tick (`World.ts`).
 
 ## Get the app
 
-Every push to `android-test-app` builds it: open the latest **Android test app** run under Actions, download
-`TSPS-android-arm64`, unzip it and install the APK (64-bit ARM, Android 10 or later). The first start downloads the
-game data (215 MB) from [OpenRS2](https://archive.openrs2.org) to the device; the APK does not contain it.
+Download the APK from the [latest release](https://github.com/Russianranger/tsps/releases/latest) and open it on the device
+(64-bit ARM, Android 10 or later). The first start downloads the game data (215 MB) from
+[OpenRS2](https://archive.openrs2.org) to the device; the APK does not contain it.
 
-All builds are signed with the test key in `signing/`, so a new one installs over the last and keeps its world. The key
-is public: use a private one for anything you hand out.
+Every push to `android-test-app` builds and tests the next version: open the latest **Android test app** run under Actions,
+download `TSPS-android-arm64` and unzip it.
+
+To publish a version, put its number and what is in it into [`release.md`](release.md) and push.
+[`android-release.yml`](../.github/workflows/android-release.yml) takes the APK of that version's run as it is and makes the
+release; a later change of the text only changes the release's notes.
+
+All builds are signed with the test key in `signing/`, so a new one installs over the last and keeps its world. The key is
+public, so anyone can sign an app that installs over this one. A private key in the repository's secrets would end that, and
+Android 9 and later let an update move to a new key (`apksigner rotate`).
 
 ## How it fits together
 
