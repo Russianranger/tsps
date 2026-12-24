@@ -1,4 +1,4 @@
-# Watches the fighting bots in the last build's world. Temporary.
+# Watches the hunters and the PKers in the last build's world. Temporary.
 name: Android lab
 
 on:
