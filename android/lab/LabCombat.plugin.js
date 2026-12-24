@@ -46,6 +46,13 @@ module.exports = {
   register(pluginApi) {
     api = pluginApi;
     globalThis[HOST] = { report };
+    // The one who takes the pictures is hard to kill, and has met Death before.
+    if (process.env.LAB_STURDY) api.onPlayerLogin(({ player }) => {
+      if (player.isPlayerBot()) return;
+      player.setAttribute("account:onboarded", true);
+      const { Skill } = api.core;
+      player.getSkillManager().setMaxLevel(Skill.HITPOINTS, 99).setCurrentLevel(Skill.HITPOINTS, 99);
+    });
     api.onPlayerLogin(({ player }) => { if (player?.isPlayerBot?.()) setTimeout(() => of(labelOf(player)).logins++, 700); });
     api.onPlayerLogout?.(({ player }) => { if (player?.isPlayerBot?.()) of(labelOf(player)).outs++; });
     api.onNpcDeath(({ npc, killer }) => { if (killer?.isPlayer?.()) add(of(labelOf(killer.getAsPlayer?.() ?? killer)).kills, npc.getCurrentDefinition().getName()); });

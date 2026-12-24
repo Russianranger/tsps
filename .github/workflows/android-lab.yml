@@ -46,9 +46,8 @@ jobs:
         run: |
           cp android/runtime/host.cjs engine/runtime/ && cp android/runtime/lib/*.cjs engine/runtime/lib/
           cp android/runtime/plugin/*.js android/lab/LabCombat.plugin.js engine/server/plugins/tools/
-          cp server/plugins/bots/bot-scripts/HuntMonsters.script.js engine/server/plugins/bots/bot-scripts/
-          cp server/plugins/bots/plans/offline-*.json engine/server/plugins/bots/plans/
-          cp server/plugins/bots/plans/solo/hunt_monsters_solo.json engine/server/plugins/bots/plans/solo/
+          cp -r server/plugins/bots/bot-scripts server/plugins/bots/plans engine/server/plugins/bots/
+          cp server/plugins/areas/Wilderness.plugin.js engine/server/plugins/areas/
       - run: ${{ matrix.run }}
         continue-on-error: true # an experiment: what it says is what counts, and nobody needs an e-mail about it
       - name: Small screenshots in the log
