@@ -6,10 +6,15 @@ const WINDOWS = [
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Closes them. `run` evaluates in the client's page, `touch` taps at a fraction of its width and height. Where the page draws without a GPU
- * it may see the finger leave so late that the tap was a long press, which opens a menu instead; then another tap follows.
+ * Closes them. `run` evaluates in the client's page, `touch` taps at a fraction of its width and height. A page that is drawn without a GPU
+ * may see the finger leave so late that the tap passes for a long press, which opens a menu instead. So in the tests that takes a minute.
  */
 export async function closeWelcome({ run, touch }) {
+    await run(`(() => {
+        const { inputManager } = window.osrsClient;
+        inputManager.touchAdapter.setConfig({ holdMs: 60_000 });
+        inputManager.setMinimenuLongPressMs = () => {}; // the character's own setting for it arrives now and then
+    })()`);
     for (const { group, name, at } of WINDOWS) {
         const shown = () => run(`[...window.osrsClient.widgetManager.interfaceParents.values()].some((parent) => parent.group === ${group})`);
         const becomes = async (wanted, seconds) => {
