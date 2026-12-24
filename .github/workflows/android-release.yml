@@ -47,6 +47,7 @@ jobs:
           git diff --quiet "$commit" HEAD -- . ':!android/README.md' ':!android/release.md' ':!.github' \
             || { echo "::error::The code has changed since $VERSION was built, so publish a newer run"; exit 1; }
           gh run download "$run" --name TSPS-android-arm64 --dir app
+          node android/scripts/sign.mjs --verify "app/$apk"
           gh release create "$tag" "app/$apk" --target "$GITHUB_SHA" --title "TSPS $VERSION for Android" --notes-file notes.md --latest
 
           # What anyone gets from the page is that very file.

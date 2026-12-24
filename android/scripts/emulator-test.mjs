@@ -4,9 +4,10 @@
  * starts the world, waits for the bots, opens the real client, logs in, plays by touch and with a controller,
  * runs a short bot trial and stops.
  *
- *   node android/scripts/emulator-test.mjs --apk <file> --shots <folder> [--caches <world/caches>]
+ *   node android/scripts/emulator-test.mjs --apk <file> --shots <folder> [--before <file>] [--caches <world/caches>]
  *
- * `--caches` copies game data that is already on this computer into the app; without it the app downloads it.
+ * `--before` is the same app with the test key: it is installed first and then updated. `--caches` copies game data that is
+ * already on this computer into the app; without it the app downloads it.
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -21,9 +22,21 @@ const { KIT } = createRequire(import.meta.url)("../runtime/plugin/AndroidStarter
 const GAME = "http://127.0.0.1:43580/";
 const LOGGED_IN = 30;
 const apk = option("apk");
+const before = option("before", null);
 const caches = option("caches", null);
 
 const landscape = (on) => shell(`settings put system accelerometer_rotation 0; settings put system user_rotation ${on ? 1 : 0}`);
+
+/** An app with the test key takes this one as an update and keeps all it has stored. From then on that key, which is public, is worth nothing. */
+function update() {
+    adb("install", "-g", before);
+    asApp("mkdir -p files/world && echo kept > files/world/from-before");
+    adb("install", "-r", "-g", apk);
+    assert.equal(asApp("cat files/world/from-before"), "kept", "what the app had stored");
+    assert.throws(() => adb("install", "-r", before), /INSTALL_FAILED_UPDATE_INCOMPATIBLE/, "the test key can still replace the app");
+    asApp("rm files/world/from-before");
+    say("updated from the test key to the app's own: it kept what it had stored, and the test key cannot replace it any more");
+}
 
 /** Follows the world until it is in `state`, printing each phase it goes through. */
 async function follow(launcher, state, limitMs) {
@@ -111,7 +124,8 @@ async function comeBack(game, launcher) {
 
 async function main() {
     say(`${shell("getprop ro.product.model")}, Android ${shell("getprop ro.build.version.release")}, ${shell("getprop ro.product.cpu.abi")}, GLES ${shell("getprop ro.opengles.version")}`);
-    adb("install", "-r", "-g", apk);
+    if (before) update();
+    else adb("install", "-r", "-g", apk);
     if (caches) {
         const target = fs.readdirSync(caches).find((name) => name.startsWith("osrs-"));
         asApp(`mkdir -p files/world/caches/${target}`);

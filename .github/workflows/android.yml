@@ -44,6 +44,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
+      - name: The app's signing key (a wrong one shows here, not after half an hour)
+        env:
+          TSPS_SIGNING_KEY: ${{ secrets.TSPS_SIGNING_KEY }}
+        run: node android/scripts/sign.mjs --check
       - name: Runtime unit tests
         run: node --test android/runtime/test/*.test.cjs
       - name: Install server and client packages
@@ -236,10 +240,18 @@ jobs:
           retention-days: 14
       - run: ./gradlew --no-daemon :app:assembleDebug
         working-directory: android
-      - name: Name the app after its version
+      - name: Name the app after its version and sign it with its own key
+        env:
+          TSPS_SIGNING_KEY: ${{ secrets.TSPS_SIGNING_KEY }}
         run: |
-          mkdir app
-          mv android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk "app/TSPS-0.1.$GITHUB_RUN_NUMBER.apk"
+          mkdir app emulator-apk
+          built=android/app/build/outputs/apk/debug
+          mv $built/app-arm64-v8a-debug.apk "app/TSPS-0.1.$GITHUB_RUN_NUMBER.apk"
+          node android/scripts/sign.mjs app/*.apk
+          # The emulators start from an app with the test key, as the versions up to 0.1.35 had, and update it.
+          cp $built/app-x86_64-debug.apk emulator-apk/test-key.apk
+          mv $built/app-x86_64-debug.apk emulator-apk/app.apk
+          node android/scripts/sign.mjs --throwaway emulator-apk/app.apk
           printf '## TSPS 0.1.%s for Android\n\nThe app is **TSPS-android-arm64** under Artifacts on this page (%s MB): unzip it and open the APK on the device.\n' "$GITHUB_RUN_NUMBER" "$(du -m app | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
@@ -250,7 +262,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: emulator-apk
-          path: android/app/build/outputs/apk/debug/app-x86_64-debug.apk
+          path: emulator-apk/
           compression-level: 0
           retention-days: 3
 
@@ -314,10 +326,10 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell 'dumpsys package com.google.android.webview | grep versionName | head -1'
-      - name: Install, start the world, play, run a trial, stop
+      - name: Install, update, start the world, play, run a trial, stop
         run: |
           PATH="$ANDROID_HOME/platform-tools:$PATH"
-          node android/scripts/emulator-test.mjs --apk apk/app-x86_64-debug.apk --shots shots $([ -d world/caches ] && echo --caches world/caches)
+          node android/scripts/emulator-test.mjs --apk apk/app.apk --before apk/test-key.apk --shots shots $([ -d world/caches ] && echo --caches world/caches)
       - name: Small screenshots in the log
         if: always()
         run: sudo apt-get install -qq -y python3-pil > /dev/null && python3 android/scripts/preview.py shots

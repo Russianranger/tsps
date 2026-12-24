@@ -22,7 +22,7 @@ android {
     }
 
     signingConfigs {
-        // Every build is signed with this one test key, so a new APK installs over the last and keeps its world.
+        // The public test key, which versions up to 0.1.35 had. scripts/sign.mjs then gives an APK the app's own.
         getByName("debug") {
             storeFile = rootDir.resolve("signing/test.keystore")
             storePassword = "android"

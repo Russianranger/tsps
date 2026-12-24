@@ -22,9 +22,11 @@ To publish a version, put its number and what is in it into [`release.md`](relea
 [`android-release.yml`](../.github/workflows/android-release.yml) takes the APK of that version's run as it is and makes the
 release; a later change of the text only changes the release's notes.
 
-All builds are signed with the test key in `signing/`, so a new one installs over the last and keeps its world. The key is
-public, so anyone can sign an app that installs over this one. A private key in the repository's secrets would end that, and
-Android 9 and later let an update move to a new key (`apksigner rotate`).
+Every version is signed with the app's own key, so a new one installs over the last and keeps its world. The key is the
+repository secret `TSPS_SIGNING_KEY` and its certificate is `signing/certificate.pem`; neither may ever change, or Android
+refuses the update. Versions up to 0.1.35 had the public key in `signing/test.keystore`.
+[`scripts/sign.mjs`](scripts/sign.mjs) adds the proof that the new key follows it, so they update too; Android 10 to 12 keep
+going by the old one. Without the secret, as in a fork, a build has the test key only and cannot be published from here.
 
 ## How it fits together
 
@@ -166,8 +168,8 @@ file by its checksum.
 3. The real client signing in with every other host out of reach, a fight to the death, a PKer attacking in the Wilderness,
    and a start without Owner powers (`client-shots`); then a round of ten towns in a 32-bit Chromium 109 with as much of its room taken as Android takes
    (`client-shots-32bit`).
-4. The APK on Android 13 and 15 emulators: start, play by touch and with virtual controllers of three makes, a crash of
-   the page, trial, stop, swipe away (`emulator-shots-13` and `-15`).
+4. The APK on Android 13 and 15 emulators: update from the test key, start, play by touch and with virtual controllers of
+   three makes, a crash of the page, trial, stop, swipe away (`emulator-shots-13` and `-15`).
 
 ## Not there yet
 
