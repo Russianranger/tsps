@@ -2,7 +2,9 @@
 name: Android test app
 
 on:
-  workflow_dispatch: # only while the lab below runs
+  push:
+    branches: [android-test-app]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -50,6 +52,9 @@ jobs:
       - name: Build the server
         working-directory: server
         run: $YARN build
+      - name: The server's own rules for bot scripts and plans
+        working-directory: server
+        run: node --test tests/bot-scripts-*.test.cjs tests/bot-host-allowlist.test.cjs tests/{hunt-monsters,pk-trip,players-who-left}.test.cjs
       - name: Reuse an unchanged client build
         id: client
         uses: actions/cache@v4
@@ -96,7 +101,11 @@ jobs:
           path: world/caches
           key: osrs-game-data-${{ hashFiles('server/target.txt') }}
       - name: Boot, bot trial, save, restart (with the app's own memory setting)
-        run: node android/scripts/world-test.mjs --engine engine --data world --heap 1536 --out results/world.json
+        run: node android/scripts/world-test.mjs --engine engine --data world --heap 2048 --out results/world.json
+      - name: Every hunter and PKer of the plans, on a faster clock
+        run: |
+          cp -r server/tests engine/server/
+          cd engine/server && node --test tests/offline-bots.test.cjs tests/plan-pvp-kit.test.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -2,9 +2,9 @@
 /**
  * Plays the packaged world with its real web client, in Chrome dressed as the app's WebView: loads the client from
  * the world's own file server, signs a new character in through the URL as the app does, and checks it is in the
- * world and saved, with no other host within reach: the game must work without internet. Then the character fights
- * until it dies, is attacked by a PKer in the Wilderness, and comes back to a world without Owner powers. Takes
- * screenshots on the way.
+ * world and saved, with no other host within reach: the game must work without internet. Then the character is hurt by
+ * a monster and killed by a PKer in the Wilderness, and comes back to a world without Owner powers. Takes screenshots on
+ * the way.
  *
  *   node android/scripts/client-test.mjs --engine android/build/payload --data <folder> --shots <folder>
  */
@@ -25,8 +25,8 @@ const LOGGED_IN = 30;
 const [WIDTH, HEIGHT] = [853, 480];
 /** Where scorpions walk that attack a new character on sight, in the mine of Al Kharid. */
 const SCORPIONS = "3298 3304";
-/** Where PKers walk who are beginners too, in the Wilderness north of Varrock. */
-const PKERS = "3238 3550";
+/** A quiet spot of the Wilderness north of Varrock, where nothing attacks but PKers. */
+const PKERS = "3216 3562";
 fs.mkdirSync(shots, { recursive: true });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -142,32 +142,38 @@ const owner = await visit("owner", { townsfolk: 25, hunters: 25, pkers: 25 }, as
     assert.equal(metrics.players, 1, "the server sees one real player");
     console.log(`Server: ${metrics.players} player, ${metrics.bots} bots, tick avg ${metrics.tick.avg} p95 ${metrics.tick.p95} max ${metrics.tick.max} ms`);
 
-    // A fight. What a hit shows is what it costs, and at 0 the character dies.
+    // What a hit shows is what it costs, and at 0 the character dies.
     await page.evaluate(NOTE_HITS);
     await say(`::tele ${SCORPIONS}`);
     await until((now) => now?.tile === SCORPIONS, "The owner's ::tele", 20_000);
     const hurt = await until((now) => now?.health < 10 && now.orb === String(now.health), "Losing health", 90_000);
     await shoot("owner-4-hurt");
-    await until((now) => now?.health === 0 && now.orb === "0", "Dying", 240_000);
-    const hits = await page.evaluate("window.hits");
-    console.log(`Hits of ${hits.join(", ")} took the character's health to ${hurt.health} and in the end to 0`);
-    assert.ok(hits.reduce((sum, hit) => sum + hit, 0) >= 10, "the hits that were shown add up");
-    await sleep(1500);
-    await shoot("owner-5-dead");
-    await until((now) => now?.health === 10 && now.pack.length === 3, "Coming back with the three things a death leaves", 30_000);
-    await sleep(6000);
-    await shoot("owner-6-after-death");
-
     await say(`::tele ${PKERS}`);
     await until((now) => now?.tile === PKERS, "The way to the Wilderness", 20_000);
-    await until((now) => now?.health < 10, "Being attacked there", 240_000);
-    const from = world.events.length;
-    world.send({ cmd: "bots" });
-    const { bots } = await world.waitFor((event) => event.type === "bots", 20_000, from);
-    await shoot("owner-7-attacked");
-    const rivals = bots.filter((bot) => bot.foe?.name === NAME);
-    console.log(`Attacked in the Wilderness by ${rivals.map((bot) => `${bot.username}, a ${bot.script}`).join(" and ")}`);
-    assert.ok(rivals.some((bot) => bot.script === "pvp_fighter"), "a PKer attacks who comes to the Wilderness");
+    let alive = true;
+    const rivals = new Map();
+    const watching = (async () => {
+        for (; alive; await sleep(1000)) {
+            const from = world.events.length;
+            world.send({ cmd: "bots" });
+            const { bots } = await world.waitFor((event) => event.type === "bots", 20_000, from);
+            for (const bot of bots.filter(({ username, foe }) => foe?.name === NAME && !rivals.has(username))) {
+                rivals.set(bot.username, bot.script);
+                await shoot(`owner-5-attacked-${rivals.size}`);
+            }
+        }
+    })();
+    await until((now) => now?.health === 0 && now.orb === "0", "Dying in the Wilderness", 300_000).finally(() => { alive = false; });
+    await watching;
+    const hits = await page.evaluate("window.hits");
+    console.log(`Hits of ${hits.join(", ")} took the character's health to ${hurt.health} and in the end to 0; in the Wilderness it was attacked by ${[...rivals].map((each) => each.join(" on ")).join(", ") || "no bot"}`);
+    assert.ok(hits.reduce((sum, hit) => sum + hit, 0) >= 10, "the hits that were shown add up");
+    assert.ok([...rivals.values()].includes("pk_trip"), "a PKer attacks who comes to the Wilderness");
+    await sleep(1500);
+    await shoot("owner-6-dead");
+    await until((now) => now?.health === 10 && now.pack.length === 3, "Coming back with the three things a death leaves", 30_000);
+    await sleep(6000);
+    await shoot("owner-7-after-death");
 });
 assert.equal(owner.rankId, 4, "the owner is a developer of the server");
 

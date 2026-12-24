@@ -4,10 +4,10 @@ import { appState, request, useApp } from "../native/bridge";
 import type { TrialRow } from "../native/types";
 import { report, reportName } from "../report";
 
-const STEPS = [0, 25, 50, 100];
+/** How many bots, of all kinds together; as many as fit in the memory that the world may use. */
+const stepsFor = (heapMb: number) => (heapMb >= 2048 ? [0, 25, 75, 150] : [0, 25, 50, 100]);
 const SETTLE_SECONDS = 20;
 const MEASURE_SECONDS = 60;
-const MINUTES = Math.round((STEPS.length * (SETTLE_SECONDS + MEASURE_SECONDS + 6)) / 60);
 const TICK_MS = 600;
 
 const GRADES = { comfortable: ["good", "Comfortable"], playable: ["fair", "Playable"], struggling: ["bad", "Struggling"] } as const;
@@ -25,12 +25,14 @@ const columns = [
 ];
 
 export function TrialScreen() {
-    const { world } = useApp();
+    const { world, settings } = useApp();
     const { trial } = world;
+    const steps = stepsFor(settings.heapMb);
+    const minutes = Math.round((steps.length * (SETTLE_SECONDS + MEASURE_SECONDS + 6)) / 60);
     const up = world.state === "running";
     const going = up && trial?.state === "running";
     const finished = !going && Boolean(trial?.rows.length);
-    const run = () => request("command", { cmd: "trial", steps: STEPS, settleSeconds: SETTLE_SECONDS, measureSeconds: MEASURE_SECONDS }).catch(complain);
+    const run = () => request("command", { cmd: "trial", steps, settleSeconds: SETTLE_SECONDS, measureSeconds: MEASURE_SECONDS }).catch(complain);
     const share = () => request("share", { name: reportName("trial"), text: report(appState()) }).catch(complain);
     const copy = () => request("copy", { text: report(appState(), { withLog: false }) }).then(() => say("Report copied")).catch(complain);
 
@@ -42,7 +44,7 @@ export function TrialScreen() {
                         ? `Step ${trial.index + 1} of ${trial.steps.length}: ${plural(trial.target, "bot", "bots")}, ${DOING[trial.phase]}`
                         : finished
                             ? "The last trial on this device. The report has every number behind it."
-                            : `How many bots can this device carry? The trial runs the world with ${STEPS.slice(0, -1).join(", ")} and ${STEPS.at(-1)} of them, about ${MINUTES} minutes in all. Play meanwhile to measure both together.`}
+                            : `How many bots can this device carry? The trial runs the world with ${steps.slice(0, -1).join(", ")} and ${steps.at(-1)} of them, about ${minutes} minutes in all. Play meanwhile to measure both together.`}
                 </p>
                 {going && <Button onPress={() => request("command", { cmd: "trial-cancel" }).catch(complain)}>Cancel the trial</Button>}
                 {finished && up && <Button action="trial" onPress={run}>Run again</Button>}

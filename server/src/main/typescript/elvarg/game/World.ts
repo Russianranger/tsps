@@ -148,6 +148,9 @@ export class World {
     }
 
     public static getPlayerByName(username: string): Player | undefined {
+        // The name as it is first: a bot's script looks up its own player at every read, hundreds of times a tick.
+        const exact = this.players.search(p => p.getUsername?.() === username);
+        if (exact) return exact;
         const name = Misc.formatNameForProtocol(Misc.formatDisplayName(username));
         return this.players.search(p => p && p.getUsername && Misc.formatNameForProtocol(p.getUsername()) === name);
     }

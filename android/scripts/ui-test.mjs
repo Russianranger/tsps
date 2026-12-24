@@ -101,7 +101,7 @@ try {
     await press("Enter");
     await has("Step 1 of 4");
     await until(() => document.querySelectorAll("tbody tr").length === 4 && document.body.innerText.includes("Share report"));
-    assert.deepEqual(await page.$$eval("tbody tr td:first-child", (cells) => cells.map((cell) => cell.textContent)), ["0", "25", "50", "100"]);
+    assert.deepEqual(await page.$$eval("tbody tr td:first-child", (cells) => cells.map((cell) => cell.textContent)), ["0", "25", "75", "150"]);
 
     await tab(2);
     await until(() => document.querySelector("h1").textContent === "Settings");

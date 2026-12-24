@@ -7,8 +7,9 @@
  * called once per tick by each skill's task, and a repeat call from the same owner starts the next tick. Times are
  * handed in and out in the caller's own ticks (`local`), converted by the clock's offset.
  */
-const READY = new Map();
-const LAST_ROLL = new Map();
+// Weak: a bot that logs out has no disconnect to be forgotten on.
+const READY = new WeakMap();
+const LAST_ROLL = new WeakMap();
 let now = 0;
 let stepped = new Set();
 

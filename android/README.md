@@ -1,11 +1,13 @@
 # TSPS for Android (test app)
 
-One app that holds the whole game: the server, its townsfolk and the web client, on the device, without internet after
+One app that holds the whole game: the server, its bots and the web client, on the device, without internet after
 the first start. It is built to answer one question first: how many bots does a handheld carry?
 
-Everything lives in `android/`. Outside it this branch adds only
-[`.github/workflows/android.yml`](../.github/workflows/android.yml) and the bot plan
-[`offline-towns.json`](../server/plugins/bots/plans/offline-towns.json), so merging upstream stays easy.
+Everything lives in `android/`. Outside it this branch adds [`android.yml`](../.github/workflows/android.yml) and its bots'
+plans and scripts in [`server/plugins/bots`](../server/plugins/bots) with their tests. Of the server it changes a few lines
+only, so merging upstream stays easy: three tables that kept every bot who left in memory (`SkillingTimer.js`,
+`Wilderness.plugin.js`, `PlayerSession.ts`), and the search for a player by name, which every bot does hundreds of times a
+tick (`World.ts`).
 
 ## Get the app
 
@@ -107,16 +109,28 @@ The client's bzip2 names 2 GB and runs twice, which left the game too little: it
 
 ## Bots
 
-The townsfolk are copies of the plan `offline-towns`, 25 bots each, run through `bots:control` as `::bots` runs plans.
-To change who they are, edit that JSON; no code decides it.
+There are three kinds, and the launcher's *Bots* screen sets how many of each. Every kind is a plan in
+`server/plugins/bots/plans`; the app runs copies of it, 25 bots each, through `bots:control`, as `::bots` runs plans.
 
-The bot trial (`runtime/lib/trial.cjs`) runs the world with 0, 25, 50 and 100 of them. For each it waits until they have
-settled, then measures a minute of ticks. *Comfortable* means 95 of 100 ticks within 200 ms and none past 600;
-*playable* within 400 ms with at most 1 in 100 late; anything else is *struggling*. The report the app shares has the
-device's free memory, temperature and the game's frame rate for each step.
+- **Townsfolk** (`offline-towns`) walk about, chop, mine and fish in the towns.
+- **Hunters** (`offline-hunters`) kill monsters, from the cows of Lumbridge to the green dragons of the Wilderness: they
+  eat when hurt, bury the bones, fight back when a player attacks them, and log out after half an hour or when their food
+  is gone. Another then takes the place. Their script is `bot-scripts/HuntMonsters.script.js`.
+- **PKers** (`offline-pkers`) fight each other, the hunters and you, in the Wilderness only. They play the server's own PvP
+  script and kits, and leave when their food is gone (`bot-scripts/PkTrip.script.js`). A PKer can only attack players near
+  his own combat level, so wherever a player goes in the Wilderness ten more turn up on top of the 25, from beginners in
+  iron to level 126.
 
-The world's JavaScript heap starts at about 760 MB and passes 1 GB with 100 bots, so its limit (Settings, *Memory for the
-world*) is 1.5 GB unless you raise it. The process takes a few hundred MB more than its heap.
+To change who they are, where they go and what they wear, edit those files; no code decides it.
+
+The bot trial (`runtime/lib/trial.cjs`) runs the world with 0, 25, 75 and 150 bots, a copy of each plan in turn. For each
+step it waits until they have settled, then measures a minute of ticks. *Comfortable* means 95 of 100 ticks within 200 ms
+and none past 600; *playable* within 400 ms with at most 1 in 100 late; anything else is *struggling*. The report the app
+shares has the device's free memory, temperature and the game's frame rate for each step.
+
+The world's JavaScript heap starts at about 770 MB, and each bot adds 5 to 6 MB with the monsters it wakes. Its limit
+(Settings, *Memory for the world*) is 2 GB on devices with 8 GB or more and 1.5 GB on others; 1.5 GB holds about 100 bots.
+The process takes a few hundred MB more than its heap.
 
 ## Build it yourself
 
@@ -139,9 +153,10 @@ file by its checksum.
 ## What CI checks
 
 1. Unit tests of the runtime, the app and the interface, and pictures of every launcher screen (`launcher-shots`).
-2. The full world on a PC: boot, 0 to 100 bots, saving, a second start (`world-results`).
-3. The real client signing in with every other host out of reach, a fight to the death, and a start without Owner powers
-   (`client-shots`); then a round of ten towns in a 32-bit Chromium 109 with as much of its room taken as Android takes
+2. The server's own rules for bot scripts and plans, and the full world on a PC: boot, 0 to 150 bots, whether hunters and
+   PKers find their fights, saving, a second start (`world-results`).
+3. The real client signing in with every other host out of reach, a fight to the death, a PKer attacking in the Wilderness,
+   and a start without Owner powers (`client-shots`); then a round of ten towns in a 32-bit Chromium 109 with as much of its room taken as Android takes
    (`client-shots-32bit`).
 4. The APK on Android 13 and 15 emulators: start, play by touch and with virtual controllers of three makes, a crash of
    the page, trial, stop, swipe away (`emulator-shots-13` and `-15`).

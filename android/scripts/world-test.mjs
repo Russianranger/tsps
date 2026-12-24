@@ -59,7 +59,7 @@ async function firstRun() {
         for (const [username, { bot, seen }] of foes) console.log(`  ${username.padEnd(13)} ${(bot.script ?? "").padEnd(13)} ${bot.at.x},${bot.at.y}  ${[...seen].join(", ") || (bot.status ?? bot.state)}${bot.error ? `  ERROR ${bot.error}` : ""}`);
         const fought = (script, players) => [...foes.values()].filter(({ bot, seen }) => bot.script === script && [...seen].some((foe) => /\d/.test(foe) === players)).length;
         const hunters = fought("hunt_monsters", false);
-        const pkers = fought("pvp_fighter", true);
+        const pkers = fought("pk_trip", true);
         console.log(`${hunters} hunters fought a monster, ${pkers} PKers a player`);
         assert.ok(hunters >= 20, "hunters find their prey");
         assert.ok(pkers >= 10, "PKers find each other");

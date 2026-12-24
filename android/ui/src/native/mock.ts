@@ -7,7 +7,7 @@ import type { Bot, Command, Hello, NativePort, Population, Settings, Trial, Tria
 /** Name, place, script and what it fights: a monster, or another PKer. */
 const FOLK: Record<keyof Population, [name: string, x: number, y: number, script: string, foe?: string][]> = {
     hunters: [["Hunter", 3253, 3270, "hunt_monsters", "Cow"], ["Hunter", 3292, 3171, "hunt_monsters", "Al Kharid warrior"], ["Hunter", 3111, 9838, "hunt_monsters"], ["Hunter", 3336, 3692, "hunt_monsters", "Green dragon"]],
-    pkers: [["Pker", 3090, 3531, "pvp_fighter", "Pker 1000"], ["Pker", 3245, 3533, "pvp_fighter"], ["Pker", 3176, 3668, "pvp_fighter", "Hunter 1000"]],
+    pkers: [["Pker", 3090, 3531, "pk_trip", "Pker 1000"], ["Pker", 3245, 3533, "pk_trip"], ["Pker", 3176, 3668, "pk_trip", "Hunter 1000"]],
     townsfolk: [
         ["Trader", 3165, 3487, "roam"], ["Squire", 3213, 3428, "roam"], ["Pilgrim", 3222, 3218, "roam"], ["Knight", 2964, 3380, "roam"], ["Scout", 3087, 3496, "roam"],
         ["Logger", 3192, 3244, "gather"], ["Logger", 3086, 3237, "gather"], ["Angler", 3087, 3227, "gather"], ["Miner", 3286, 3368, "gather"], ["Miner", 3284, 3370, "gather"],
@@ -29,7 +29,7 @@ const device = () => ({ freeMb: Math.round(wobble(4200, 0.1)), lowMemory: false,
 
 function trialRow(target: number): TrialRow {
     const metrics = metricsFor(target, 1, 0);
-    const slow = target >= 100 ? 5.4 : target >= 50 ? 2.6 : 1.4;
+    const slow = target >= 100 ? 2.6 : target >= 50 ? 1.9 : 1.4;
     const tick = { ...metrics.tick, avg: Math.round(metrics.tick.avg * slow), p95: Math.round(metrics.tick.p95 * slow), max: Math.round(metrics.tick.max * slow), count: 100 };
     return {
         ...metrics, target, seconds: 60, tick, memory: { ...metrics.memory, peakRss: metrics.memory.rss * 1.06 }, failing: 0, errors: [],
@@ -45,7 +45,7 @@ export function createMock(): NativePort {
     let folk: Population = { townsfolk: each, hunters: each, pkers: each };
     const total = () => folk.townsfolk + folk.hunters + folk.pkers;
     let bots = total();
-    let settings: Settings = { character: "Wayfarer", ownerPowers: true, tutorial: false, ...folk, xpRate: 1, heapMb: 1536, controls: defaultControls };
+    let settings: Settings = { character: "Wayfarer", ownerPowers: true, tutorial: false, ...folk, xpRate: 1, heapMb: 2048, controls: defaultControls };
     let world: World = { state: "stopped" };
     let hasGameData = wanted !== "first" && wanted !== "downloading";
     let run = 0;
@@ -144,9 +144,9 @@ export function createMock(): NativePort {
 
     setInterval(() => { if (world.state === "running") show({ metrics: metricsFor(bots, players, Date.now() - (world.since ?? 0)), device: device() }); }, 5000);
     if (query.get("trial")) {
-        const steps = [0, 25, 50, 100];
+        const steps = [0, 25, 75, 150];
         const finished = query.get("trial") === "done";
-        world.trial = { state: finished ? "done" : "running", steps, index: 2, target: 50, phase: "measuring", progress: 0.4, rows: steps.slice(0, finished ? 4 : 2).map(trialRow), finishedAt: Date.now() };
+        world.trial = { state: finished ? "done" : "running", steps, index: 2, target: 75, phase: "measuring", progress: 0.4, rows: steps.slice(0, finished ? 4 : 2).map(trialRow), finishedAt: Date.now() };
     }
     if (wanted === "running") { players = 1; running(); }
     else if (wanted === "starting") world = { state: "starting", phase: "loading", trial: world.trial };

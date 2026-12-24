@@ -53,6 +53,7 @@ h1 {
 h2 { font-weight: 600; font-size: 20px; line-height: 1.2; }
 
 .quiet { color: var(--ash); }
+.warning { color: var(--gold); }
 .sprite { display: block; flex: none; }
 
 /* ---- surfaces ---- */

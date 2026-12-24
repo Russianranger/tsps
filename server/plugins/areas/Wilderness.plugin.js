@@ -222,8 +222,9 @@ function sendThrottled(player, messages) {
 
 function createState() {
   return {
-    // player -> tile facts as of their last process tick, for entry/exit edges
-    tiles: new Map(),
+    // player -> tile facts as of their last process tick, for entry/exit edges (weak: a bot that
+    // logs out has no disconnect to be forgotten on)
+    tiles: new WeakMap(),
   };
 }
 
