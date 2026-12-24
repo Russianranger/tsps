@@ -14,6 +14,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { APP, Launcher, Page, adb, asApp, processOf, say, screenshot, shell, shellOr, sleep, story, until } from "./emulator.mjs";
 import { browseWithController, playWithController } from "./emulator-pad.mjs";
+import { closeWelcome } from "./welcome.mjs";
 import { option } from "./world.mjs";
 
 const { KIT } = createRequire(import.meta.url)("../runtime/plugin/AndroidStarterKit.plugin.js");
@@ -59,10 +60,7 @@ async function walk(game) {
     const { width, height } = await game.run("({ width: innerWidth * devicePixelRatio, height: innerHeight * devicePixelRatio })");
     const touch = (x, y) => shell(`input tap ${Math.round(width * x)} ${Math.round(height * y)}`);
     const tile = () => game.run("(() => { const { playerEcs, controlledPlayerServerId } = window.osrsClient; const i = playerEcs.getIndexForServerId(controlledPlayerServerId); return [playerEcs.getX(i) >> 7, playerEcs.getY(i) >> 7].join(); })()");
-    touch(0.457, 0.869); // Confirm, in the character creator
-    await sleep(5000);
-    screenshot("game-look-chosen");
-    touch(0.717, 0.323); // the cross of the Ironman setup that opens next
+    await closeWelcome({ run: (expression) => game.run(expression), touch });
     await sleep(3000);
     screenshot("game-ready");
     const from = await tile();

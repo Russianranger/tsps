@@ -14,6 +14,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import puppeteer from "puppeteer-core";
+import { closeWelcome } from "./welcome.mjs";
 import { option, startWorld } from "./world.mjs";
 
 const engine = path.resolve(option("engine", "android/build/payload"));
@@ -133,9 +134,7 @@ const owner = await visit("owner", { townsfolk: 25, hunters: 25, pkers: 25 }, as
     await sleep(15_000);
     await shoot("owner-2-in-world");
     assert.equal(await page.evaluate(() => new URLSearchParams(location.search).has("password")), false, "the client drops the password from the address");
-    await page.touchscreen.tap(WIDTH * 0.457, HEIGHT * 0.869); // Confirm, in the character creator
-    await sleep(5000);
-    await page.touchscreen.tap(WIDTH * 0.717, HEIGHT * 0.323); // the cross of the Ironman setup that opens next
+    await closeWelcome({ run: (expression) => page.evaluate(expression), touch: (x, y) => page.touchscreen.tap(WIDTH * x, HEIGHT * y) });
     await sleep(10_000);
     await shoot("owner-3-later");
     const metrics = world.events.filter((event) => event.type === "metrics").at(-1);

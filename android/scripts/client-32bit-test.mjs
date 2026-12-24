@@ -14,6 +14,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { DevTools } from "./devtools.mjs";
+import { closeWelcome } from "./welcome.mjs";
 import { option, startWorld } from "./world.mjs";
 
 const engine = path.resolve(option("engine", "android/build/payload"));
@@ -147,11 +148,8 @@ try {
         if (since() > 5) own ??= pageProcess()?.pid; // it is a new one for each site
     }
     console.log(`In the world after ${since()} s`);
-    await sleep(5000);
     alive();
-    await touch(0.457, 0.869); // Confirm, in the character creator
-    await sleep(3000);
-    await touch(0.717, 0.323); // the cross of the Ironman setup that opens next
+    await closeWelcome({ run: (expression) => page.run(expression), touch });
     await sleep(3000);
     await shoot("32-bit-lumbridge");
 
