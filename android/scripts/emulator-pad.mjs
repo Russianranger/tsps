@@ -132,6 +132,8 @@ export async function playWithController(game, launcher, kind) {
     const { width, height } = await game.run("({ width: innerWidth, height: innerHeight })");
     const state = () => game.run(STATE);
     const soon = (what, test) => until(what, async () => test(await state()), 20_000, 200);
+    /** The camera glides out when nothing turns it any more, which takes a slow emulator a while. */
+    const rest = () => until("the camera's rest", async () => await game.run(TURNING) === 0, 10_000, 200);
     /** A value once it stands still: the zoom glides. */
     const settled = async (what) => {
         for (let last; ;) {
@@ -194,19 +196,18 @@ export async function playWithController(game, launcher, kind) {
     });
     await step("left stick", async () => {
         const turning = {};
-        for (const [name, x] of [["full", 1], ["half", 0.55], ["rest", 0], ["left", -1]]) {
+        for (const [name, x] of [["full", 1], ["half", 0.55], ["left", -1]]) {
             pad.stick("left", x, 0);
             await sleep(700);
             turning[name] = await game.run(TURNING);
+            pad.stick("left", 0, 0);
+            await rest();
         }
-        pad.stick("left", 0, 0);
-        await sleep(700);
         await game.run(ARROW("keydown"));
         await sleep(700);
         turning.arrow = await game.run(TURNING);
         await game.run(ARROW("keyup"));
         const all = JSON.stringify(turning);
-        assert.equal(turning.rest, 0, all);
         assert.ok(turning.full * turning.arrow > 0 && turning.full * turning.left < 0, `right is where the right arrow key turns: ${all}`);
         assert.ok(turning.half * turning.full > 0 && Math.abs(turning.full) > Math.abs(turning.half) * 1.5, `further is faster: ${all}`);
         const heights = [];
@@ -293,7 +294,7 @@ export async function playWithController(game, launcher, kind) {
         await soon("Shift", (now) => now.shift);
         pad.unplug();
         await soon("Shift let go", (now) => !now.shift);
-        await until("the camera's rest", async () => await game.run(TURNING) === 0, 10_000, 200);
+        await rest();
         const turning = await game.run(TURNING);
         assert.equal(turning, 0, `the camera still turns by ${turning}`);
         return "nothing stays held";
