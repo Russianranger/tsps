@@ -81,7 +81,7 @@ jobs:
           retention-days: 7
 
   world:
-    name: Full world with 0 to 100 bots
+    name: Full world with 0 to 150 bots
     needs: payload
     runs-on: ubuntu-24.04
     timeout-minutes: 30

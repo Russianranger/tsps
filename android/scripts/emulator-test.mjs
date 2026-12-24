@@ -189,7 +189,15 @@ async function main() {
     for (const tab of await launcher.run("window.tsps.tabs()")) {
         await launcher.tap(`[data-tab=${tab}]`);
         await sleep(1200);
+        const listed = () => launcher.run("[...document.querySelectorAll('tbody tr')].map((row) => row.textContent.split(' ')[0])");
+        if (tab === "bots") await until("the list of all bots", async () => (await listed()).length >= 70, 60_000);
         screenshot(`tab-${tab}`);
+        if (tab === "bots") {
+            // Without hunters: the choice is kept, the world hears of it, and those in a fight leave a minute later.
+            await launcher.tap("[data-action=hunters-less]");
+            await until("the hunters to leave", async () => { const names = await listed(); return names.length >= 45 && !names.includes("Hunter"); }, 150_000);
+            say(`sent the hunters home: ${(await listed()).length} bots are left`);
+        }
     }
     say("been through the tabs");
     await launcher.run("window.tsps.home()");

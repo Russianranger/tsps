@@ -65,7 +65,7 @@ export function BotsScreen() {
                             columns={[{ name: "Name", cell: (bot) => bot.username }, { name: "Where", cell: (bot) => placeOf(bot.at) }, { name: "Doing", cell: doing }]}
                         />
                     </div>
-                    : <p className="empty">{running ? "Nobody is about." : "The world is not running, so nobody is about."}</p>}
+                    : <p className="empty">{!running ? "The world is not running, so nobody is about." : world.bots ? "Nobody is about." : "Looking who is about."}</p>}
             </Panel>
         </div>
     );
