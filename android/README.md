@@ -18,7 +18,7 @@ Download the APK from the [latest release](https://github.com/Russianranger/tsps
 Every push to `android-test-app` builds and tests the next version: open the latest **Android test app** run under Actions,
 download `TSPS-android-arm64` and unzip it.
 
-To publish a version, put its number and what is in it into [`release.md`](release.md) and push.
+To publish a version, put its number and what is in it into [`release.md`](release.md) and push, before the code changes again.
 [`android-release.yml`](../.github/workflows/android-release.yml) takes the APK of that version's run as it is and makes the
 release; a later change of the text only changes the release's notes.
 

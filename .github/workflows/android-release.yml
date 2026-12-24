@@ -5,7 +5,7 @@ name: Android release
 on:
   push:
     branches: [android-test-app]
-    paths: [android/release.md]
+    paths: [android/release.md, .github/workflows/android-release.yml]
 
 permissions:
   actions: read # the run and its APK
@@ -41,8 +41,13 @@ jobs:
           read -r run commit < <(gh api "repos/$GH_REPO/actions/workflows/android.yml/runs?per_page=100" \
             --jq ".workflow_runs[] | select(.run_number == ${VERSION##*.} and .conclusion == \"success\") | \"\(.id) \(.head_sha)\"") \
             || { echo "::error::There is no run ${VERSION##*.} of android.yml that passed"; exit 1; }
+          # The tag goes on this commit, which has to have the code that was tested; only texts and workflows may differ. It cannot
+          # go on the tested commit: GitHub lets no workflow tag one that changes workflows unless a branch ends there.
+          git fetch -q --depth=1 origin "$commit"
+          git diff --quiet "$commit" HEAD -- . ':!android/README.md' ':!android/release.md' ':!.github' \
+            || { echo "::error::The code has changed since $VERSION was built, so publish a newer run"; exit 1; }
           gh run download "$run" --name TSPS-android-arm64 --dir app
-          gh release create "$tag" "app/$apk" --target "$commit" --title "TSPS $VERSION for Android" --notes-file notes.md --latest
+          gh release create "$tag" "app/$apk" --target "$GITHUB_SHA" --title "TSPS $VERSION for Android" --notes-file notes.md --latest
 
           # What anyone gets from the page is that very file.
           curl -fsSL --retry 5 --retry-all-errors -o public.apk "https://github.com/$GH_REPO/releases/latest/download/$apk"
