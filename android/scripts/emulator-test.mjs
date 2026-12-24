@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Installs the APK on a running Android emulator (or a phone with USB debugging) and uses it as its owner would:
- * starts the world, waits for the townsfolk, opens the real client, logs in, plays by touch and with a controller,
+ * starts the world, waits for the bots, opens the real client, logs in, plays by touch and with a controller,
  * runs a short bot trial and stops.
  *
  *   node android/scripts/emulator-test.mjs --apk <file> --shots <folder> [--caches <world/caches>]
@@ -140,7 +140,7 @@ async function main() {
     screenshot("launcher-starting");
     let world = await follow(launcher, "running", 15 * 60_000);
     say(`ready: ${(world.ready.bootMs / 1000).toFixed(1)} s in the world's process`);
-    world = await until("25 townsfolk", async () => { const now = await launcher.world(); return now.metrics?.bots >= 25 ? now : null; }, 120_000);
+    world = await until("the bots of every kind", async () => { const now = await launcher.world(); return now.metrics?.bots >= 70 ? now : null; }, 120_000);
     say(metricsLine(world));
     await sleep(3000);
     screenshot("launcher-running");

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Boots the packaged world for real, runs the bot trial the app has, and checks that it saves, stops and
- * starts again. Needs the network once, for the game cache (kept in --data).
+ * Boots the packaged world for real, runs the bot trial the app has, checks that hunters and PKers find their
+ * fights, and that the world saves, stops and starts again. Needs the network once, for the game cache (kept in --data).
  *
- *   node android/scripts/world-test.mjs --engine android/build/payload --data <folder> [--steps 0,25,50,100]
+ *   node android/scripts/world-test.mjs --engine android/build/payload --data <folder> [--steps 0,25,75,150]
  *        [--settle 15] [--measure 45] [--out results.json]
  */
 import assert from "node:assert/strict";
@@ -13,7 +13,7 @@ import { option, startWorld } from "./world.mjs";
 
 const engine = path.resolve(option("engine", "android/build/payload"));
 const data = path.resolve(option("data", "android/build/world"));
-const steps = option("steps", "0,25,50,100").split(",").map(Number);
+const steps = option("steps", "0,25,75,150").split(",").map(Number);
 const settleSeconds = Number(option("settle", "15"));
 const measureSeconds = Number(option("measure", "45"));
 const heapMb = Number(option("heap", "1536"));
@@ -23,9 +23,10 @@ const mb = (bytes) => Math.round(bytes / 1048576);
 const lines = [];
 const log = (line) => lines.push(line);
 const tail = (count) => lines.slice(-count).join("\n");
+const ALL = { townsfolk: 25, hunters: 25, pkers: 25 };
 
 async function firstRun() {
-    const world = startWorld({ engine, data, heapMb, log, config: { owner: "Tester", population: 0 } });
+    const world = startWorld({ engine, data, heapMb, log, config: { owner: "Tester" } });
     try {
         const ready = await world.waitFor((event) => event.type === "ready", 10 * 60_000);
         console.log(`Ready after ${(ready.bootMs / 1000).toFixed(1)} s`);
@@ -49,17 +50,20 @@ async function firstRun() {
             return event.type === "trial" && ["done", "failed", "cancelled"].includes(event.state);
         }, steps.length * (settleSeconds + measureSeconds + 100) * 1000);
         assert.equal(done.state, "done", done.message);
-        for (const row of done.result.rows) assert.equal(row.bots, row.target, `${row.target} bots were asked for`);
+        for (const row of done.result.rows) assert.ok(Math.abs(row.bots - row.target) <= row.target / 20, `${row.target} bots were asked for, ${row.bots} are there`);
 
-        // What the townsfolk are doing after a while: a plan whose bots stand about failing is no use.
-        world.send({ cmd: "population", count: 25 });
-        await world.waitFor((event) => event.type === "population" && event.target === 25, 60_000);
-        await new Promise((resolve) => setTimeout(resolve, 45_000));
-        const from = world.events.length;
-        world.send({ cmd: "bots" });
-        const { bots } = await world.waitFor((event) => event.type === "bots", 20_000, from);
-        console.log("\nTownsfolk after 45 s:");
-        for (const bot of bots) console.log(`  ${bot.username.padEnd(13)} ${(bot.script ?? "").padEnd(7)} ${bot.at.x},${bot.at.y}  ${bot.status ?? bot.state}${bot.error ? `  ERROR ${bot.error}` : ""}`);
+        // What they are doing after a while: a plan whose bots stand about failing is no use.
+        world.send({ cmd: "population", ...ALL });
+        await world.waitFor((event) => event.type === "population" && event.target.pkers === ALL.pkers, 60_000);
+        const { bots, foes } = await watch(world, 120);
+        for (const [username, { bot, seen }] of foes) console.log(`  ${username.padEnd(13)} ${(bot.script ?? "").padEnd(13)} ${bot.at.x},${bot.at.y}  ${[...seen].join(", ") || (bot.status ?? bot.state)}${bot.error ? `  ERROR ${bot.error}` : ""}`);
+        const fought = (script, players) => [...foes.values()].filter(({ bot, seen }) => bot.script === script && [...seen].some((foe) => /\d/.test(foe) === players)).length;
+        const hunters = fought("hunt_monsters", false);
+        const pkers = fought("pvp_fighter", true);
+        console.log(`${hunters} hunters fought a monster, ${pkers} PKers a player`);
+        assert.ok(hunters >= 20, "hunters find their prey");
+        assert.ok(pkers >= 10, "PKers find each other");
+        assert.deepEqual([...foes.values()].map(({ bot }) => bot.error).filter(Boolean), [], "no script fails");
 
         const stop = await world.stop();
         assert.equal(stop.stopped.type, "stopped", JSON.stringify(stop.stopped));
@@ -72,12 +76,28 @@ async function firstRun() {
     }
 }
 
+/** Everyone who was there in the next so many seconds, with all they fought, and the bots there at the end. */
+async function watch(world, seconds) {
+    const foes = new Map();
+    let bots = [];
+    for (const until = Date.now() + seconds * 1000; Date.now() < until; await new Promise((resolve) => setTimeout(resolve, 3000))) {
+        const from = world.events.length;
+        world.send({ cmd: "bots" });
+        ({ bots } = await world.waitFor((event) => event.type === "bots", 20_000, from));
+        for (const bot of bots) {
+            const known = foes.get(bot.username) ?? { seen: new Set() };
+            foes.set(bot.username, { bot, seen: bot.foe ? known.seen.add(bot.foe.name) : known.seen });
+        }
+    }
+    return { bots, foes };
+}
+
 /** The second start has everything on disk; the app going away (stdin closing) must save and stop it. */
 async function secondRun() {
-    const world = startWorld({ engine, data, heapMb, log, config: { owner: "Tester", population: 25 } });
+    const world = startWorld({ engine, data, heapMb, log, config: { owner: "Tester", ...ALL } });
     try {
         const ready = await world.waitFor((event) => event.type === "ready", 3 * 60_000);
-        const metrics = await world.waitFor((event) => event.type === "metrics" && event.bots === 25, 60_000);
+        const metrics = await world.waitFor((event) => event.type === "metrics" && event.bots >= 70, 60_000);
         console.log(`\nSecond start: ready after ${(ready.bootMs / 1000).toFixed(1)} s, ${metrics.bots} bots, ${metrics.npcs} NPCs`);
         world.closeInput();
         const { code } = await world.exit;

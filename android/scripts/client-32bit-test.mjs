@@ -104,7 +104,7 @@ async function openBrowser() {
     }
 }
 
-const world = startWorld({ engine, data, config: { owner: NAME, population: 25, tutorial: false, panelToken: TOKEN } });
+const world = startWorld({ engine, data, config: { owner: NAME, townsfolk: 25, hunters: 25, pkers: 25, tutorial: false, panelToken: TOKEN } });
 const problems = [];
 fs.mkdirSync(shots, { recursive: true });
 try {

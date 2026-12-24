@@ -3,7 +3,8 @@
  * Plays the packaged world with its real web client, in Chrome dressed as the app's WebView: loads the client from
  * the world's own file server, signs a new character in through the URL as the app does, and checks it is in the
  * world and saved, with no other host within reach: the game must work without internet. Then the character fights
- * until it dies, and comes back to a world without Owner powers. Takes screenshots on the way.
+ * until it dies, is attacked by a PKer in the Wilderness, and comes back to a world without Owner powers. Takes
+ * screenshots on the way.
  *
  *   node android/scripts/client-test.mjs --engine android/build/payload --data <folder> --shots <folder>
  */
@@ -24,6 +25,8 @@ const LOGGED_IN = 30;
 const [WIDTH, HEIGHT] = [853, 480];
 /** Where scorpions walk that attack a new character on sight, in the mine of Al Kharid. */
 const SCORPIONS = "3298 3304";
+/** Where PKers walk who are beginners too, in the Wilderness north of Varrock. */
+const PKERS = "3238 3550";
 fs.mkdirSync(shots, { recursive: true });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -125,7 +128,7 @@ async function visit(name, config, play) {
     return JSON.parse(mine.json);
 }
 
-const owner = await visit("owner", { population: 25 }, async ({ page, world, shoot, character, until, say }) => {
+const owner = await visit("owner", { townsfolk: 25, hunters: 25, pkers: 25 }, async ({ page, world, shoot, character, until, say }) => {
     assert.deepEqual((await character()).pack, KIT.map(([, amount = 1]) => amount), "a new character has the basic equipment");
     await sleep(15_000);
     await shoot("owner-2-in-world");
@@ -154,10 +157,21 @@ const owner = await visit("owner", { population: 25 }, async ({ page, world, sho
     await until((now) => now?.health === 10 && now.pack.length === 3, "Coming back with the three things a death leaves", 30_000);
     await sleep(6000);
     await shoot("owner-6-after-death");
+
+    await say(`::tele ${PKERS}`);
+    await until((now) => now?.tile === PKERS, "The way to the Wilderness", 20_000);
+    await until((now) => now?.health < 10, "Being attacked there", 240_000);
+    const from = world.events.length;
+    world.send({ cmd: "bots" });
+    const { bots } = await world.waitFor((event) => event.type === "bots", 20_000, from);
+    await shoot("owner-7-attacked");
+    const rivals = bots.filter((bot) => bot.foe?.name === NAME);
+    console.log(`Attacked in the Wilderness by ${rivals.map((bot) => `${bot.username}, a ${bot.script}`).join(" and ")}`);
+    assert.ok(rivals.some((bot) => bot.script === "pvp_fighter"), "a PKer attacks who comes to the Wilderness");
 });
 assert.equal(owner.rankId, 4, "the owner is a developer of the server");
 
-const plain = await visit("plain", { population: 0, ownerPowers: false }, async ({ shoot }) => {
+const plain = await visit("plain", { ownerPowers: false }, async ({ shoot }) => {
     await sleep(5000);
     await shoot("plain-2-in-world");
 });
