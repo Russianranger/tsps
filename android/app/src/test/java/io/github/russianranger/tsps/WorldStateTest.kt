@@ -60,7 +60,7 @@ class WorldStateTest {
         boot()
         world.onLine("FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory")
         world.onExit(134)
-        assertTrue(world.json.getString("message").contains("fewer townsfolk"))
+        assertTrue(world.json.getString("message").contains("fewer bots"))
         boot()
         world.onExit(137)
         assertTrue(world.json.getString("message").startsWith("Android ended the world"))

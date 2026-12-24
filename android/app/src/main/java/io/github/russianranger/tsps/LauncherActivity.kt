@@ -192,7 +192,7 @@ class LauncherActivity : PageActivity() {
             .put("dataDir", engine.worldFolder.path)
             .put("owner", chosen.getString("character"))
             .put("panelToken", panelToken())
-            .apply { for (key in listOf("ownerPowers", "tutorial", "population", "xpRate", "heapMb")) put(key, chosen.get(key)) })
+            .apply { for (key in listOf("ownerPowers", "tutorial", "townsfolk", "hunters", "pkers", "xpRate", "heapMb")) put(key, chosen.get(key)) })
     }
 
     private fun play() {

@@ -11,6 +11,7 @@ class Settings(context: Context) {
 
     fun read(): JSONObject {
         val saved = JSONObject(store.getString("json", "{}") ?: "{}")
+        saved.remove("population")?.let { saved.put("townsfolk", it) } // its name when there was only one kind of bot
         val settings = defaults()
         for (key in saved.keys()) settings.put(key, saved.get(key))
         settings.put("controls", controls.complete(settings.optJSONObject("controls")))
@@ -36,12 +37,14 @@ class Settings(context: Context) {
         .put("character", "Wayfarer")
         .put("ownerPowers", true)
         .put("tutorial", false)
-        .put("population", 25)
+        .put("townsfolk", 25)
+        .put("hunters", 25)
+        .put("pkers", 25)
         .put("xpRate", 1)
         .put("heapMb", 1536) // the world alone needs some 760; with 1024 it dies before 100 bots
 
     companion object {
-        private val EDITABLE = setOf("character", "ownerPowers", "tutorial", "population", "xpRate", "heapMb", "controls")
+        private val EDITABLE = setOf("character", "ownerPowers", "tutorial", "townsfolk", "hunters", "pkers", "xpRate", "heapMb", "controls")
         private val NAME = Regex("[A-Za-z0-9][A-Za-z0-9 _-]{0,11}")
         private const val LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"
 

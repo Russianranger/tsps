@@ -86,11 +86,11 @@ function control(action, args = {}) {
   return event.result;
 }
 
-/** What a bot is fighting, by name, or null. */
+/** Who or what a bot is fighting: `{ name, player }`, or null. */
 function foeOf(username) {
   const foe = api.core.World.getPlayerByName(username)?.getCombat().getTarget();
   if (!foe) return null;
-  return foe.isPlayer() ? foe.getAsPlayer().getUsername() : foe.getAsNpc().getCurrentDefinition().getName();
+  return foe.isPlayer() ? { name: foe.getAsPlayer().getUsername(), player: true } : { name: foe.getAsNpc().getCurrentDefinition().getName(), player: false };
 }
 
 /** Every bot with what it is doing and its last error, if its script has one. */

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Uses the launcher with a controller's keys only, against the pretend device: starts the world, turns the tabs, sets
- * the townsfolk, gives a button something else to do, runs a trial, changes the settings and goes back. Build the
+ * the bots, gives a button something else to do, runs a trial, changes the settings and goes back. Build the
  * interface first (npm run ui:build).
  *
  *   node android/scripts/ui-test.mjs
@@ -41,17 +41,24 @@ try {
     assert.equal(await focused(), "stop");
     assert.deepEqual(await marks(), ["stop"]);
     await press("ArrowLeft");
-    assert.match(await focused(), /world|folk|controls|trial|log|settings/, "the tabs are to the left");
+    assert.match(await focused(), /world|bots|controls|trial|log|settings/, "the tabs are to the left");
 
     await tab(1);
-    await until(() => document.querySelector("h1").textContent === "Townsfolk");
-    await until(() => document.querySelectorAll("tbody tr").length === 25);
-    await page.focus('[data-value="25"]');
+    await until(() => document.querySelector("h1").textContent === "Bots");
+    await until(() => document.querySelectorAll("tbody tr").length === 75);
+    await page.focus('[data-action="hunters-less"]');
     await press("ArrowRight");
-    assert.equal(await focused(), "50");
+    assert.equal(await focused(), "hunters-more");
     await press("Enter");
-    await until(() => document.querySelector('[data-value="50"]').getAttribute("aria-checked") === "true");
-    await until(() => document.querySelectorAll("tbody tr").length === 50);
+    await until(() => document.querySelectorAll("tbody tr").length === 100);
+    await has("100 bots in all");
+    await press("ArrowDown", "ArrowLeft");
+    assert.equal(await focused(), "pkers-less");
+    await press("Enter");
+    await until(() => document.querySelectorAll("tbody tr").length === 75);
+    await press("Enter");
+    assert.equal(await focused(), "pkers-less", "at its end the button keeps the controller's place");
+    await has("75 bots in all");
     assert.equal(await back(), true, "Back goes to the first screen");
     await until(() => document.querySelector("h1").textContent === "The town is up");
     assert.equal(await back(), false, "and from there out of the app");

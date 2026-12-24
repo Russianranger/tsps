@@ -1,13 +1,18 @@
 // A pretend device, so the interface can be built and looked at in a browser on a PC (npm run ui).
-// ?world=stopped|first|downloading|starting|running|stopping|failed  &bots=0..100  &trial=running|done
+// ?world=stopped|first|downloading|starting|running|stopping|failed  &bots=0..100 (of each kind)  &trial=running|done
 
 import { defaultControls } from "../controls";
-import type { Bot, Command, Hello, NativePort, Settings, Trial, TrialRow, World } from "./types";
+import type { Bot, Command, Hello, NativePort, Population, Settings, Trial, TrialRow, World } from "./types";
 
-const TRADES = [
-    ["Trader", 3165, 3487], ["Squire", 3213, 3428], ["Pilgrim", 3222, 3218], ["Knight", 2964, 3380], ["Scout", 3087, 3496],
-    ["Logger", 3192, 3244], ["Logger", 3086, 3237], ["Angler", 3087, 3227], ["Miner", 3286, 3368], ["Miner", 3284, 3370],
-] as const;
+/** Name, place, script and what it fights: a monster, or another PKer. */
+const FOLK: Record<keyof Population, [name: string, x: number, y: number, script: string, foe?: string][]> = {
+    hunters: [["Hunter", 3253, 3270, "hunt_monsters", "Cow"], ["Hunter", 3292, 3171, "hunt_monsters", "Al Kharid warrior"], ["Hunter", 3111, 9838, "hunt_monsters"], ["Hunter", 3336, 3692, "hunt_monsters", "Green dragon"]],
+    pkers: [["Pker", 3090, 3531, "pvp_fighter", "Pker 1000"], ["Pker", 3245, 3533, "pvp_fighter"], ["Pker", 3176, 3668, "pvp_fighter", "Hunter 1000"]],
+    townsfolk: [
+        ["Trader", 3165, 3487, "roam"], ["Squire", 3213, 3428, "roam"], ["Pilgrim", 3222, 3218, "roam"], ["Knight", 2964, 3380, "roam"], ["Scout", 3087, 3496, "roam"],
+        ["Logger", 3192, 3244, "gather"], ["Logger", 3086, 3237, "gather"], ["Angler", 3087, 3227, "gather"], ["Miner", 3286, 3368, "gather"], ["Miner", 3284, 3370, "gather"],
+    ],
+};
 
 const wobble = (value: number, share = 0.2) => value * (1 - share / 2 + Math.random() * share);
 
@@ -36,8 +41,11 @@ export function createMock(): NativePort {
     const query = new URLSearchParams(location.search);
     const wanted = query.get("world") ?? "stopped";
     let players = 0;
-    let bots = Number(query.get("bots") ?? 25);
-    let settings: Settings = { character: "Wayfarer", ownerPowers: true, tutorial: false, population: bots, xpRate: 1, heapMb: 1536, controls: defaultControls };
+    const each = Number(query.get("bots") ?? 25);
+    let folk: Population = { townsfolk: each, hunters: each, pkers: each };
+    const total = () => folk.townsfolk + folk.hunters + folk.pkers;
+    let bots = total();
+    let settings: Settings = { character: "Wayfarer", ownerPowers: true, tutorial: false, ...folk, xpRate: 1, heapMb: 1536, controls: defaultControls };
     let world: World = { state: "stopped" };
     let hasGameData = wanted !== "first" && wanted !== "downloading";
     let run = 0;
@@ -85,13 +93,21 @@ export function createMock(): NativePort {
         show({ trial: { state: "done", steps, index: steps.length - 1, target: steps.at(-1)!, phase: "measuring", progress: 1, rows, finishedAt: Date.now() } });
     }
 
-    const botList = (): Bot[] => Array.from({ length: bots }, (_, index) => {
-        const [name, x, y] = TRADES[index % TRADES.length];
-        return { username: `${name} ${1000 + ((index * 7919) % 9000)}`, at: { x: x + (index % 5), y: y + (index % 3) }, script: /Trader|Squire|Pilgrim|Knight|Scout/.test(name) ? "roam" : "gather", status: "running its script", error: null };
-    });
+    const botList = (): Bot[] => (Object.keys(FOLK) as (keyof Population)[]).flatMap((kind) => Array.from({ length: folk[kind] }, (_, index) => {
+        const [name, x, y, script, foe] = FOLK[kind][index % FOLK[kind].length];
+        return {
+            username: `${name} ${1000 + ((index * 7919) % 9000)}`, at: { x: x + (index % 5), y: y + (index % 3) }, script,
+            foe: foe ? { name: foe, player: /\d/.test(foe) } : null, status: "running its script", error: null,
+        };
+    }));
 
     function command(asked: Command) {
-        if (asked.cmd === "population") { bots = asked.count; setTimeout(() => show({ metrics: metricsFor(bots, players, 0) }), 700); }
+        if (asked.cmd === "population") {
+            const { cmd: _, ...counts } = asked;
+            folk = { ...folk, ...counts };
+            bots = total();
+            setTimeout(() => show({ metrics: metricsFor(bots, players, 0) }), 700);
+        }
         else if (asked.cmd === "bots") show({ bots: botList() });
         else if (asked.cmd === "trial") void trial(asked.steps);
         else show({ trial: { ...world.trial!, state: "cancelled" } });

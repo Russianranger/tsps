@@ -93,14 +93,16 @@ test("only marked lines are events", () => {
   assert.equal(parseEvent(`${PREFIX}not json`), null);
 });
 
+/** A world that has 25 bots of a kind of their own before the trial's. */
 function fakeHost({ slowPerBot = 1 } = {}) {
-  let target = 25;
+  let target = { mine: 25 };
   let bots = 25;
   const set = [];
   return {
     set,
-    population: () => ({ target, bots, step: 25 }),
-    setPopulation: async (count) => { set.push(count); target = count; bots = count; },
+    population: () => ({ target, bots }),
+    mixOf: (count) => ({ any: count }),
+    setPopulation: async (counts) => { set.push(counts); target = counts; bots = counts.any ?? counts.mine; },
     stats: () => ({ bots, players: 1, cpu: 0.1, tick: { count: 1, avg: 5 + bots * slowPerBot, p50: 5, p95: 5 + bots * slowPerBot, max: 10 + bots * slowPerBot, maxDrift: 0, late: 0 }, memory: { rss: 1, heapUsed: 1 } }),
     bots: () => [{ username: "Miner 1", error: bots ? "no rocks" : null }],
   };
@@ -114,7 +116,7 @@ test("a trial measures each step, puts the population back and saves its result"
   const result = await runTrial({ steps: [0, 25, 100], settleSeconds: 0.01, measureSeconds: 0.05, host, emit: (event) => events.push(event), saveTo });
   assert.equal(result.outcome, "done");
   assert.deepEqual(result.rows.map((row) => [row.target, row.verdict, row.failing]), [[0, "comfortable", 0], [25, "comfortable", 1], [100, "struggling", 1]]);
-  assert.deepEqual(host.set, [0, 25, 100, 25], "the population the world had comes back");
+  assert.deepEqual(host.set, [{ any: 0 }, { any: 25 }, { any: 100 }, { mine: 25 }], "the population the world had comes back");
   assert.equal(events.at(-1).state, "done");
   assert.equal(events.filter((event) => event.state === "row").length, 3);
   assert.equal(JSON.parse(fs.readFileSync(path.join(saveTo, fs.readdirSync(saveTo)[0]), "utf8")).rows.length, 3);
@@ -122,7 +124,6 @@ test("a trial measures each step, puts the population back and saves its result"
 
 test("a step is not measured before the last bot of the one before has left", async () => {
   const host = fakeHost({ slowPerBot: 1 });
-  await host.setPopulation(25);
   const settled = host.population;
   let held = 3; // hit in a fight a moment ago, so the world keeps them for a while
   host.population = () => ({ ...settled(), bots: settled().bots + (settled().bots === 0 && held > 0 ? held-- : 0) });
@@ -133,6 +134,16 @@ test("a step is not measured before the last bot of the one before has left", as
   assert.equal(events.find((event) => event.phase === "settling").bots, 0);
 });
 
+test("of many bots that die and come back, a few may be on their way", async () => {
+  const host = fakeHost();
+  const { population } = host;
+  host.population = () => ({ ...population(), bots: Math.round(population().bots * 0.96) });
+  const from = Date.now();
+  const { rows } = await runTrial({ steps: [100], settleSeconds: 0.01, measureSeconds: 0.02, host, emit() {} });
+  assert.equal(rows.length, 1);
+  assert.ok(Date.now() - from < 5_000, "it does not wait for the very last");
+});
+
 test("a cancelled trial stops at once and still puts the population back", async () => {
   const events = [];
   const host = fakeHost();
@@ -141,7 +152,7 @@ test("a cancelled trial stops at once and still puts the population back", async
   setTimeout(() => abort.abort(), 20);
   assert.equal((await running).outcome, "cancelled");
   assert.equal(events.at(-1).state, "cancelled");
-  assert.deepEqual(host.set, [50, 25]);
+  assert.deepEqual(host.set, [{ any: 50 }, { mine: 25 }]);
 });
 
 test("a trial refuses nonsense steps", async () => {

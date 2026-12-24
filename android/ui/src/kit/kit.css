@@ -197,6 +197,26 @@ h2 { font-weight: 600; font-size: 20px; line-height: 1.2; }
 .toggle[aria-checked="true"] .track { --face: #6b4d1d; }
 .toggle[aria-checked="true"] .knob { left: 32px; --face: var(--gold); --high: #ffdd93; --low: #a87525; }
 
+.stepper { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px auto; align-items: center; row-gap: 2px; }
+.stepper b { font-weight: 600; }
+.stepper output { text-align: center; font-weight: 600; font-size: 20px; }
+.stepper .hint { grid-column: 1 / -1; color: var(--ash); font-size: 16px; line-height: 1.25; }
+
+.stepper button {
+    appearance: none;
+    border: 0;
+    border-radius: 0;
+    width: 44px;
+    height: 38px;
+    padding: 0 0 5px;
+    color: var(--bone);
+    font: 600 26px/1 "Grenze", serif;
+    cursor: pointer;
+}
+
+.stepper button[aria-disabled="true"] { --face: #22313f; --high: #2b3b4a; --low: #1b2833; color: #65727c; cursor: default; }
+.stepper button:active:not([aria-disabled="true"]) { --high: var(--face); }
+
 /* ---- a controller's buttons ---- */
 
 .keycap { display: grid; place-items: center; flex: none; min-width: 58px; height: 30px; padding-bottom: 2px; font: 600 17px/1 "Grenze", serif; font-variant-numeric: lining-nums; }

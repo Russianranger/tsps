@@ -72,8 +72,17 @@ export interface Bot {
     username: string;
     at: { x: number; y: number };
     script: string | null;
+    /** Who or what it fights right now. */
+    foe: { name: string; player: boolean } | null;
     status: string | null;
     error: string | null;
+}
+
+/** How many bots of each kind. */
+export interface Population {
+    townsfolk: number;
+    hunters: number;
+    pkers: number;
 }
 
 export interface World {
@@ -85,7 +94,7 @@ export interface World {
     message?: string;
     ready?: { bootMs: number };
     metrics?: Metrics;
-    population?: { target: number; bots: number; problems: string[] };
+    population?: { target: Population; bots: number; problems: string[] };
     device?: DeviceSample;
     bots?: Bot[];
     trial?: Trial;
@@ -103,11 +112,10 @@ export interface Controls {
     invertCamera: boolean;
 }
 
-export interface Settings {
+export interface Settings extends Population {
     character: string;
     ownerPowers: boolean;
     tutorial: boolean;
-    population: number;
     xpRate: number;
     heapMb: number;
     controls: Controls;
@@ -131,7 +139,7 @@ export interface Hello {
 }
 
 export type Command =
-    | { cmd: "population"; count: number }
+    | ({ cmd: "population" } & Partial<Population>)
     | { cmd: "bots" }
     | { cmd: "trial"; steps: number[]; settleSeconds: number; measureSeconds: number }
     | { cmd: "trial-cancel" };

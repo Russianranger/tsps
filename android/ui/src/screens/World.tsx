@@ -25,8 +25,8 @@ function wording({ world, app, settings }: AppState): [title: string, text: stri
             }
         case "running": {
             if (trial?.state === "running") return ["On trial", `Step ${trial.index + 1} of ${trial.steps.length}: ${plural(trial.target, "bot", "bots")}`];
-            if (!metrics) return ["The town is up", "The townsfolk are on their way."];
-            const about = [metrics.bots && plural(metrics.bots, "townsperson", "townsfolk"), metrics.players && settings.character].filter(Boolean);
+            if (!metrics) return ["The town is up", "The gates are open."];
+            const about = [metrics.bots && plural(metrics.bots, "bot", "bots"), metrics.players && settings.character].filter(Boolean);
             const folk = !about.length ? "The streets are empty." : `${about.join(" and ")} ${metrics.bots + metrics.players === 1 ? "is" : "are"} about.`;
             return ["The town is up", `${folk} A tick takes ${Math.round(metrics.tick.avg)} of its 600\u00a0ms.`];
         }

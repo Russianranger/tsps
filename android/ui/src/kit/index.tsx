@@ -69,6 +69,40 @@ export function Choice<T extends string | number>({ name, hint, value, options, 
     );
 }
 
+interface StepperProps {
+    name: string;
+    hint?: string;
+    value: number;
+    step: number;
+    max: number;
+    onChange: (value: number) => void;
+    disabled?: boolean;
+    /** Names its buttons for tests, as `<action>-less` and `<action>-more`. */
+    action: string;
+}
+
+/** A number from 0 up, in steps. At either end its button stays where it is, so that a controller does not lose its place. */
+export function Stepper({ name, hint, value, step, max, onChange, disabled, action }: StepperProps) {
+    const id = useId();
+    const button = (to: number, label: string, mark: string, which: string) => (
+        <button
+            type="button" className="cut focusable" aria-label={label} aria-disabled={disabled || to < 0 || to > max} data-action={`${action}-${which}`}
+            onClick={() => !disabled && to >= 0 && to <= max && onChange(to)}
+        >
+            {mark}
+        </button>
+    );
+    return (
+        <div className="stepper" role="group" aria-labelledby={id}>
+            <b id={id}>{name}</b>
+            {button(value - step, "Fewer", "\u2212", "less")}
+            <output>{value}</output>
+            {button(value + step, "More", "+", "more")}
+            {hint && <span className="hint">{hint}</span>}
+        </div>
+    );
+}
+
 export function Toggle({ name, hint, on, onChange }: { name: string; hint?: string; on: boolean; onChange: (on: boolean) => void }) {
     return (
         <button type="button" role="switch" aria-checked={on} className="toggle focusable" onClick={() => onChange(!on)}>

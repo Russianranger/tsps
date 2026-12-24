@@ -93,7 +93,7 @@ main > header h1 {
 .page > .scroll.fill { overflow: auto; margin: -8px; padding: 8px; }
 
 .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; }
-.columns.lean-right { flex: 1; min-height: 0; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); }
+.columns.lean-right { flex: 1; min-height: 0; grid-template-columns: minmax(0, 6fr) minmax(0, 7fr); }
 .columns.lean-right > .fill { height: calc(100% - var(--u) * 2); }
 
 .bar-of-actions { display: flex; align-items: center; gap: 10px; }
@@ -132,5 +132,4 @@ main > header h1 {
     main > header { height: 54px; }
     main > header h1 { bottom: 8px; }
     .page { padding-top: 12px; }
-    .aside { display: none; }
 }

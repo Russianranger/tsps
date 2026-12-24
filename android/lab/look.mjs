@@ -43,7 +43,7 @@ try {
         const at = world.events.length;
         world.send({ cmd: "bots" });
         const { bots } = await world.waitFor((event) => event.type === "bots", 20_000, at);
-        say(`${name}: ${JSON.stringify(answer).slice(0, 80)} me ${health}; near: ${bots.filter((bot) => Math.max(Math.abs(bot.at.x - x), Math.abs(bot.at.y - y)) < 16).map((bot) => `${bot.username}${bot.foe ? ` > ${bot.foe}` : ""}`).join(", ")}`);
+        say(`${name}: ${JSON.stringify(answer).slice(0, 80)} me ${health}; near: ${bots.filter((bot) => Math.max(Math.abs(bot.at.x - x), Math.abs(bot.at.y - y)) < 16).map((bot) => `${bot.username}${bot.foe ? ` > ${bot.foe.name}` : ""}`).join(", ")}`);
     }
     // Where beginners lurk: does one attack a new character?
     await panel("/api/players/action?name=Wayfarer", { action: "teleport", x: 3238, y: 3552, z: 0 });

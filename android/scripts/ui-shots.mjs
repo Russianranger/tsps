@@ -20,8 +20,8 @@ fs.mkdirSync(shots, { recursive: true });
 const SIZES = { handheld: [731, 411, 2.625], upright: [390, 844, 3], small: [667, 360, 2] };
 const LOOKS = [
     ["first", "world=first"], ["stopped", "world=stopped"], ["downloading", "world=downloading"], ["starting", "world=starting"],
-    ["running", "world=running&bots=50"], ["stopping", "world=stopping"], ["failed", "world=failed"],
-    ["folk", "world=running&bots=25&screen=folk"], ["folk-stopped", "world=stopped&screen=folk"], ["trial-empty", "world=running&bots=25&screen=trial"],
+    ["running", "world=running&bots=25"], ["stopping", "world=stopping"], ["failed", "world=failed"],
+    ["bots", "world=running&screen=bots"], ["bots-none", "world=running&bots=0&screen=bots"], ["bots-stopped", "world=stopped&screen=bots"], ["trial-empty", "world=running&bots=25&screen=trial"],
     ["trial-running", "world=running&bots=50&screen=trial&trial=running"], ["trial-done", "world=running&bots=25&screen=trial&trial=done"],
     ["controls", "world=stopped&screen=controls"], ["controls-choosing", "world=stopped&screen=controls", '[data-button="l2"]'],
     ["log", "world=running&screen=log"], ["settings", "world=stopped&screen=settings"], ["licences", "world=stopped&screen=settings", '[data-action="licences"]'],
@@ -40,7 +40,7 @@ for (const [size, [width, height, deviceScaleFactor]] of Object.entries(SIZES)) 
         await new Promise((resolve) => setTimeout(resolve, name === "running" ? 3500 : 700));
         // Text that does not fit its box, and controls pushed off the screen.
         const lost = await page.evaluate(() => {
-            const shown = [...document.querySelectorAll("button, h1, h2, p, .hint, .name, td, th, input")].filter((each) => each.getClientRects().length);
+            const shown = [...document.querySelectorAll("button, h1, h2, p, b, .hint, .name, td, th, input")].filter((each) => each.getClientRects().length);
             return shown.filter((each) => {
                 const box = each.getBoundingClientRect();
                 const dialog = each.closest("[data-modal]");
