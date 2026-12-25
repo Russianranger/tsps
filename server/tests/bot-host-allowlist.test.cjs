@@ -32,6 +32,8 @@ const EVENTS = {
   "onCustomEvent:sdk:run-started": "bookkeeping: which script a player runs (the panel and the host's table)",
   "onCustomEvent:sdk:collect-scripts": "offers the script files of bot-scripts/ to the SDK (ScriptFiles.Bots.js): loading, no gameplay",
   "onCustomEvent:bots:control": "the control surface: ::bots, the panel and the agent MCP ask the host to act (the plan's or the operator's request)",
+  "onCustomEvent:player:can-answer": "says that nobody is there to answer for a bot, so offers (Teleother, a clan, a Slayer partner) leave it out",
+  "onCustomEvent:revenant-caves:counts-as-pvp": "a bot that dies to no player in the revenant caves keeps its grave, so bots don't stock the floor",
 };
 
 test("the host listens to the allowlisted events only: no combat, death, kill, item or hit hook", () => {
