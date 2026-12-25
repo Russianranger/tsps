@@ -3,11 +3,11 @@
 One app that holds the whole game: the server, its bots and the web client, on the device, without internet after
 the first start. It is built to answer one question first: how many bots does a handheld carry?
 
-Everything lives in `android/`. Outside it this branch adds [`android.yml`](../.github/workflows/android.yml) and its bots'
+Everything lives in `android/`. Outside it the app adds [`android.yml`](../.github/workflows/android.yml) and its bots'
 plans and scripts in [`server/plugins/bots`](../server/plugins/bots) with their tests. Of the server it changes a few lines
-only, so merging upstream stays easy: three tables that kept every bot who left in memory (`SkillingTimer.js`,
-`Wilderness.plugin.js`, `PlayerSession.ts`), and the search for a player by name, which every bot does hundreds of times a
-tick (`World.ts`).
+only, so merging upstream stays easy: two tables that kept every bot who left in memory (`SkillingTimer.js`,
+`Wilderness.plugin.js`), and the search for a player by name, which every bot does hundreds of times a tick (`World.ts`).
+The world is that of [RSPSApp/tsps](https://github.com/RSPSApp/tsps) as of 2026-12-25 (`a9932e7d`).
 
 ## Get the app
 
@@ -18,7 +18,8 @@ Download the APK from the [latest release](https://github.com/Russianranger/tsps
 Every push to `android-test-app` builds and tests the next version: open the latest **Android test app** run under Actions,
 download `TSPS-android-arm64` and unzip it.
 
-To publish a version, put its number and what is in it into [`release.md`](release.md) and push, before the code changes again.
+Releases come from `main`, which holds what is published. To publish a version that has passed, bring `main` up to it, put its
+number and what is in it into [`release.md`](release.md) and push that to `main`, before the code changes again.
 [`android-release.yml`](../.github/workflows/android-release.yml) takes the APK of that version's run as it is and makes the
 release; a later change of the text only changes the release's notes.
 

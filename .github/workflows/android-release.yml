@@ -1,10 +1,11 @@
 # Publishes a version of the Android app: android/release.md names it and says what is in it. The APK is not built again but
-# taken from that version's own run of "Android test app", so that people get what was tested and played.
+# taken from that version's own run of "Android test app", so that people get what was tested and played. Releases come from
+# main; the runs that build and test are those of android-test-app.
 name: Android release
 
 on:
   push:
-    branches: [android-test-app]
+    branches: [main]
     paths: [android/release.md, .github/workflows/android-release.yml]
 
 permissions:

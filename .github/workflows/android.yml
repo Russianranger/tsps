@@ -1,4 +1,4 @@
-# Builds and tests the Android app in android/ (see android/README.md). Runs on this branch only.
+# Builds and tests the Android app in android/ (see android/README.md). Runs for android-test-app, where the next version is made.
 name: Android test app
 
 on:
