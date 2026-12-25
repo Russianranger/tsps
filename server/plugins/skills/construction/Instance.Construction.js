@@ -260,7 +260,7 @@ class PlayerHouseInstance extends PrivateArea {
     // A walled window draws the curtain's wall decoration. Remove on that loc is Remove on the curtain.
     // Heraldic wall decorations and shields draw one of 16 crest locs; any of them is that piece.
     return buildable && (buildable.objectIds.includes(objectId) || furniture.displayObjectId === objectId
-      || (this.litBurners.has(furniture) && buildable.objectIds[0] + 1 === objectId)
+      || (this.litBurners.has(furniture) && this.furnitureObjectId(room, furniture, buildable) + 1 === objectId)
       || (CURTAIN_HOTSPOTS.has(furniture.hotspotKey) && CURTAIN_WALL_DECO[furniture.buildableKey] === objectId)
       || require("./Heraldry.Construction").isLoc(furniture.buildableKey, objectId)
       || require("./LeagueHall.Construction").isLoc(furniture.buildableKey, objectId)) ? furniture : null;
@@ -322,7 +322,8 @@ class PlayerHouseInstance extends PrivateArea {
     }
     // The cape on the hanger is saved beside `storage`, and would go with the gallery.
     if (furniture.mountedCape) return "Empty this storage before removing it.";
-    return require("./Menagerie.Construction").furnitureRemovalProblem(this.owner, furniture);
+    return require("./Menagerie.Construction").furnitureRemovalProblem(this.owner, furniture)
+      ?? require("./Menagerie.Construction").arenaFurnitureRemovalProblem(this.owner, furniture);
   }
 
   /** Whether there is money in the tip jars, which all show one balance (TipJar.Construction). */
@@ -523,6 +524,7 @@ class PlayerHouseInstance extends PrivateArea {
   /** Replays the current saved layout after a room edit. */
   rebuild(player, buildingMode) {
     this.buildingMode = buildingMode;
+    if (buildingMode) require("./Fireplaces.Construction").extinguishForBuildingMode(this);
     Trophies.refreshDisplays(this);
     // Remove old solid doors before the new scene installs its construction hotspots.
     if (buildingMode) this.refreshDoors();
@@ -564,9 +566,19 @@ class PlayerHouseInstance extends PrivateArea {
     player.moveTo(destination);
   }
 
-  /** Players may fight each other only inside one of the combat room's rings. */
+  /** Players may fight each other only inside one of the combat room's rings, or underground in PvP challenge mode. */
   canAttack(attacker, target) {
-    return CombatRings.canFight(attacker, target, this);
+    const ring = CombatRings.canFight(attacker, target, this);
+    return ring ?? Dungeon.canFightUnderground(attacker, target, this);
+  }
+
+  /** Dungeon guards hunt only while challenge or PvP challenge mode is on. */
+  npcAggression(player, npc) {
+    return Dungeon.npcAggression(this, npc);
+  }
+
+  npcAggressionOverride(player, npc) {
+    return Dungeon.npcAggressionOverride(this, npc);
   }
 
   /** Spells on a games room orb work the game instead of hitting it. */
@@ -838,6 +850,7 @@ class PlayerHouseInstance extends PrivateArea {
     for (const object of this.extraObjects) player.getPacketSender().sendObject(object);
     if (this.furnitureObjects.length) {
       for (const object of this.furnitureObjects) player.getPacketSender().sendObject(object);
+      require("./Nexus.Construction").applyLeftClickOp(player);
       return;
     }
     // A category chosen on the house save is drawn on every piece, including one saved plain.
@@ -852,7 +865,8 @@ class PlayerHouseInstance extends PrivateArea {
           for (const furniture of Object.values(room.furnitureByLocation ?? {})) {
             const buildable = Data.BUILDABLE_BY_KEY.get(furniture.buildableKey);
             if (!buildable || this.hiddenFurniture.has(furniture)) continue;
-            let objectId = (this.litBurners.get(furniture) ?? 0) > World.getProcessCycle() ? buildable.objectIds[0] + 1
+            let objectId = (this.litBurners.get(furniture) ?? 0) > World.getProcessCycle()
+              ? this.furnitureObjectId(room, furniture, buildable) + 1
               : this.furnitureObjectId(room, furniture, buildable);
             const local = this.rotatedFootprint(furniture.localX, furniture.localY, furniture.sourceObjectId, furniture.face, room.rotation);
             // The save keeps every curtain. One whose window is now a wall is drawn as that tier's
@@ -876,6 +890,7 @@ class PlayerHouseInstance extends PrivateArea {
         }
       }
     }
+    require("./Nexus.Construction").applyLeftClickOp(player);
   }
 
   /**

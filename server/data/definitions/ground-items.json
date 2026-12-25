@@ -74,7 +74,7 @@
   {"id":305,"location":{"x":2605,"y":3395,"z":0},"amt":1,"respawn":100,"members":true,"description":"UNDIFINED"},
   {"id":10006,"location":{"x":1509,"y":3416,"z":0},"amt":1,"respawn":100,"description":"Lands End"},
   {"id":10006,"location":{"x":3324,"y":2742,"z":0},"amt":1,"respawn":100,"members":true,"description":"UNDIFINED"},
-  {"id":21,"location":{"x":2613,"y":9639,"z":0},"amt":1,"respawn":100,"members":true,"description":"UNDIFINED"},
+  {"id":21,"location":{"x":2613,"y":9639,"z":0},"amt":1,"respawn":91,"members":true,"description":"UNDIFINED"},
   {"id":1217,"location":{"x":3180,"y":3824,"z":0},"amt":1,"respawn":1200,"members":true,"description":"Wilderness"},
   {"id":1327,"location":{"x":2572,"y":3284,"z":1},"amt":1,"respawn":1500,"members":true,"description":"UNDIFINED"},
   {"id":24774,"location":{"x":3596,"y":3388,"z":0},"amt":1,"respawn":100,"members":true,"description":"Darkmeyer"},
@@ -2697,5 +2697,9 @@
   {"id":8990,"location":{"x":3817,"y":2953,"z":0},"amt":1,"respawn":100,"members":true,"description":"OSRS Wiki: Brewin' guide (unobtainable item) — [[Trouble Brewing]]"},
   {"id":8990,"location":{"x":3811,"y":2953,"z":0},"amt":1,"respawn":100,"members":true,"description":"OSRS Wiki: Brewin' guide (unobtainable item) — [[Trouble Brewing]]"},
   {"id":4529,"location":{"x":1700,"y":3272,"z":0},"amt":1,"respawn":100,"members":true,"description":"OSRS Wiki: Candle lantern — North-east of [[Twilight Temple]]"},
-  {"id":1965,"location":{"x":1645,"y":3284,"z":0},"amt":1,"respawn":100,"members":true,"description":"OSRS Wiki: Cabbage — [[Salvager Overlook]] - east tower ({{FloorNumber|uk=0}})"}
+  {"id":1965,"location":{"x":1645,"y":3284,"z":0},"amt":1,"respawn":100,"members":true,"description":"OSRS Wiki: Cabbage — [[Salvager Overlook]] - east tower ({{FloorNumber|uk=0}})"},
+  {"id":31251,"location":{"x":3172,"y":2428,"z":0},"amt":1,"respawn":100,"members":true,"description":"OSRS Wiki: Broken hasta (tortugan) — [[The Summer Shore]] - [[Elder Blunn]]'s house"},
+  {"id":31253,"location":{"x":3168,"y":2399,"z":0},"amt":1,"respawn":100,"members":true,"description":"OSRS Wiki: Fossilised skull (tortugan) — [[The Summer Shore]] - [[Elder Coco]]'s house"},
+  {"id":31252,"location":{"x":3167,"y":2423,"z":0},"amt":1,"respawn":100,"members":true,"description":"OSRS Wiki: Spirit angler headband (tortugan) — [[The Summer Shore]] - [[Elder Krill]]'s house"},
+  {"id":31254,"location":{"x":3133,"y":2413,"z":1},"amt":1,"respawn":100,"members":true,"description":"OSRS Wiki: Tankard (tortugan) — [[The Summer Shore]] - westernmost house ({{FloorNumber|uk=1}})"}
 ]

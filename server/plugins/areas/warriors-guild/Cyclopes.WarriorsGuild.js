@@ -8,6 +8,7 @@
  */
 const Guild = require("./Common.WarriorsGuild");
 const Animator = require("./Animator.WarriorsGuild");
+const { died } = require("../../world/Landing");
 
 const ENTRY_TOKENS = 100;
 const TOKENS_PER_MINUTE = 10;
@@ -236,7 +237,9 @@ function climbLadder({ player, location }) {
   const ladder = [LADDER_DOWN, LADDER_UP].find(({ at }) => location.x === at[0] && location.y === at[1] && location.z === at[2]);
   if (!ladder) return false;
   player.performAnimation(new Guild.core.Animation(ladder.animation));
-  Guild.later(player, 1, () => player.moveTo(Guild.tile(...ladder.to)));
+  Guild.later(player, 1, () => {
+    if (!died(player)) player.moveTo(Guild.tile(...ladder.to));
+  });
 }
 
 function basementUnlocked(player) {
@@ -436,7 +439,7 @@ function resumeRoom({ player }) {
 function dropDefenders({ player, npc, npcId, drops }) {
   const top = TOP_CYCLOPES.has(npcId);
   if (!top && !BASEMENT_CYCLOPES.has(npcId)) return;
-  // The exported table lists every defender as a plain drop; which one drops depends on the killer.
+  // The exported table lists every defender; which one drops depends on the killer.
   for (let i = drops.length - 1; i >= 0; i--) if (TIERS.has(drops[i].itemId)) drops.splice(i, 1);
   const state = inside.get(player);
   if (!state || state.room !== (top ? "top" : "basement") || npc.getLocation().getZ() !== player.getLocation().getZ()) return;

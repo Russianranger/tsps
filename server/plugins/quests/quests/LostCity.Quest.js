@@ -40,6 +40,8 @@ module.exports = function registerLostCityQuest(api) {
   const { registerQuest, startTranscript, questStartMessage } = require("../QuestRuntime");
 
   const PAGE = "Lost City";
+  const TALK_PAGES = new Set([PAGE, "Cave monk", "Warrior (Lost City)"]);
+  const LINES = require("../lostcity/data/lines.json").lines;
 
   const ARCHER_NPC_ID = NpcIdentifiers.ARCHER;
   const WARRIOR_NPC_ID = NpcIdentifiers.WARRIOR;
@@ -84,6 +86,9 @@ module.exports = function registerLostCityQuest(api) {
 
   const LEPRECHAUN_TREE_LOC_ID = ObjectIdentifiers.TREE_12;
   const DRAMEN_TREE_LOC_ID = ObjectIdentifiers.DRAMEN_TREE;
+  /** What opens the way to Zanaris when wielded: the Lunar staff is "an enhanced dramen staff" and does it too (Wiki, Lunar staff). */
+  const ZANARIS_STAFF_ITEM_IDS = new Set([DRAMEN_STAFF_ITEM_ID, ItemIdentifiers.LUNAR_STAFF]);
+  const wieldsZanarisStaff = (player) => ZANARIS_STAFF_ITEM_IDS.has(player.getEquipment().get(Equipment.WEAPON_SLOT)?.getId?.());
   const ZANARIS_DOOR_LOC_ID = ObjectIdentifiers.DOOR_72;
   // Clue scroll (easy) - Dance in the shack in Lumbridge Swamp (cache row 2104).
   const SHACK_CLUE_SCROLL_ITEM_ID = ItemIdentifiers.CLUE_SCROLL_EASY__69;
@@ -93,6 +98,7 @@ module.exports = function registerLostCityQuest(api) {
 
   const SHAMUS_TILE = { x: 3139, y: 3211, z: 0 };
   const TREE_SPIRIT_TILE = { x: 2860, y: 9737, z: 0 };
+  const SPIRIT_FIRST_BLOW_TICKS = 3;
   const ZANARIS_TILE = { x: 2452, y: 4473, z: 0 };
   const SHED_ENTRY_TILE = new Location(3202, 3169, 0);
   const SHED_INNER_TILE = new Location(3203, 3169, 0);
@@ -177,48 +183,59 @@ module.exports = function registerLostCityQuest(api) {
     || player.getEquipment().get(Equipment.WEAPON_SLOT)?.getId?.() === id);
   const woodcuttingLevel = (player) => player.getSkillManager().getCurrentLevel(Skill.WOODCUTTING);
 
+  /**
+   * The journal from the start to completion, line by line as live sent it (rsprox.com f4478f73c7bc4581a3e045833ec148e6
+   * t140, t179, t924, t951, t987 and t1406).
+   */
+  const JOURNAL_FOUND_OUT = [
+    "<str>According to one of the adventurers in Lumbridge Swamp <str>the",
+    "<str>entrance to Zanaris is somewhere around there.",
+  ];
+  const JOURNAL_LEPRECHAUN_FOUND = [...JOURNAL_FOUND_OUT, "<str>I found a Leprechaun hiding in a nearby tree."];
+  const JOURNAL_SPIRIT_DEFEATED = [
+    ...JOURNAL_LEPRECHAUN_FOUND,
+    "<str>He told me that the entrance to Zanaris is in the shed in",
+    "<str><str>Lumbridge swamp but only if I am carrying a Dramen Staff.",
+    "<str>The Dramen Tree was guarded by a powerful Tree Spirit.",
+  ];
+  const JOURNAL_STAFF_MADE = [...JOURNAL_SPIRIT_DEFEATED, "<str>I cut a branch from the tree and crafted a Dramen Staff."];
+  const JOURNAL = {
+    [STAGE_STARTED]: [
+      ...JOURNAL_FOUND_OUT,
+      "<col=000080>Apparently there is a <col=800000>leprechaun<col=000080> hiding in a <col=800000>tree<col=000080> nearby <col=000080>who",
+      "<col=000080>can tell me how to enter the <col=800000>Lost City of Zanaris",
+    ],
+    [STAGE_SPOKEN_SHAMUS]: [
+      ...JOURNAL_LEPRECHAUN_FOUND,
+      "<col=000080>He told me that the entrance to <col=800000>Zanaris<col=000080> is in the <col=800000>shed<col=000080> in",
+      "<col=000080><col=800000>Lumbridge swamp<col=000080> but only if I am carrying a <col=800000>Dramen Staff",
+      "<col=000080>I can find a <col=800000>Dramen Tree<col=000080> in a cave on <col=800000>Entrana<col=000080> somewhere",
+    ],
+    [STAGE_SPIRIT_DEFEATED]: [
+      ...JOURNAL_SPIRIT_DEFEATED,
+      "<col=000080>With the <col=800000>Spirit<col=000080> defeated I can cut a <col=800000>branch<col=000080> from the tree",
+    ],
+    [STAGE_TREE_CHOPPED]: [
+      ...JOURNAL_SPIRIT_DEFEATED,
+      "<col=000080>I should <col=800000>craft<col=000080> the <col=800000>branch<col=000080> from the tree into a <col=800000>staff",
+    ],
+    [STAGE_STAFF_MADE]: [
+      ...JOURNAL_STAFF_MADE,
+      "<col=000080>I should enter <col=800000>Zanaris<col=000080> by going to the <col=800000>shed<col=000080> in <col=800000>Lumbridge",
+      "<col=800000><col=800000>Swamp<col=000080> while keeping the <col=800000>Dramen staff<col=000080> with me",
+    ],
+    [STAGE_COMPLETE]: [
+      ...JOURNAL_STAFF_MADE,
+      "<str>With the mystical Dramen Staff in my possession I was <str>able to",
+      "<str>enter Zanaris through the shed in Lumbridge swamp.",
+      "",
+      "<col=ff0000>QUEST COMPLETE!",
+    ],
+  };
+
   function buildJournal(player, questHandle) {
     const stage = questHandle.getStage(player);
-    if (stage >= STAGE_COMPLETE) {
-      return [
-        "<str>An adventurer revealed that a leprechaun knows the way to Zanaris.</str>",
-        "<str>I entered Zanaris through the swamp shed.</str>",
-        "",
-        "<col=ff0000>QUEST COMPLETE!</col>",
-      ];
-    }
-    if (stage >= STAGE_STAFF_MADE) {
-      return [
-        "<str>I made a Dramen staff.</str>",
-        "I should wield it and enter the <col=800000>shed in Lumbridge Swamp</col>.",
-      ];
-    }
-    if (stage >= STAGE_TREE_CHOPPED) {
-      return [
-        "<str>I defeated the Tree spirit and cut a Dramen branch.</str>",
-        "I should carve the branch into a staff with a <col=800000>knife</col>.",
-      ];
-    }
-    if (stage >= STAGE_SPIRIT_DEFEATED) {
-      return [
-        "<str>I defeated the Tree spirit.</str>",
-        "I can now cut a <col=800000>Dramen branch</col> from the tree.",
-      ];
-    }
-    if (stage >= STAGE_SPOKEN_SHAMUS) {
-      return [
-        "<str>An adventurer revealed that a leprechaun knows the way to Zanaris.</str>",
-        "Shamus told me to obtain a branch from the <col=800000>Dramen tree</col>",
-        "beneath Entrana.",
-      ];
-    }
-    if (stage >= STAGE_STARTED) {
-      return [
-        "<str>An adventurer revealed that a leprechaun knows the way to Zanaris.</str>",
-        "I should chop the unusual <col=800000>trees</col> near the swamp camp",
-        "to find him.",
-      ];
-    }
+    if (stage >= STAGE_STARTED) return JOURNAL[Math.min(stage, STAGE_COMPLETE)];
     return [
       "I can start this quest by speaking to the <col=800000>adventurers</col>",
       "in Lumbridge Swamp.",
@@ -323,6 +340,15 @@ module.exports = function registerLostCityQuest(api) {
     };
   }
 
+  /** Live's chat animation for the line (lostcity/data/lines.json). */
+  function animateLine(request) {
+    if (!TALK_PAGES.has(request.playing?.page)) return;
+    const { step } = request;
+    const speaker = typeof step.player === "string" ? "player" : step.speaker ?? request.definition?.getName?.();
+    const animation = LINES[`${speaker}|${String(step.player ?? step.npc ?? step.text).replace(/\s+/g, " ")}`];
+    if (Number.isInteger(animation)) request.expression = animation;
+  }
+
   function handleTreeSpiritDeath({ killer, npcId, npc }) {
     if (npcId !== TREE_SPIRIT_NPC_ID || !killer) return;
     const state = spawnedByPlayer.get(killer);
@@ -392,6 +418,7 @@ module.exports = function registerLostCityQuest(api) {
     }
     if (stage === STAGE_SPOKEN_SHAMUS) {
       // RSProx 106212/106217: the spirit is added at 2860,9737 shouting this overhead; no game message.
+      const waiting = trackedNpc(player, "spirit");
       const spirit = spawnTrackedNpc(player, "spirit", {
         id: TREE_SPIRIT_NPC_ID,
         ...TREE_SPIRIT_TILE,
@@ -399,6 +426,14 @@ module.exports = function registerLostCityQuest(api) {
         ownerOnly: true,
       });
       spirit?.forceChat("You must defeat me before touching the tree!");
+      // It comes for the player the tick after it appears, from behind the tree too, where ordinary aggression has no
+      // line of sight, and strikes on the third tick at the soonest (rsprox.com 577cff7c3c554709a8a85bb1017992dc
+      // t2505-2508; 4f8a1d720ffe42c292355240a8c97880 t4083-4086 with the player beside it from the start). It takes the
+      // straight way: with the player south of the tree it stops behind it until they move out to the side
+      // (f4478f73c7bc4581a3e045833ec148e6 t817-820).
+      const combat = spirit?.getCombat?.();
+      if (combat && !waiting) combat.setAttackDelay(SPIRIT_FIRST_BLOW_TICKS);
+      if (combat && combat.getTarget() !== player) combat.attack(player);
       event.handled = true;
       return;
     }
@@ -511,7 +546,7 @@ module.exports = function registerLostCityQuest(api) {
         const valid = player.isRegistered?.() !== false && (player.getHitpoints?.() ?? 1) > 0
           && (player.getPrivateArea?.() ?? null) === privateArea
           && (teleportSerial === undefined || player.getTeleportSerial?.() === teleportSerial)
-          && (!requiresStaff || player.getEquipment().get(Equipment.WEAPON_SLOT)?.getId?.() === DRAMEN_STAFF_ITEM_ID);
+          && (!requiresStaff || wieldsZanarisStaff(player));
         if (!valid) {
           this.stop();
           return;
@@ -568,7 +603,7 @@ module.exports = function registerLostCityQuest(api) {
     const { player } = event;
     // From inside the shed Open always lets the player out as an ordinary pass-through door.
     if (player.getLocation().getX() >= SHED_ENTRY_TILE.getX()) return;
-    const staffWielded = player.getEquipment().get(Equipment.WEAPON_SLOT)?.getId?.() === DRAMEN_STAFF_ITEM_ID;
+    const staffWielded = wieldsZanarisStaff(player);
     const stage = quest.getStage(player);
     const diary = eliteLumbridgeDiary(player);
     const staffAccess = staffWielded && stage >= STAGE_STAFF_MADE;
@@ -610,7 +645,7 @@ module.exports = function registerLostCityQuest(api) {
     const z = source.z ?? source.getZ?.();
     // Inside the shed the gate keeps its own routing so Open walks the player out.
     if (x >= SHED_ENTRY_TILE.getX()) return;
-    const staffWielded = player.getEquipment().get(Equipment.WEAPON_SLOT)?.getId?.() === DRAMEN_STAFF_ITEM_ID;
+    const staffWielded = wieldsZanarisStaff(player);
     const diary = eliteLumbridgeDiary(player);
     if (!staffWielded && !diary) return;
     event.operateBeforeMovement = z === SHED_ENTRY_TILE.getZ()
@@ -694,6 +729,7 @@ module.exports = function registerLostCityQuest(api) {
     rewardOrder: ["other", "xp"],
     otherRewards: ["Access to Zanaris"],
     buildJournal,
+    journalAsSent: true, // JOURNAL has live's own colour tags
     onReward: grantCompletionXp,
   });
 
@@ -711,4 +747,5 @@ module.exports = function registerLostCityQuest(api) {
   api.onObjectInteraction(handleDramenTreeChop);
   api.onCustomEvent("door:toggle", handleZanarisDoor);
   api.onItemOnItem(handleStaffCraft);
+  api.onCustomEvent("npc-dialogue:line", animateLine);
 };

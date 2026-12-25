@@ -45,6 +45,9 @@ back to the caller. Leave a request alone when your plugin does not own the acti
   onboarding. Emit `account:creation-complete` with `{ player }` after releasing your modal.
   Tutorial Island, the welcome screen, and tutorial-off Ironman setup then resume normally.
   Honor `account:skip-onboarding` for clients such as the headless agent.
+- `player:input` { player, packet, handled } comes first for every packet of a player in the world, whatever its kind;
+  `handled` drops it. A view of another place (`plugins/world/ViewLock.js`) uses it to take nothing but what ends the view.
+  For a scene's clicks use `holdSceneClicks` (`QuestScenes.js`).
 - Use `player:before-movement-input` to intercept keyboard movement before other controllers see
   it. The request contains `player`, `packet`, and `handled`. Set `handled` to true to suppress
   downstream dispatch. `api.core.NATIVE_CLIENT_ATTRIBUTE` identifies clients that need stock
@@ -259,6 +262,9 @@ api.onCustomEvent("slayer:assignment", (request) => {
   `event.handled`), and the emitter reads it straight after.
 - The emitter owns the event name and payload shape; the listener owns the handler. Adding
   a new cross-plugin interaction means a new event name, not new `PluginManager` surface.
+- Before a plugin asks another player something (an invitation, a challenge, a window to accept), it emits
+  `player:can-answer` `{ player, canAnswer: true }` and refuses when `canAnswer` comes back false. The bots
+  plugin answers for bots, so no other plugin checks for one there.
 
 ## Turning plugins on and off
 

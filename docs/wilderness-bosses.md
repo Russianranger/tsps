@@ -71,7 +71,7 @@ As the Wiki gives it for the three main bosses (the singles lairs follow the sam
 - Up to 10 players get drops, the top damagers. Each rolls the boss's table, with quantities scaled to their share of the damage, at least 25% of the solo amount; an Ironman under 7% of the damage gets 5%.
 - Uniques are decided per kill: one roll of the unique section, given to one of those players chosen by share. The pet is rolled for each of them, kept as likely as their share.
 - The top damager gets big bones and the fee discount; the others bones.
-- Captured message order, four ticks into the death: "Your Artio kill count is: <col=ff0000>N</col>.", the discount, then the drops, announced to everyone in the lair: "<col=005f00>Name received a drop: 12,000 x Coins</col> <col=106f10>(Artio)</col>" (bones without the boss's name).
+- Captured message order, four ticks into the death: "Your Artio kill count is: <col=ff0000>N</col>.", the discount, then the drops, announced to everyone in the lair: "<col=005f00>Name received a drop: 12,000 x Coins</col> <col=106f10>(Artio)</col>" (bones without the boss's name). A Slayer key or enchantment is its owner's alone ([slayer.md](slayer.md)).
 - **Kill counts:** everyone rewarded gets the kill. Callisto's, Venenatis's and Vet'ion's counts are Combat Achievements' (`"combat-achievements:kill"`, so it tells the count before any task it finishes, and Peek reads it); the singles bosses keep their own, sent in varps 3761-3763 (`total_artio_kills`...), and each of their kills also counts for the main boss's Combat Achievements, as the Wiki says.
 - NpcDrops hands such a kill over through `"npc-drops:claim"`; each share is rolled with `"npc-drops:roll-table"` (now with an `entryFilter`), announced as the player's own `"npc-drops:roll"` (collection log, saves, Ironman) and placed with `"npc-drops:place"`.
 
@@ -195,7 +195,7 @@ From the Wiki only: no rsprox recording has a piece inspected or two pieces used
 - `"wilderness:rules"` (Wilderness plugin): its area rules, for an area of its own on PvP ground.
 - `"npc-drops:claim"`, `"npc-drops:place"` and `entryFilter`/`npc` on `"npc-drops:roll-table"` (NpcDrops).
 - NPC flags: `"combat:no-regen"` keeps an NPC from healing 10% a tick after 20 seconds unattacked (Vet'ion's immune phases would otherwise undo the fight).
-- Single combat: an always-multi NPC (a boss's hellhound or spiderling) no longer ties up whoever it fights, so a player a hound is biting may still attack its master in a singles lair, and nobody else may.
+- Single combat: an always-multi NPC (a boss's hellhound or spiderling) no longer ties up whoever it fights, so a player a hound is biting may still attack its master in a singles lair, and nobody else may. Nor do its hits on their way to them (a chaotic death spawn's shot).
 - Client: a plane-1 tile drawn from plane 0 (tile flag 8) is click-tested only where it is drawn. Callisto's Den and Hunter's End have an invisible (0xff00ff) layer above the floor that caught every click a tile off.
 - The old core `Vetion`, `Venenatis` and `VetionHellhound` classes and their combat methods were never used and are gone; so is the old Callisto plugin. The Chaos Elemental, Chaos Fanatic, Crazy archaeologist and King Black Dragon plugins now take core classes from `api.core` (their fights are unchanged).
 

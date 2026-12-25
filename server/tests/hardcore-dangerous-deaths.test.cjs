@@ -21,6 +21,7 @@ const { PluginManager: PM } = require("../dist/plugins/PluginManager");
 const { ClientConnection } = require("../dist/net/NetworkBuilder");
 const { World } = require("../dist/game/World");
 const { GameConstants } = require("../dist/game/GameConstants");
+const openDeathScreen = require("./helpers/death-screen.cjs");
 const minigame = (file) => require(`../plugins/minigames/${file}`);
 
 const REVOKED = "You have fallen as a Hardcore Ironman, your Hardcore status has been revoked.";
@@ -121,6 +122,14 @@ function die({ player }) {
   return died.get(player);
 }
 
+/** What the Items Kept on Death screen says here (docs/items-kept-on-death.md, "The message over the items"). */
+function screenSays({ player }) {
+  const { message } = openDeathScreen(PM, player);
+  player.getPacketSender().sendInterfaceRemoval();
+  return message;
+}
+const SAFE_AREA = "You're in a <col=ff0000>safe area</col>.<br>If you die you will keep all the items you brought with you.";
+
 const has = (player) => LOAD.filter((id) => player.getInventory().getAmount(id) === 1).length;
 const graveOf = (player) => player.getAttribute("gravestones:grave")?.items?.length ?? 0;
 
@@ -133,6 +142,7 @@ const DANGEROUS = {
   "The Blood Moon Rises' theatre rooms": { at: [3663, 3219, 0], enter: bloodMoon },
   "the Tombs of Amascut": { at: [3550, 5280, 0], enter: tombs },
   "the Fractured Archive": { at: [4128, 5559, 0], enter: archive },
+  "the Blood Moon Rises' Wyrd fight": { at: [3541, 3257, 0], enter: (_t, who) => bloodMoonFight(who, { stage: 90, step: "4G5OZg" }) },
 };
 
 async function gauntlet(player, corrupted) {
@@ -191,6 +201,7 @@ for (const [place, { at, enter }] of Object.entries(DANGEROUS)) {
   test(`a death in ${place} ends Hardcore status`, async (t) => {
     const who = hardcore(t, at);
     await enter(t, who);
+    assert.equal(screenSays(who), "", "not called a safe area");
     const event = die(who);
     assert.equal(event.itemsLost, false, "the content takes the items itself");
     assert.equal(modeOf(who.player), "ironman");
@@ -205,7 +216,6 @@ for (const [place, { at, enter }] of Object.entries(DANGEROUS)) {
  */
 const CALLED_OFF = {
   "the Sotfa Forest": { stage: 50, step: "OD8Uux", wakes: null },
-  "the Wyrd fight": { stage: 90, step: "4G5OZg", wakes: [3506, 9838, 0] },
   "the last fight with Lowerniel Drakan": { stage: 100, step: "t7FMNM", wakes: [2507, 7383, 0] },
 };
 
@@ -229,6 +239,7 @@ function bloodMoonFight({ player }, { stage, step }) {
 function calledOff(t, who, fight) {
   const area = bloodMoonFight(who, fight);
   const { player } = who;
+  assert.equal(screenSays(who), "", "not called a safe area");
   const emit = PM.emitCustomEvent;
   const events = [];
   const mock = t.mock.method(PM, "emitCustomEvent", (name, event) => {
@@ -300,6 +311,7 @@ test("a death in the Chambers of Xeric leaves Hardcore status alone", (t) => {
   raid.start();
   ticks(1);
   t.after(() => { raid.destroy("empty"); Parties.disband(party); });
+  assert.equal(screenSays(who), SAFE_AREA);
   const event = die(who);
   assert.equal(event.itemsLost, false);
   assert.equal(modeOf(player), "hardcore");
@@ -309,11 +321,12 @@ test("a death in the Chambers of Xeric leaves Hardcore status alone", (t) => {
 test("a death in the Knight Waves leaves a Hardcore Ironman's status alone, and costs a Hardcore group a life", (t) => {
   const Waves = require("../plugins/minigames/knightwaves/Common.KnightWaves");
   t.mock.method(Waves, "kingsRansomComplete", () => true);
-  const inside = Waves.SPAWN;
+  const Room = require("../plugins/minigames/knightwaves/Room.KnightWaves");
   const record = hardcoreGroup(t);
   for (const [mode, lives] of [["hardcore", 2], ["group-hardcore", 1]]) {
-    const who = hardcore(t, [inside.x, inside.y, Waves.ROOM.z], mode);
-    assert.ok(Waves.inRoom(who.player), "in the room");
+    const who = hardcore(t, Waves.OUTSIDE, mode);
+    assert.ok(Room.enterRoom(who.player), "in the room");
+    assert.equal(screenSays(who), SAFE_AREA);
     const event = die(who);
     assert.equal(event.itemsLost, false);
     assert.equal(modeOf(who.player), mode);
@@ -324,13 +337,16 @@ test("a death in the Knight Waves leaves a Hardcore Ironman's status alone, and 
 
 test("a death in the TzHaar Fight Pit leaves Hardcore status alone", (t) => {
   const who = hardcore(t, [2399, 5160, 0]);
+  assert.equal(screenSays(who), SAFE_AREA);
   const event = die(who);
   assert.equal(event.itemsLost, false);
   assert.equal(modeOf(who.player), "hardcore");
+  assert.equal(has(who.player), LOAD.length);
 });
 
 test("an ordinary death ends Hardcore status", (t) => {
   const who = hardcore(t, [3222, 3218, 0]);
+  assert.equal(screenSays(who), "");
   const event = die(who);
   assert.equal(event.itemsLost, true);
   assert.equal(modeOf(who.player), "ironman");

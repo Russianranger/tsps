@@ -117,6 +117,10 @@ const CAPTURE_CONFIRMED_UNIDENTIFIED = new Map([
   // The cabbage in the Salvager Overlook's east tower (CAPTURE_CONFIRMED_TILES).
   ["Cabbage:1645:3285:0", { id:1965, respawn:100 }],
 ]);
+// Rows the Wiki gives no timer because the item is never taken: a hook refuses it. They get 100, as UNTIMED_SPAWN_RESPAWNS does, which
+// nothing uses. The Summer Shore's keepsakes (SummerShoreKeepsakes.plugin.js): recordings show the first three on these tiles
+// (rsprox 235/00939, 235/03456); the tankard is the Wiki's alone.
+const NEVER_TAKEN = new Set(["31251:3172:2428:0", "31252:3167:2423:0", "31253:3168:2399:0", "31254:3133:2413:1"]);
 // Rows the Wiki lists on an item's ordinary page where recordings show a look-alike of it with its own id, on every one of
 // these tiles and never the ordinary item. The row and the legacy definition both take the recorded id.
 // Meiyerditch's buckets, which can't be taken (MeiyerditchBuckets.plugin.js): 4 to 75 recordings a tile, rsprox 243/923787 has all.
@@ -154,9 +158,13 @@ const CAPTURE_CONFIRMED_TILES = new Map([
 ]);
 // Respawn timers that a live recording measures where the infobox says 100 (a normal-world recording
 // beats the Wiki, docs/quests/clock-tower/README.md): in rsprox 242/912009 the blue cog taken at tick 11143
-// is back at 11234 and the rat poison taken at 11377 is back at 11468, 91 ticks each. The black, red and
-// white cogs have no measured pair and keep the infobox timer.
+// is back at 11234 and the rat poison taken at 11377 is back at 11468, 91 ticks each. Other worlds took 85 to 95
+// ticks, the two a tick apart at most in any one run (presumably scaled with the players online). The black cog's 91 is
+// inferred: no recording times it in the world of the 91s, but it took the blue one's number in both that do time it, 89
+// in rsprox.com 36efc1fd9cb24b5da3ae15375a5dbe61 (ticks 604-693, blue 481-570) and 94 in d26d02cf88f94aa1a61b1f17e6565043
+// (ticks 1031-1125, blue 914-1008). The red and white cogs have no measured pair and keep the infobox timer.
 const CAPTURE_CONFIRMED_RESPAWNS = new Map([
+  ["21:2613:9639:0", 91],
   ["22:2574:9633:0", 91],
   ["24:2564:9662:0", 91],
 ]);
@@ -367,8 +375,11 @@ export async function loadProjectedMapAreas() {
   }));
 }
 
-/** A row whose version recordings settle, with that version's id and timer; any other row, or one held for more, as it is. */
+/** A row whose version recordings settle, or whose item is never taken, with that version's id and timer; any other row, or one held for more, as it is. */
 function withConfirmedVersion(row) {
+  if (NEVER_TAKEN.has(rowKey(row)) && row.unresolved_reasons.join() === "missing-positive-infobox-respawn") {
+    return { ...row, infobox_respawn_ticks: 100, unresolved_reasons: [] };
+  }
   if (!row.unresolved_reasons.includes("ambiguous-item-id")) return row;
   const key = [row.page,row.x,row.y,row.plane].join(":");
   const unidentified = CAPTURE_CONFIRMED_UNIDENTIFIED.get(key);

@@ -58,15 +58,30 @@ function sincePlayerCombat(player) {
  * PvP world's ground and Bounty Hunter's arena keep their own rule. Outside the Wilderness, a player who was hit again
  * there (a late arrow) never dies a PvM death here.
  */
-function deathBegan({ player, killer }) {
+function deathBegan(api, { player, killer }) {
   const hit = hits.get(player);
   forget({ player });
+  settle(api, player, killer, hit);
+}
+
+/**
+ * Whether a player's kill here goes by the ground alone. A mode where every place outside the Wilderness is PvP ground
+ * (`everywhere`: permanent Deadman) doesn't make this one special: there too, who left the Wilderness has the 30 seconds.
+ */
+function groundDecides(api, player, killer) {
+  if (!core.PlayerDeathTask.isPvpDeath(player, killer)) return false;
+  const ground = { player, location: player.getLocation(), level: null, everywhere: false };
+  api.emitCustomEvent("player-death:pvp-ground", ground);
+  return !ground.everywhere;
+}
+
+function settle(api, player, killer, hit) {
   if (!killer || killer === player) return;
   if (onWildernessMap(player)) {
     if (sincePlayerCombat(player) > WINDOW_TICKS) deaths.set(player, "pvm");
     return;
   }
-  if (!hit || core.PlayerDeathTask.isPvpDeath(player, killer)) return;
+  if (!hit || groundDecides(api, player, killer)) return;
   const since = core.World.getProcessCycle() - hit.tick;
   if (!hit.over && since <= WINDOW_TICKS) deaths.set(player, "pvp");
   else if (player.getCombat().ticksSinceAttackedByPlayer() >= since) deaths.set(player, "pvm");
@@ -74,6 +89,15 @@ function deathBegan({ player, killer }) {
 
 function forget({ player }) {
   hits.delete(player);
+  deaths.delete(player);
+}
+
+/** `player-death:preview-began` and `-over`: the same for a death that is only asked about (PlayerDeathTask.wouldBePvpKill). */
+function previewBegan(api, { player, killer }) {
+  settle(api, player, killer, hits.get(player));
+}
+
+function previewOver({ player }) {
   deaths.delete(player);
 }
 
@@ -105,7 +129,9 @@ module.exports = function attachEscapeDeath(api) {
   api.onCustomEvent(core.Bank.OPENED_EVENT, endWindow);
   api.onCustomEvent("bank:deposit-box-deposited", endWindow);
   api.onCustomEvent("skills:current-level-changed", hitpointsChanged);
-  api.onCustomEvent("player:death-began", deathBegan);
+  api.onCustomEvent("player:death-began", deathBegan.bind(null, api));
+  api.onCustomEvent("player-death:preview-began", previewBegan.bind(null, api));
+  api.onCustomEvent("player-death:preview-over", previewOver);
   api.onCustomEvent("player-death:pvp-ground", claimPvpGround);
   api.onCustomEvent("player-death:treat-as-pvm", treatAsPvm);
   api.onCustomEvent("loot-keys:eligible-kill", allowLootKeys);

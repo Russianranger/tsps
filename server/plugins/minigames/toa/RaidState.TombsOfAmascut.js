@@ -270,6 +270,9 @@ class Room {
   /** Called as a player leaves the raid from this room (a crystal, a teleport, a logout): undo what the room holds on them. */
   onPlayerLeave(_player) {}
 
+  /** A member who can do no more in this room for now: dead, or logged out without an escape crystal. */
+  onPlayerOut(_player) {}
+
   /**
    * The music this room plays, asked through the raid area's `getMusicTrack` once a tick: a track id
    * from the cache, or null to leave the area's own ambience (`toa_ambience`) playing. A room with a
@@ -418,6 +421,11 @@ class Room {
     return Math.floor(base * this.damageFactor());
   }
 
+  /** What a protection prayer lets through (0-1) of an attack in its style: `through` of it, and 10% more under Quiet Prayers. */
+  throughPrayer(through = 0) {
+    return Math.min(1, through + (this.settings.isActive("QUIET_PRAYERS") ? 0.1 : 0));
+  }
+
   /**
    * A boss attack in one style: accuracy rolls as normal and damage is capped at `maxHit`
    * (scaled for raid and path level). The matching protection prayer lets through
@@ -429,8 +437,7 @@ class Room {
     const hit = new PendingHit(npc, target, method, delay);
     CombatFactory.applyStyleDamage(hit, scale ? this.maxHit(baseMaxHit) : baseMaxHit, { bypassProtectionPrayer: true });
     if (prayable && target.isPlayer?.() && Shared.isProtected(target, style)) {
-      const through = Math.min(1, prayerMultiplier + (this.settings.isActive("QUIET_PRAYERS") ? 0.1 : 0));
-      hit.multiplyRolls(through);
+      hit.multiplyRolls(this.throughPrayer(prayerMultiplier));
     }
     return hit;
   }
@@ -1187,6 +1194,7 @@ class Raid {
     const username = player.getUsername();
     if (encounter && !crystal && !member.ghost) this.countDeath(player, member, room);
     if (crystal) room?.onPlayerLeave(player);
+    else room?.onPlayerOut(player);
     this.players = this.players.filter((other) => other !== player);
     if (crystal) {
       this.departedPoints += this.lootPoints(player);
@@ -1247,12 +1255,20 @@ class Raid {
       else this.revive(player);
       room.onPlayerRejoin(player);
     }
-    this.sendHud(player);
     this.refreshHudNames();
     this.refreshHudStates();
     player.sendMessage("You rejoin your party in the Tombs of Amascut.");
     if (died) diedAway(player, noted);
     return true;
+  }
+
+  /**
+   * What a member back from a logout sees of the raid. A login's game window is sent after `rejoin`, and again as they
+   * press Play on the welcome screen: it closes the HUD and has every side tab, also those a ghost doesn't have.
+   */
+  showAfterLogin(player) {
+    this.sendHud(player);
+    if (this.member(player).ghost) this.closeGhostTabs(player);
   }
 
   /** A member who logged out won't come back: like anyone who left, they have no loot, but their points count. */
@@ -1456,10 +1472,14 @@ class Raid {
     player.setNpcTransformationId(NpcIdentifiers.GHOST_51);
     player.setUntargetable(true);
     player.getCombat().reset();
-    // A ghost has no inventory or worn equipment tabs until it's revived (OpenRune).
-    const sender = player.getPacketSender();
-    for (const { uid } of GHOST_TABS) sender.closeSubInterface(uid);
+    this.roomFor(player)?.onPlayerOut(player);
+    this.closeGhostTabs(player);
     this.refreshHudStates();
+  }
+
+  /** A ghost has no inventory or worn equipment tabs until it's revived (OpenRune). */
+  closeGhostTabs(player) {
+    for (const { uid } of GHOST_TABS) player.getPacketSender().closeSubInterface(uid);
   }
 
   revive(player) {

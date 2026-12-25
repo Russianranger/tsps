@@ -119,7 +119,7 @@ An account can own several characters ([character slots](../../docs/character-sl
 | `league:areas` | `{ player } -> { league, areas: [the league's area ids], unlocked: [area ids], next: { slot, tasks } \| null, available }` | Area unlocks |
 | `league:area-at` | `{ x, y, player \| league, orBase? } -> { area: id \| null, name }` (`orBase`: the cache's areas for a league without its own) | Area unlocks |
 | `construction:starter-house` | `{ player, location } -> { location }` (the town's name a bought starter house is in: the league data's `house`, Brimhaven for Raging Echoes and Aldarin for Demonic Pacts) | Construction asks; Area unlocks answers |
-| `league:near-bank` | `{ player, distance? } -> { near }` (a bank loc or banker within `distance`, Shattered Relics' `bank.distance` unless given) | LeagueMode (NearBank) |
+| `league:near-bank` | `{ player, distance? } -> { near }` (a bank loc or banker within `distance`, Shattered Relics' `bank.distance` unless given; a player or a banker on a boat's deck is where the boat is) | LeagueMode (NearBank) |
 | `league:teleport-cast` | `{ player } -> { cast: { steps, lockTick, landTick } \| null }` (the league's area-teleport cast, `teleportCast`) | Area unlocks |
 | `league:relic-triggered` | `{ player, relic }` when a once-in-a-while relic fires (Undying Retribution, Last Stand) | Relics emits |
 | `player:death-announce` | `{ player }` on a death's respawn tick, just before "Oh dear, you are dead!" (also when a plugin says its own line) (core, PlayerDeathTask) | Last Stand listens |
@@ -158,6 +158,7 @@ relics are the first askers; nothing changes when nobody answers):
 | `cooking:cooked`, `smithing:bar-for-ore`, `crafting:cut-gem`, `fletching:shafts` | Cooking, Smelting, Gems, Fletching | lookups: what a raw item, ore, uncut gem or log turns into and the XP |
 | `hunter:catch-chance`, `hunter:rewards`, `hunter:lure-interval`, `hunter:jar-kept` | Hunter | `{ player, npcId, chance }` in the shared roll; `{ player, kind, npcId, rewards, xp }` for a trap's catch; `{ player, kind, ticks }` between an idle trap's looks; `{ player, kept }` for an impling jar |
 | `thieving:loot`, `thieving:done`, `thieving:deplete-stall`, `thieving:stall-watch`; `pouchLimit` and `alwaysSucceeds` on `thieving:pickpocket-target` | Thieving | `{ player, npc, target, loot }` before the loot is handed over; `{ player, kind, npc \| object, succeeded, again }` after a pickpocket or theft (again repeats the click a tick later, while neither the player nor the NPC has moved); `{ player, object, handled }` before a stall empties; `thieving:stall-watch` `{ player, object, unseen }` before a theft's guard and owner check (`unseen` skips it) |
+| `revenant-caves:counts-as-pvp` | Revenant Caves | `{ player, pvp }` as a player dies in the caves: false makes it a PvM death with a grave, as in every league and for a bot (the bots plugin) |
 | `revenant-caves:fee`, `agility:mark-overlevel` | Revenant Caves, Agility | `{ player, fee }` before the entry fee is read; `{ player, applies }` when a lap's mark chance would be cut for out-levelling |
 | `thieving:roll` | Thieving locks, doors, chests, safes, the blackjack, Pyramid Plunder | `{ player, success }` after the roll; content may force it |
 | `agility:roll`, `agility:lap-reward`, `agility:mark`, `agility:mark-chance`, `agility:mark-taken` | Agility | `{ player, objectId, success }` after the obstacle roll; `{ player, course, count, xp }` before a lap is recorded; `{ player, location, items }` as a mark spawns; `{ player, course, chance }` before a lap's mark roll (after the overlevel cut); `{ player, course, completesLap, items }` as a course's own mark is picked up (with room for it): `completesLap` finishes a lap of that course, `items` go to the inventory (the floor when full) |
@@ -195,6 +196,7 @@ relics are the first askers; nothing changes when nobody answers):
 | `league:fragments-changed` | LeagueMode (Fragments) | `{ player }` after Equip, Unequip or Unequip all changes the fragment slots |
 | `cox:completed`, `mess:served`, `pets:morph-unlocked`, `magic:thrall-summoned` | Chambers of Xeric, The Mess, Pets (metamorphic/sanguine dust), Arceuus thralls | `{ player, challenge, solo, ticks, inTime }` per raider of a finished raid; `{ player, dish }` per serving; `{ player, itemId }` (the dust used); `{ player, npcId }` per thrall resurrected. Shattered Relics' tasks read them |
 | `woodcutting:nest-chance`, `woodcutting:nest-drop` | Woodcutting | `{ player, multiplier }`: a bird nest `multiplier` times as likely; `{ player, itemId, handled }` before a nest falls (handled: a listener took it) |
+| `woodcutting:roll-nest` | Woodcutting | `{ player, chance, position }`: rolls a bird nest for a tree another plugin cuts (Animal Magnetism's undead trees), at that chance and on that tile; the two events above apply |
 | `woodcutting:clue-nest` | Woodcutting (clue nests) | `{ player }` after a clue nest, or a scroll box and its empty nest, falls |
 | `farming:open-seed-vault` | Farming (the guild's seed vault) | `{ player, opened }`: the vault's menu from anywhere, behind the Bank PIN as at the guild |
 | `miscellania:rules` | Managing Miscellania | `{ player, ruler, royalTrouble, payMultiplier, outputMultiplier, approval, visiting }`: who rules the kingdom (the quests), what the workers' pay costs, how much they gather (clues as rolled), an approval held fixed, whether a catch-up away from the islands counts as a visit |
@@ -711,7 +713,7 @@ rule from the Wiki's Shattered Relics pages. They draw only for league type 3 (v
   Deeper Pockets doubles the loot through `thieving:loot`'s new `multiplier`, which Thieving's
   own handover multiplies with the rogue outfit's (a pouch's coins come directly; a clue never twice). Hot On The Trail gives
   the Wiki's tier of scroll box for the log lit (`firemaking:success`, and `league:log-burnt` for
-  Slash & Burn's logs) while the clue capacity allows another (`treasure-trails:can-receive`); logs
+  Slash & Burn's logs; Woodsman's and Infernal Gathering's burnt logs send it for the Burn tasks only) while the clue capacity allows another (`treasure-trails:can-receive`); logs
   the league predates give none (ours), and Wintertodt's bruma roots and kindling, fed to its
   brazier rather than lit, never do here. Golden Brick Road puts its coins beside a mark of grace
   (`agility:mark`). Grave Robber raises a coffin's hallowed marks, the Grand Hallowed Coffin's too
@@ -1153,7 +1155,7 @@ These relics have their effects (`leaguerelics/*.LeagueRelics.js`, numbers in th
   chance roll; the stall's level and inventory refusals stay); every other Thieving chance roll (blackjacking, H.A.M.
   trapdoor and cells, picklock and soul chests, locked, Ardougne Castle, Yanille dungeon and Port Sarim jail doors and
   the Chaos Druid Tower trap, Rogues' Den lobby safes, Fossil Island underwater searches, the Tombs of Amascut lobby
-  sack, the Abyss eyes, player-owned house dungeon door picks, dairy cow cowbells, Hallowed Sepulchre coffins, the Chambers of
+  sack, the Abyss eyes, player-owned house dungeon door picks, dairy cow cowbells, Dorgesh-Kaan's wire machine, Hallowed Sepulchre coffins, the Chambers of
   Xeric thieving chests, house robbery searches, Pyramid Plunder urns, doors, spear traps and chest swarms) asks `thieving:roll` (not the Rogues' Den maze
   safes or rolls inside quests); the Werewolf course goes through the
   Agility plugin's roll so it always succeeds; the Brimhaven Agility Arena's traps (darts, blades, spikes, pads)
@@ -1286,16 +1288,19 @@ Animal Wrangler's Hunter and cooking ones) do not.
   (227/00067 to 00090, about 120 shop opens) show the cache's shop_main_init (script 1074) drawing a
   "Noted items" / "Toggle" button on `shopmain:note_button` (300:17) through script 2461, with the server's
   `if_setevents shopmain:note_button 1..10 [OP1]`. The script draws it only when its relic check (scripts
-  2288 and 3697, relic structs 1131 and 4716) finds the relic in the cache's league relic varps; this
-  server's relics are its own catalog or Grid Master's perks, which that check cannot see, so the server
-  runs script 2461 itself, with the button's events, each time a holder's shop interface is sent
+  2288 and 3697, relic structs 1131 and 4716) finds the relic in the cache's league relic varps; a
+  league's relics are this server's own catalog, which that check cannot see (Grid Master's perks it can), so the
+  server runs script 2461 itself, with the button's events, each time a holder's shop interface is sent
   (`shop:interface-drawn`: on opening and on every refresh, whose re-sent interface clears the client's
   events on it). Varbit `league_shop_noted_items_disabled` (17300),
   0 to start, is the state; a click flips it and says "You will now <col=ff3045>receive items in noted
   form</col> when buying from select shops." (on) or "You will <col=ff3045>no longer receive items in
   noted form</col> when buying from select shops." (off), then redraws the button with script 2460
   (227/00070 ticks 13406 and 13416), and the character keeps it. Which shops note
-  stays the relics' rule (coin shops; live says "select shops" and names none).
+  stays the relics' rule (coin shops; live says "select shops" and names none). Omnishops draw the same button
+  (`omnishop_main:note_button_layer`) where the client sees the relic itself, so on Grid Master; live enables
+  its op on opening (rsprox 821, 3276). No recording clicks it there or shows it change a purchase (the one bought,
+  aldarium, is always sold noted), so there it only flips the setting.
 - **Automatic alchemy and the spellbook tab:** only a clicked cast switches the side panel to the
   spellbook (`toplevel_sidebutton_switch` 6); Golden God's automatic recasts leave the open tab alone
   (Leagues V recordings 227/00075 and 00086: every switch within 3 ticks of a clicked cast, none in the
@@ -1557,6 +1562,8 @@ Tier 1 counts once the character chose its first relic.
   Ironman loot, broken items and components all take the PvM branch and the lost items go to a gravestone; the league
   answers `gravestones:grave-location` for that death with the tile the player respawns on (`league:respawn-tile`: the
   `respawn-point:location` tile, or the league home when that area is locked), so the grave moves to the respawn point. PvM deaths and other worlds are unchanged.
+  The Items Kept on Death screen puts the same question with `preview` true, and so opens on that PvM death; Trailblazer
+  Reloaded, whose PvP deaths there lose nothing, answers it then too.
   A Wilderness death more than 30 seconds after the last fight with a player is a PvM one in every league
   ([items kept on death](../../docs/items-kept-on-death.md#long-after-the-last-fight)): the grave stays where the player died.
 - **Closed minigames** (Leagues II, IV, V and VI, always): Nightmare Zone, Last Man Standing and Bounty Hunter answer
@@ -2791,7 +2798,9 @@ animation and the completing flower also blooms. See [Vale Totems](../../docs/va
     is no use of it).
   - Crafting runes: a combination rune (Mist, Dust, Mud, Smoke, Steam, Lava), and 200 / 2500 essence
     whatever the rune. That is the new `rc-essence` kind, counting `runecrafting:success`'s `rolls` (a
-    combination craft its `runeAmount`, the essence it bound).
+    combination craft its `bound`, the essence that became runes). `exceptRunes` names runes the task does not
+    take: Demonic Pacts' 2500 says "Aether runes do not work". Its "Craft 100 Aether runes" is a `produce`, and its
+    combination rune can be an aether or a sunfire rune (Wiki).
   - The churn's butter: `produce`.
   - A piece of Crystal armour: CrystalSinging's new `crystal-singing:sung` { itemId, amount }. It is not
     `skills:produced`, which production relics would double.
@@ -3494,7 +3503,22 @@ reported by the Colosseum and the Gauntlet.
 Some content makes an item without a skill's make-X loop and says so with `items:made` { player, itemId,
 amount }. It is not `skills:produced`, which production relics add to. Its makers: `SunfireWine.RalosRise.js`,
 `Saturate.ImbuedHeart.js`, `MagicFang.plugin.js`, `CelestialRing.ShootingStars.js` (the signet),
-`DragonShields.Smithing.js` and the divine rune pouch in `Items.TombsOfAmascut.js`.
+`DragonShields.Smithing.js`, the divine rune pouch in `Items.TombsOfAmascut.js`, Animal Wrangler's cooked catch
+(`AnimalWrangler.LeagueRelics.js`), the juniper charcoal emptied from a furnace (`Charcoal.Farming.js`), dynamite and its pot
+(`Dynamite.Firemaking.js`), and the bars and cooked fish of Infernal Gathering's pickaxe and harpoon
+(`InfernalGathering.LeagueRelics.js`, with Endless Harvest's extras). The tools' burnt logs are sent as
+`league:log-burnt` { player, itemId, amount, tasks: true }, as Woodsman's are, for the Burn tasks. The 5 November 2020
+update (Update:Revenant_Cave_Tweaks_and_Leagues_II_Fixes) made the cook, smelt and burn tasks track progress when the
+Trailblazer harpoon, axe or pickaxe effect triggers, and the 2020 relic page says the same; Reloaded carries it over (ours).
+The same update names "any of the standard Infernal tools", so the infernal axe, pickaxe and harpoon tell the tasks too, though
+they destroy what they process: the log burnt (`league:log-burnt`), the bar the ore would have made (`smithing:bar-for-ore`) and the
+cooked fish (`cooking:cooked`), each `items:made` of one. Raging Echoes' Lumberjack (burnt logs) and Power Miner (smelted bars)
+tell them as the Echo harpoon does (rsprox 227/910440 and 227/910486), and the Echo axe's burnt maple log moves the Burn task
+in rsprox 234/3275 (tick 5802); no recording shows the Echo pickaxe on a Smelt task (ours). The infernal axe's
+`league:log-burnt` carries `source: "infernal"`, which Hot On The Trail skips: the Wiki gives scroll boxes to logs burned when
+Firemaking and by Slash & Burn (ours for the axe). The only listener of `items:made` is the task counter, and the only other
+listener of `league:log-burnt` is that fragment. In Trailblazer
+(2020) tin ore becomes the bronze bar (the relic page), which no later league's page says (`tinBronzeLeagues`).
 
 - "Create 100 Jugs of Blessed Sunfire Wine" (leagues 5 and 6) counts each jug of sunfire wine as it is made, and
   not its blessing: the varbit `league_task_create_jugs_of_blessed_sunfire_wine` goes up on the tick of each jug
@@ -3506,4 +3530,4 @@ amount }. It is not `skills:produced`, which production relics add to. Its maker
 - "Catch a wild kebbit", "Catch a Pyre fox" and the sunlight and moonlight antelope tasks count the catch
   (`hunt`), not the raw meat, which no event names.
 - No trigger can fire yet for these, since nothing on the server makes the item: the Catherby and Ghorrock
-  teleport tablets, dynamite, juniper charcoal and the silklined herb sack.
+  teleport tablets and the silklined herb sack.

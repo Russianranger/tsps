@@ -5,6 +5,7 @@
  * Wiki: "No external gear or supplies can be used in the challenges, and no experience can be gained in them."
  */
 const Common = require("./Common.PeteKayer");
+const Talk = require("./Talk.PeteKayer");
 const { createStash, closeWindows } = require("../belongings/Stash.Belongings");
 const { besideInventory, hold, takeOut } = require("../../interface/WindowItems");
 const { shutRemoteSupplies } = require("../../interface/RemoteSupplies");
@@ -12,7 +13,8 @@ const { shutRemoteSupplies } = require("../../interface/RemoteSupplies");
 const { data } = Common;
 const STASH_KEY = "pete-kayer:stash";
 const SCOREBOARD = "pvptut_scoreboard_ui";
-const SCOREBOARD_SLOT = "toplevel_osrs_stretch:pvp_icons";
+/** Ends short of the side panel and the minimap, which the scoreboard doesn't keep clear of by itself. */
+const SCOREBOARD_SLOT = "toplevel_osrs_stretch:overlay_hud";
 const NO_CHALLENGE = -1;
 const PETE_REACH = 5;
 /** The client's own maximum for the health orb in a challenge (orbs_update_health). */
@@ -27,9 +29,12 @@ const PROTECTED_SHARE = 0.6;
 /** modified_stats' third value, as pvptut_get_modified_stat_level reads it. */
 const RAISE = 0;
 const LOWER = 1;
+const SOUTH = 6;
 
 const stash = createStash({ source: Common, attribute: STASH_KEY, keepEffects: true });
 const sessions = new Map();
+/** The opponents a player fights as if they were players. */
+const opponents = new WeakSet();
 let ArenaClass = null;
 
 const sessionOf = (player) => sessions.get(player) ?? null;
@@ -122,12 +127,12 @@ function giveStats(player, row) {
   BonusManager.update(player);
 }
 
-/** The row's own kit, worn and carried, back in its slots. Anything there that isn't the challenge's stays put. */
-function giveKit(session) {
+/** A kit (the row's own, or `items`), worn and carried, back in its slots. Anything there that isn't the challenge's stays put. */
+function giveKit(session, items = session.row.items) {
   const { player, row } = session;
   const { BonusManager, Flag, Item, WeaponInterfaceManager } = Common.core;
   session.handsOut ??= new Set(row.items.map(([, , id]) => id));
-  for (const [inventory, slot, id, amount] of row.items) {
+  for (const [inventory, slot, id, amount] of items) {
     const container = inventory === WORN ? player.getEquipment() : player.getInventory();
     const held = container.getItems()[slot]?.getId() ?? -1;
     if (held <= 0 || session.handsOut.has(held)) container.setItem(slot, new Item(id, amount));
@@ -139,12 +144,24 @@ function giveKit(session) {
   player.getUpdateFlag().flag(Flag.APPEARANCE);
 }
 
+/** Another kit in place of the one they have: what the challenge handed out before goes, wherever they put it. */
+function swapKit(session, items) {
+  const { player, handsOut } = session;
+  const { Item } = Common.core;
+  takeBack(player, handsOut);
+  const worn = player.getEquipment();
+  worn.getItems().forEach((item, slot) => {
+    if (handsOut.has(item?.getId())) worn.setItem(slot, new Item(-1, 0));
+  });
+  giveKit(session, items);
+}
+
 /** Starts a challenge; `begin(session)` puts its opponents in. */
 function start(player, row, begin) {
   if (sessionOf(player) || stash.stashed(player)) return null;
   const { PrayerHandler, CacheDefinitions } = Common.core;
   const area = new (arenaClass())(player);
-  const session = { player, row, area, npcs: new Set(), tick: 0, over: false, onEnd: null };
+  const session = { player, row, area, npcs: new Set(), tick: 0, over: false };
   sessions.set(player, session);
   player.getCombat().reset();
   PrayerHandler.deactivatePrayers(player);
@@ -172,13 +189,14 @@ function every(session) {
         return;
       }
       session.tick++;
+      Talk.closing(session);
       session.process?.(session);
     }
   })());
 }
 
 /** `tile` is one of the template's ([x, y]), or a location in this copy. */
-function spawn(session, npcId, tile, face) {
+function spawn(session, npcId, tile, face = SOUTH) {
   const at = Array.isArray(tile) ? session.area.at(tile) : tile;
   const npc = Common.api.spawnNpc({ id: npcId, x: at.getX(), y: at.getY(), z: 0, wanderRadius: 0, owner: session.player, ownerOnly: true, face });
   if (!npc) return null;
@@ -186,6 +204,30 @@ function spawn(session, npcId, tile, face) {
   session.area.add(npc);
   session.npcs.add(npc);
   return npc;
+}
+
+/** Someone to fight, by the cache's name for him. He doesn't hit back by himself, and his prayers work as a player's. */
+function opponent(session, name, tile) {
+  const npc = spawn(session, Common.core.CacheDefinitions.getNpcId(name), tile);
+  npc.setFlag("combat:no-retaliate", true);
+  opponents.add(npc);
+  return npc;
+}
+
+/** Pete: "your protection prayers will only reduce damage by 40%", and so do theirs; a monster's would block the hit. */
+function asBetweenPlayers({ target, hit: dealt }) {
+  if (opponents.has(target)) dealt.setProtectionShare(PROTECTED_SHARE);
+}
+
+/** Nor does one die the way a monster does, with its drops and kill counts. */
+function noMonstersDeath(event) {
+  if (opponents.has(event.npc)) event.preventDeath = true;
+}
+
+function ancientMagicks(player) {
+  const { ANCIENT } = Common.core.MagicSpellbook;
+  player.setSpellbook(ANCIENT);
+  player.getPacketSender().sendTabInterface(6, ANCIENT.getInterfaceId());
 }
 
 function despawn(session, npc) {
@@ -219,6 +261,11 @@ function mend(npc) {
   if (npc.getHitpoints() < full) npc.setHitpoints(full);
 }
 
+/** Whether someone at a tile of the arena can take that step. */
+function free({ area }, at, dx, dy) {
+  return Common.core.RegionManager.canMove(at.getX(), at.getY(), at.getX() + dx, at.getY() + dy, at.getZ(), 1, 1, area);
+}
+
 /** Beside and not under: how close a sparring partner wants the player before they begin. */
 function beside(player, npc) {
   if (!npc?.isRegistered()) return false;
@@ -233,6 +280,21 @@ function neverDie(event) {
   if (!session) return;
   event.preventDeath = true;
   session.fallen = true;
+}
+
+/** The Items Kept on Death screen: a safe area. */
+function deathNotice(notice) {
+  if (sessionOf(notice.player)) notice.safe = true;
+}
+
+/**
+ * Where nobody strikes the player there is nothing to start over for. But they aren't to be stuck at 0 hitpoints
+ * either, where the server takes no clicks.
+ */
+function recover(session) {
+  if (!session.fallen) return;
+  session.fallen = false;
+  refill(session.player);
 }
 
 /** What a fight leaves on a player, cleared before their own hitpoints come back: a reset keeps the hits still queued. */
@@ -258,10 +320,11 @@ function onTheGround(player, area) {
  * What came into the emptied inventory from outside is the player's own, so it leaves with them, also from the arena's
  * ground (`left`). What the challenge itself hands out (`session.handsOut`, item ids) does not.
  */
-function gainedItems(player, handsOut, left) {
+function gainedItems(player, handsOut, left, saving = false) {
   // Guide prices takes items out of the inventory while it is open; a logout keeps what no longer fits beside it.
+  // Only a save asks what else holds the player's items: finish has closed the windows, and a quest keeps what it holds.
   const inWindows = [];
-  Common.api.emitCustomEvent("persistence:window-items", { player, items: inWindows });
+  if (saving) Common.api.emitCustomEvent("persistence:window-items", { player, items: inWindows });
   return [...player.getInventory().getItems(), ...player.getEquipment().getItems(), ...inWindows, ...besideInventory(player), ...left]
     .filter((item) => item?.getId() > 0 && item.getAmount() > 0 && !handsOut?.has(item.getId()))
     .map((item) => item.clone());
@@ -296,9 +359,8 @@ function finish(player, left) {
   stash.restore(player);
   handBack(player, gained);
   sendActive(player, NO_CHALLENGE);
-  Common.api.emitCustomEvent("pvp-icons:remount", { player });
+  player.getPacketSender().closeSubInterface(Common.core.CacheDefinitions.getComponentId(SCOREBOARD_SLOT));
   session.area.destroy();
-  session.onEnd?.(session);
 }
 
 /** Leaves the challenge for Pete's side. The move comes first, so anything dropped for want of room lands there. */
@@ -348,6 +410,11 @@ function kitRunes(cost) {
   cost.items = cost.items.map((item) => (handsOut.has(copies.get(item.getId())) ? new Item(copies.get(item.getId()), item.getAmount()) : item));
 }
 
+/** What a challenge lends can be worn at any level: Gear Switching has armour that needs Defence, and leaves the player's as it is. */
+function anyLevel(query) {
+  if (sessionOf(query.wearer)?.handsOut?.has(query.definition.getId())) query.waived = true;
+}
+
 /** Nor to turn into coins: a league relic or perk can cast High Level Alchemy without the runes that are held outside. */
 function noAlchemy(policy) {
   if (sessionOf(policy.player)) policy.allowed = false;
@@ -356,22 +423,26 @@ function noAlchemy(policy) {
 /** STASH_KEY itself is never saved: the save has nothing that only this plugin could give back. */
 function snapshot({ player, save }) {
   const session = sessionOf(player);
-  if (session) stash.snapshot(player, save, { exit: data.exit, gained: gainedItems(player, session.handsOut, onTheGround(player, session.area)) });
+  if (session) stash.snapshot(player, save, { exit: data.exit, gained: gainedItems(player, session.handsOut, onTheGround(player, session.area), true) });
 }
 
 function attachSession(api) {
   api.onCustomEvent("persistence:snapshot", snapshot);
   api.onCanGainExperience(noExperience);
   api.onPlayerBeforeDeath(neverDie);
+  api.onPlayerDealtDamage(asBetweenPlayers);
+  api.onNpcBeforeDeath(noMonstersDeath);
+  api.onCustomEvent("items-kept-on-death:notice", deathNotice);
   api.onCanShop(noShops);
   api.onCanBank(noBanking);
   api.onCanBankItem(noBanking);
   api.onCanTrade(noTrading);
   api.onCustomEvent("magic:alchemy-policy", noAlchemy);
   api.onCustomEvent("magic:spell-cost", kitRunes);
+  api.onCustomEvent("equipment:skill-requirement", anyLevel);
   shutRemoteSupplies(api, (player) => sessionOf(player) !== null);
   api.onNpcInteraction("Pete Kayer", { "Quick-exit": leaveChallenge, "Talk-to": talkInside });
 }
 
-module.exports = { attachSession, besidePete, start, end, spawn, despawn,
-  giveKit, hit, refill, mend, beside, sessionOf, stashed: stash.stashed };
+module.exports = { attachSession, besidePete, start, end, spawn, opponent, despawn,
+  giveKit, swapKit, ancientMagicks, hit, refill, recover, mend, free, beside, sessionOf, stashed: stash.stashed };

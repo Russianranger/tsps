@@ -1,5 +1,6 @@
 import { CrossFloor } from "../../../game/CrossFloor";
 import { World } from "../../../game/World";
+import { CombatSpell } from "../../../game/content/combat/magic/CombatSpell";
 import { CombatSpells } from "../../../game/content/combat/magic/CombatSpells";
 import { EffectSpells } from "../../../game/content/combat/magic/EffectSpells";
 import { Spell } from "../../../game/content/combat/magic/Spell";
@@ -46,7 +47,7 @@ export class NPCOptionPacketListener {
       }
       trace("ACCEPTED attack", npc);
       if (PluginManager.emitNpcAttackOption({ player, npc, npcId: npc.getContentId(player), clickType, handled: false })) return;
-      if (player.getCombat?.().getAutocastSpell?.() != null) player.getCombat().setCastSpell(null);
+      player.getCombat().setCastSpell?.(null); // a cast still waiting for the cooldown: this click replaces it
       player.getCombat().attack(npc);
       return;
     }
@@ -78,7 +79,7 @@ export class NPCOptionPacketListener {
         npc.setMobileInteraction?.(player);
         npc.setPositionToFace?.(player.getLocation());
       }
-    }, routeEvent.range, routeEvent.ignoreProjectileClip === true, false, routeEvent.range,
+    }, routeEvent.range, routeEvent.ignoreProjectileClip === true, false, undefined,
     routeEvent.reachDiagonal === true);
   }
 
@@ -199,7 +200,10 @@ export class NPCOptionPacketListener {
     // Only a CombatSpell may enter Combat.castSpellOn: an effect spell has no hits/maximumHit, so
     // the combat method would throw on it. Utility spells stay on the scripted route, which also
     // rejects them when no plugin takes the cast.
-    const allowed = !!combatSpell && (areaPermission ?? !!npc.getCurrentDefinition?.(player)?.isAttackable?.());
+    // A plugin whose scene answers a combat spell on an attackable NPC sets `scripted`, and its spell-on-NPC hook gets the cast.
+    const route = { player, npc, spell, spellId, scripted: false };
+    if (combatSpell && areaPermission !== false) PluginManager.emitCustomEvent("magic:npc-spell-route", route);
+    const allowed = !!combatSpell && !route.scripted && (areaPermission ?? !!npc.getCurrentDefinition?.(player)?.isAttackable?.());
     if (!allowed) {
       if (BoatManager.rootLocation(player).getZ() !== BoatManager.rootLocation(npc).getZ()) return false;
       player.getMovementQueue().reset();
@@ -268,6 +272,7 @@ export class NPCOptionPacketListener {
         const sound = spell.castSound();
         if (sound) Sounds.sendSound(player, sound);
         spell.startCast(player, npc);
+        if (spell instanceof CombatSpell) spell.launchUnrolledProjectile(player);
         const experience = Number(spell.baseExperience()) || 0;
         if (experience > 0) player.getSkillManager().addExperiences(Skill.MAGIC, experience);
         return true;
