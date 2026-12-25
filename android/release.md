@@ -1,10 +1,14 @@
-# TSPS 0.1.35 for Android
+# TSPS 0.1.39 for Android
 
 An offline world in one app: the game server, the bots who live in it and the client to play it with, all on your device.
 
+## New since 0.1.35
+
+The app is now signed with a key of its own instead of a public test key. Nothing else has changed. It installs over 0.1.35 and keeps your world. Going back to 0.1.35 after that takes an uninstall, which deletes the world.
+
 ## Install
 
-1. Download **TSPS-0.1.35.apk** under Assets below and open it on the device. Android asks once whether your browser or file manager may install apps.
+1. Download **TSPS-0.1.39.apk** under Assets below and open it on the device. Android asks once whether your browser or file manager may install apps.
 2. Open TSPS and press **Download and start**. The first start downloads the game data (215 MB) from [OpenRS2](https://archive.openrs2.org); after that no internet is needed.
 3. Press **Play**.
 
@@ -22,7 +26,6 @@ It needs a 64-bit ARM device with Android 10 or later and about 1 GB of free sto
 
 - PKers near your level attack you in the Wilderness, so bank what you don't want to lose.
 - A newer version installs over this one and keeps your world. Uninstalling the app deletes it.
-- The APK is the very one that [run 35](https://github.com/Russianranger/tsps/actions/runs/51530520438) built and tested.
-- The app is signed with the test key in this repository, which anyone can use, so install it only from this page.
+- The APK is the very one that [run 39](https://github.com/Russianranger/tsps/actions/runs/51644334340) built and tested. Install it only from this page.
 - The world itself is the work of [RSPSApp/tsps](https://github.com/RSPSApp/tsps). This app packs it for Android and adds the launcher, the controller support and the hunters.
 - This is a fan project and has no connection with Jagex.
