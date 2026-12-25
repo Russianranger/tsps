@@ -4,7 +4,7 @@ An offline world in one app: the game server, the bots who live in it and the cl
 
 ## New since 0.1.35
 
-The app is now signed with a key of its own instead of a public test key. Nothing else has changed. It installs over 0.1.35 and keeps your world. Going back to 0.1.35 after that takes an uninstall, which deletes the world.
+The app now has a signing key of its own instead of a public test key; Android 10 to 12 keep to the old one. Nothing else has changed. It installs over 0.1.35 and keeps your world. Going back to 0.1.35 after that takes an uninstall, which deletes the world.
 
 ## Install
 
