@@ -1,5 +1,24 @@
 # TSPS - TypeScript RuneScape Private Server
 
+## Android app
+
+<img src="android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png" align="right" width="130" alt="The app's icon, a green pixel scimitar">
+
+The whole world in one app: the game server, the bots who live in it and the client to play it with, all on your phone or
+handheld.
+
+**[Download the latest version](https://github.com/Russianranger/tsps/releases/latest)** for 64-bit ARM devices with Android 10
+or later. The first start downloads 215 MB of game data; after that it needs no internet.
+
+- Townsfolk, monster hunters and PKers fill the world, and you choose how many of each.
+- Play with a controller or by touch.
+
+The release page says how to install it, and [`android/README.md`](android/README.md) how it works.
+
+## The original project
+
+Everything below is from [RSPSApp/tsps](https://github.com/RSPSApp/tsps), which the app is built on.
+
 A browser-based Old School RuneScape private server with a TypeScript/WebGL client and TypeScript game server.
 
 [Report a problem](CONTRIBUTING.md#report-an-issue) · [Contribute a change](CONTRIBUTING.md) · [Use a coding agent](CONTRIBUTING.md#using-a-coding-agent)

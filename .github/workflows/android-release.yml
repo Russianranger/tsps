@@ -45,7 +45,7 @@ jobs:
           # The tag goes on this commit, which has to have the code that was tested; only texts and workflows may differ. It cannot
           # go on the tested commit: GitHub lets no workflow tag one that changes workflows unless a branch ends there.
           git fetch -q --depth=1 origin "$commit"
-          git diff --quiet "$commit" HEAD -- . ':!android/README.md' ':!android/release.md' ':!.github' \
+          git diff --quiet "$commit" HEAD -- . ':!README.md' ':!android/README.md' ':!android/release.md' ':!.github' \
             || { echo "::error::The code has changed since $VERSION was built, so publish a newer run"; exit 1; }
           gh run download "$run" --name TSPS-android-arm64 --dir app
           node android/scripts/sign.mjs --verify "app/$apk"
