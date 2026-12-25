@@ -36,5 +36,6 @@ It needs a 64-bit ARM device with Android 10 or later and about 1 GB of free sto
 - PKers near your level attack you in the Wilderness, so bank what you don't want to lose.
 - A newer version installs over an older one and keeps your world. Going back to an older one takes an uninstall, which deletes the world.
 - The APK is the very one that [run 41](https://github.com/Russianranger/tsps/actions/runs/51832725339) built and tested. Install it only from this page.
+- The source is on the [`main` branch](https://github.com/Russianranger/tsps/tree/main/android) of this repository.
 - The world itself is the work of [RSPSApp/tsps](https://github.com/RSPSApp/tsps). This app packs it for Android and adds the launcher, the controller support and the hunters.
 - This is a fan project and has no connection with Jagex.
