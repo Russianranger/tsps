@@ -1,14 +1,23 @@
-# TSPS 0.1.39 for Android
+# TSPS 0.1.41 for Android
 
 An offline world in one app: the game server, the bots who live in it and the client to play it with, all on your device.
 
-## New since 0.1.35
+## New since 0.1.39
 
-The app now has a signing key of its own instead of a public test key; Android 10 to 12 keep to the old one. Nothing else has changed. It installs over 0.1.35 and keeps your world. Going back to 0.1.35 after that takes an uninstall, which deletes the world.
+The world is now that of [RSPSApp/tsps](https://github.com/RSPSApp/tsps) as of December 25, 2026, which is 648 pull requests newer than before. What you will notice most:
+
+- **Christmas**: the 2026 event, A Change of Claus, runs in Varrock until January 13.
+- **PKers fight better**: they keep attacking after they eat, hit back at once, and draw a ranged weapon when frozen out of reach.
+- **Less memory**: with the usual 75 bots the world needs about 150 MB less.
+- **Touch**: a tap beside a menu only closes it, and sliders and scrollbars can be dragged with a finger.
+- **Quests** that could not be finished now can, among them Swan Song, Making Friends with My Arm and The Depths of Despair.
+- **More to do**: deep sea trawling, goat hunting, all of Clan Wars, and seven superior Slayer monsters with attacks of their own.
+
+It installs over older versions and keeps your world.
 
 ## Install
 
-1. Download **TSPS-0.1.39.apk** under Assets below and open it on the device. Android asks once whether your browser or file manager may install apps.
+1. Download **TSPS-0.1.41.apk** under Assets below and open it on the device. Android asks once whether your browser or file manager may install apps.
 2. Open TSPS and press **Download and start**. The first start downloads the game data (215 MB) from [OpenRS2](https://archive.openrs2.org); after that no internet is needed.
 3. Press **Play**.
 
@@ -25,7 +34,7 @@ It needs a 64-bit ARM device with Android 10 or later and about 1 GB of free sto
 ## Good to know
 
 - PKers near your level attack you in the Wilderness, so bank what you don't want to lose.
-- A newer version installs over this one and keeps your world. Uninstalling the app deletes it.
-- The APK is the very one that [run 39](https://github.com/Russianranger/tsps/actions/runs/51644334340) built and tested. Install it only from this page.
+- A newer version installs over an older one and keeps your world. Going back to an older one takes an uninstall, which deletes the world.
+- The APK is the very one that [run 41](https://github.com/Russianranger/tsps/actions/runs/51832725339) built and tested. Install it only from this page.
 - The world itself is the work of [RSPSApp/tsps](https://github.com/RSPSApp/tsps). This app packs it for Android and adds the launcher, the controller support and the hunters.
 - This is a fan project and has no connection with Jagex.
