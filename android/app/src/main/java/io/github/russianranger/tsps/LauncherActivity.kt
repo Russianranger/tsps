@@ -1,6 +1,7 @@
 package io.github.russianranger.tsps
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -177,9 +178,11 @@ class LauncherActivity : PageActivity() {
     /** The page has no use for the password. */
     private fun publicSettings(all: JSONObject) = JSONObject(all.toString()).apply { remove("password") }
 
+    /** The key of the world panel. A world keeps the one it started with, so it is on disk before a world gets it: Android may end the app right after. */
+    @SuppressLint("ApplySharedPref")
     private fun panelToken(): String {
         val store = getSharedPreferences("panel", MODE_PRIVATE)
-        return store.getString("token", null) ?: Settings.secret(32).also { store.edit().putString("token", it).apply() }
+        return store.getString("token", null) ?: Settings.secret(32).also { store.edit().putString("token", it).commit() }
     }
 
     private fun startWorld() {
