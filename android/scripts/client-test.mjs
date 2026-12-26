@@ -55,31 +55,38 @@ const NOTE_HITS = `(() => {
 })()`;
 
 /**
- * The world as WebGPU has just drawn it, without the interface: how much of it is not black, its number of colours and the picture
- * itself. It is read back from the graphics card, because a browser without one cannot show it, nor put it in a screenshot.
+ * A browser without a graphics card cannot put what WebGPU draws on the screen, and some lose WebGPU altogether when they try. So
+ * here the client draws into a texture of its own instead of its canvas, which DRAWN reads.
  */
-const DRAWN = `new Promise((done, fail) => {
-    const { device, context, canvas: { width, height } } = window.osrsClient.renderer;
-    const bytesPerRow = Math.ceil(width / 64) * 256;
-    const look = async (tries) => {
-        const buffer = device.createBuffer({ size: bytesPerRow * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-        const encoder = device.createCommandEncoder();
-        encoder.copyTextureToBuffer({ texture: context.getCurrentTexture() }, { buffer, bytesPerRow }, [width, height]);
-        device.queue.submit([encoder.finish()]);
-        await buffer.mapAsync(GPUMapMode.READ);
-        const pixels = new Uint32Array(buffer.getMappedRange());
-        const image = new ImageData(width, height);
-        const rows = new Uint32Array(image.data.buffer);
-        for (let y = 0; y < height; y++) rows.set(pixels.subarray(y * bytesPerRow / 4, y * bytesPerRow / 4 + width), y * width);
-        const lit = rows.reduce((sum, pixel) => sum + ((pixel & 0xf0f0f0) !== 0), 0) / rows.length;
-        if (lit === 0 && tries < 200) return next(tries + 1); // a frame in which the client drew nothing
-        const paper = Object.assign(document.createElement("canvas"), { width, height });
-        paper.getContext("2d").putImageData(image, 0, 0);
-        done({ lit, colours: new Set(rows).size, picture: paper.toDataURL("image/jpeg", 0.8).split(",")[1] });
+const OFF_SCREEN = `(() => {
+    const canvas = globalThis.GPUCanvasContext?.prototype;
+    if (!canvas) return;
+    canvas.configure = function (settings) { this.settings = settings; };
+    canvas.getCurrentTexture = function () {
+        const { canvas: { width, height }, settings: { device, format, usage }, texture } = this;
+        if (texture?.width === width && texture.height === height) return texture;
+        texture?.destroy();
+        return this.texture = device.createTexture({ size: [width, height], format, usage });
     };
-    const next = (tries) => requestAnimationFrame(() => look(tries).catch(fail));
-    next(0);
-})`;
+})();`;
+/** The world as WebGPU has drawn it, without the interface: how much of it is not black, its number of colours and the picture itself. */
+const DRAWN = `(async () => {
+    const { device, context } = window.osrsClient.renderer;
+    const texture = context.getCurrentTexture(), { width, height } = texture;
+    const bytesPerRow = Math.ceil(width / 64) * 256;
+    const buffer = device.createBuffer({ size: bytesPerRow * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const encoder = device.createCommandEncoder();
+    encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow }, [width, height]);
+    device.queue.submit([encoder.finish()]);
+    await buffer.mapAsync(GPUMapMode.READ);
+    const from = new Uint32Array(buffer.getMappedRange());
+    const image = new ImageData(width, height);
+    const pixels = new Uint32Array(image.data.buffer);
+    for (let y = 0; y < height; y++) pixels.set(from.subarray(y * bytesPerRow / 4, y * bytesPerRow / 4 + width), y * width);
+    const paper = Object.assign(document.createElement("canvas"), { width, height });
+    paper.getContext("2d").putImageData(image, 0, 0);
+    return { lit: pixels.filter((pixel) => pixel & 0xf0f0f0).length / pixels.length, colours: new Set(pixels).size, picture: paper.toDataURL("image/jpeg", 0.8).split(",")[1] };
+})()`;
 
 /** Starts the world, signs the character in as the app does, lets `play` do its part and stops the world again. */
 async function visit(name, config, play) {
@@ -91,13 +98,14 @@ async function visit(name, config, play) {
         browser = await puppeteer.launch({
             executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome", headless: "new",
             // It has WebGPU, like the web views of newer devices, and the client takes that wherever its address does not say otherwise.
-            args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", "--enable-features=Vulkan", "--autoplay-policy=no-user-gesture-required",
+            args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", "--disable-gpu-watchdog", "--autoplay-policy=no-user-gesture-required",
                 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
         });
         const page = await browser.newPage();
         await page.setUserAgent("Mozilla/5.0 (Linux; Android 13; AYN Thor Build/TQ3A.230901.001; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/146.0.0.0 Mobile Safari/537.36");
         await page.setViewport({ width: WIDTH, height: HEIGHT, deviceScaleFactor: 1.5, isMobile: true, hasTouch: true, isLandscape: true });
         await page.evaluateOnNewDocument(IN_PAGE);
+        await page.evaluateOnNewDocument(OFF_SCREEN);
         const console_ = [];
         const failed = [];
         page.on("console", (message) => console_.push(`${message.type()}: ${message.text().slice(0, 300)}`));
@@ -148,7 +156,8 @@ async function visit(name, config, play) {
             await shoot(`${name}-9-last`).catch(() => {});
             console.log(`Outside hosts asked for, in vain: ${[...outside].join(", ") || "none"}`);
             console.log(`Failed requests: ${[...new Set(failed)].slice(0, 12).join("\n  ") || "none"}`);
-            console.log(`Console (${console_.length}):\n  ${[...new Set(console_)].slice(0, 45).join("\n  ")}`);
+            const heard = [...new Set(console_)];
+            console.log(`Console (${console_.length}):\n  ${heard.slice(0, 45).join("\n  ")}\n  ...\n  ${heard.slice(45).filter((line) => /^(error|pageerror)|\[(webgpu|renderer)\]/.test(line)).slice(0, 25).join("\n  ")}`);
         }
         await browser.close();
         browser = null;
