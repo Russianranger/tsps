@@ -37,6 +37,8 @@ fun Activity.localWebView(): WebView {
         isVerticalScrollBarEnabled = false
         isHorizontalScrollBarEnabled = false
         overScrollMode = WebView.OVER_SCROLL_NEVER
+        // Android marks what has the focus once a D-pad or a keyboard is used: here a white veil over the whole page, which marks its own.
+        defaultFocusHighlightEnabled = false
     }
 }
 

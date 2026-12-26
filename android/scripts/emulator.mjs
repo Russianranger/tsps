@@ -41,6 +41,15 @@ export function screenshot(name) {
     fs.writeFileSync(path.join(shots, `${String(++shot).padStart(2, "0")}-${name}.png`), png);
 }
 
+/** The colour on the screen at a fraction of its width and height: red, green and blue. */
+export function colourAt(x, y) {
+    const raw = adbRaw(["exec-out", "screencap"]);
+    const [width, height] = [raw.readUInt32LE(0), raw.readUInt32LE(4)];
+    const pixels = raw.length - width * height * 4; // after a few numbers about the picture
+    const at = pixels + (Math.floor(height * y) * width + Math.floor(width * x)) * 4;
+    return [...raw.subarray(at, at + 3)];
+}
+
 /** The launcher's process, or the game's with `:game`; "" when there is none. */
 export const processOf = (part = "") => shellOr(`pidof ${APP}${part}`);
 

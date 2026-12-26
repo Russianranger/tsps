@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { APP, Launcher, Page, adb, asApp, processOf, say, screenshot, shell, shellOr, sleep, story, until } from "./emulator.mjs";
+import { APP, Launcher, Page, adb, asApp, colourAt, processOf, say, screenshot, shell, shellOr, sleep, story, until } from "./emulator.mjs";
 import { browseWithController, playWithController } from "./emulator-pad.mjs";
 import { closeWelcome } from "./welcome.mjs";
 import { option } from "./world.mjs";
@@ -119,6 +119,8 @@ async function comeBack(game, launcher) {
     say(`the game's page crashed: it came back by itself and was signed in again after ${Math.round((Date.now() - from) / 1000)} s`);
     await sleep(5000);
     screenshot("game-came-back");
+    const rail = colourAt(0.985, 0.5);
+    assert.ok(Math.max(...rail) < 60, `the client's dark rail is ${rail}: something of Android's lies over the page`);
     return again;
 }
 
