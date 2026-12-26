@@ -7,7 +7,10 @@ import vm from "node:vm";
 const script = fs.readFileSync(new URL("../../app/src/main/assets/pad.js", import.meta.url), "utf8");
 
 function open(osrsClient) {
-    const page = { told: [], heard: [], navigator: {}, performance, Event, console: { warn: (text) => page.told.push(text) }, tspsPad: { postMessage: (text) => page.told.push(text) } };
+    const page = {
+        told: [], heard: [], navigator: {}, performance, Event, console: { warn: (text) => page.told.push(text) }, tspsPad: { postMessage: (text) => page.told.push(text) },
+        URLSearchParams, location: { search: "?username=Bob%20the%20Bold&password=secret&renderer=webgl" }, setInterval: (act) => { page.wait = act; },
+    };
     page.window = { osrsClient, dispatchEvent: (event) => page.heard.push(event) };
     vm.runInNewContext(script, page);
     return { ...page, push: (data) => page.tspsPad.onmessage({ data }), pad: () => page.navigator.getGamepads()[0] };
@@ -99,4 +102,24 @@ test("before the client is there nothing happens", () => {
     push("0 0");
     window.tspsGame.panel(3);
     assert.deepEqual(told, ["ready"]);
+});
+
+test("the app signs its character in again while the world still keeps him", () => {
+    const signedIn = [];
+    const loginState = { username: "Bob the Bold", response1: "Your account is already logged in." };
+    const osrsClient = { gameState: 10, loginState, submitLoginFromKeyboard: () => signedIn.push(loginState.username) };
+    const { wait } = open(osrsClient);
+    wait();
+    wait();
+    assert.equal(signedIn.length, 2);
+    Object.assign(osrsClient, { gameState: 20 }); // it is on its way
+    wait();
+    Object.assign(osrsClient, { gameState: 10 });
+    loginState.response1 = "Incorrect username or password.";
+    wait();
+    loginState.response1 = "Your account is already logged in.";
+    loginState.username = "Hunter 1000"; // somebody typed this one, and it is none of the app's business
+    wait();
+    assert.equal(signedIn.length, 2);
+    open(undefined).wait(); // the client has yet to start
 });

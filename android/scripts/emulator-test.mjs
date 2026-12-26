@@ -122,6 +122,35 @@ async function comeBack(game, launcher) {
     return again;
 }
 
+/**
+ * WebGPU is switched on with the game open, which must then be opened anew and signed in again. An emulator has no graphics chip that
+ * WebGPU may use, so the client says so and stays with WebGL; the web view of Android 13 does not even know it, and neither does Settings.
+ */
+async function askForWebGpu(launcher) {
+    /** What the client has said about the way it draws, by the log. */
+    const drawn = async () => (await launcher.run("window.tsps.lines()")).filter((line) => line.includes("[renderer]")).map((line) => line.replace(/^.*\[renderer\] /, ""));
+    assert.deepEqual([...new Set(await drawn())], ["using webgl"], "until then the game is drawn with WebGL");
+    await launcher.tap("[data-tab=settings]");
+    await until("the settings", () => launcher.run("Boolean(document.querySelector('[data-action=webgpu]'))"), 10_000, 300);
+    const known = await launcher.run("Boolean(navigator.gpu)");
+    assert.equal(await launcher.run("document.querySelector('[data-action=webgpu]').disabled"), !known, "only a web view that knows WebGPU can be asked for it");
+    if (known) await launcher.tap("[data-action=webgpu]");
+    else await launcher.run('window.tsps.request("save", { webgpu: true })');
+    await sleep(1200);
+    screenshot("launcher-webgpu");
+    await launcher.run("window.tsps.home()");
+    await launcher.tap("[data-action=play]");
+    const from = Date.now();
+    const game = await Page.find(GAME);
+    await until("opening the game anew", () => game.run("new URLSearchParams(location.search).get('renderer') === 'webgpu'").catch(() => false), 30_000, 300);
+    await signedIn(game, 8 * 60_000);
+    game.close();
+    shell("input keyevent KEYCODE_BACK");
+    await until("the word that there is no WebGPU", async () => /^WebGPU requested but unavailable.*,using webgl$/.test((await drawn()).slice(-2).join()), 15_000, 500);
+    say(`the web view ${known ? "knows" : "does not know"} WebGPU; asked for it, the game was opened anew and signed in again in ${Math.round((Date.now() - from) / 1000)} s, and said that this device has none`);
+    await launcher.run('window.tsps.request("save", { webgpu: false })');
+}
+
 async function main() {
     say(`${shell("getprop ro.product.model")}, Android ${shell("getprop ro.build.version.release")}, ${shell("getprop ro.product.cpu.abi")}, GLES ${shell("getprop ro.opengles.version")}`);
     if (before) update();
@@ -177,6 +206,7 @@ async function main() {
     say(`${metricsLine(world)}; the game says ${JSON.stringify(world.game)}`);
     await sleep(1000);
     screenshot("launcher-playing");
+    await askForWebGpu(launcher);
 
     // The game crashes, then the launcher too. Neither may take anything else down, the world least of all.
     const screens = processOf();

@@ -195,6 +195,9 @@ h2 { font-weight: 600; font-size: 20px; line-height: 1.2; }
 .toggle .words span { color: var(--ash); font-size: 16px; line-height: 1.25; display: block; }
 .toggle .track { width: 60px; height: 28px; flex: none; }
 .toggle .knob { position: absolute; top: 0; left: 0; width: 28px; height: 28px; margin: 0; --face: #7d8991; --high: #a7b1b5; --low: #56626b; }
+.toggle:disabled { cursor: default; }
+.toggle:disabled b { color: #8b959b; }
+.toggle:disabled .knob { --face: #3d4a54; --high: #4a5862; --low: #303b45; }
 .toggle[aria-checked="true"] .track { --face: #6b4d1d; }
 .toggle[aria-checked="true"] .knob { left: 32px; --face: var(--gold); --high: #ffdd93; --low: #a87525; }
 

@@ -61,5 +61,15 @@
         }),
     };
 
+    // The world keeps a character for up to a minute when its player goes in the middle of a fight, and turns away whoever
+    // signs in as him until then. When the game is opened anew that is the app itself, so it asks again.
+    const [LOGIN_SCREEN, ASK_AGAIN_MS] = [10, 3000];
+    const character = new URLSearchParams(location.search).get("username"); // the client takes it out of the address
+    setInterval(() => {
+        const client = window.osrsClient;
+        const { username, response1 } = client?.loginState ?? {};
+        if (client?.gameState === LOGIN_SCREEN && username === character && /already logged in/i.test(response1)) client.submitLoginFromKeyboard();
+    }, ASK_AGAIN_MS);
+
     tspsPad.postMessage("ready");
 })();

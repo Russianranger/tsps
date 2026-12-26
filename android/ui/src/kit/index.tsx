@@ -103,9 +103,19 @@ export function Stepper({ name, hint, value, step, max, onChange, disabled, acti
     );
 }
 
-export function Toggle({ name, hint, on, onChange }: { name: string; hint?: string; on: boolean; onChange: (on: boolean) => void }) {
+interface ToggleProps {
+    name: string;
+    hint?: string;
+    on: boolean;
+    onChange: (on: boolean) => void;
+    disabled?: boolean;
+    /** Names the switch for tests. */
+    action?: string;
+}
+
+export function Toggle({ name, hint, on, onChange, disabled, action }: ToggleProps) {
     return (
-        <button type="button" role="switch" aria-checked={on} className="toggle focusable" onClick={() => onChange(!on)}>
+        <button type="button" role="switch" aria-checked={on} disabled={disabled} className="toggle focusable" data-action={action} onClick={() => onChange(!on)}>
             <span className="words"><b>{name}</b>{hint && <span>{hint}</span>}</span>
             <span className="track cut sunk"><span className="knob cut" /></span>
         </button>

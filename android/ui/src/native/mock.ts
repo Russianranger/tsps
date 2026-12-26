@@ -1,5 +1,6 @@
 // A pretend device, so the interface can be built and looked at in a browser on a PC (npm run ui).
 // ?world=stopped|first|downloading|starting|running|stopping|failed  &bots=0..100 (of each kind)  &trial=running|done
+// &webgpu=no is a device whose web view has none, as that of the AYN Thor
 
 import { defaultControls } from "../controls";
 import type { Bot, Command, Hello, NativePort, Population, Settings, Trial, TrialRow, World } from "./types";
@@ -39,13 +40,14 @@ function trialRow(target: number): TrialRow {
 
 export function createMock(): NativePort {
     const query = new URLSearchParams(location.search);
+    Object.defineProperty(navigator, "gpu", { value: query.get("webgpu") === "no" ? undefined : {} });
     const wanted = query.get("world") ?? "stopped";
     let players = 0;
     const each = Number(query.get("bots") ?? 25);
     let folk: Population = { townsfolk: each, hunters: each, pkers: each };
     const total = () => folk.townsfolk + folk.hunters + folk.pkers;
     let bots = total();
-    let settings: Settings = { character: "Wayfarer", ownerPowers: true, tutorial: false, ...folk, xpRate: 1, heapMb: 2048, controls: defaultControls };
+    let settings: Settings = { character: "Wayfarer", ownerPowers: true, tutorial: false, ...folk, xpRate: 1, heapMb: 2048, webgpu: false, controls: defaultControls };
     let world: World = { state: "stopped" };
     let hasGameData = wanted !== "first" && wanted !== "downloading";
     let run = 0;

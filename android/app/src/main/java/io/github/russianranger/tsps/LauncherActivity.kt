@@ -203,6 +203,8 @@ class LauncherActivity : PageActivity() {
         val address = Uri.parse("http://127.0.0.1:43580/").buildUpon()
             .appendQueryParameter("username", chosen.getString("character"))
             .appendQueryParameter("password", chosen.getString("password"))
+            // Always named: left to itself, the client takes WebGPU wherever the web view has it.
+            .appendQueryParameter(GameActivity.RENDERER, if (chosen.getBoolean("webgpu")) "webgpu" else "webgl")
         // A game already open comes back as it was left.
         startActivity(Intent(this, GameActivity::class.java).setData(address.build())
             .putExtra(GameActivity.CONTROLS, chosen.getJSONObject("controls").toString())

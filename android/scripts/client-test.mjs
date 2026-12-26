@@ -3,8 +3,8 @@
  * Plays the packaged world with its real web client, in Chrome dressed as the app's WebView: loads the client from
  * the world's own file server, signs a new character in through the URL as the app does, and checks it is in the
  * world and saved, with no other host within reach: the game must work without internet. Then the character is hurt by
- * a monster and killed by a PKer in the Wilderness, and comes back to a world without Owner powers. Takes screenshots on
- * the way.
+ * a monster and killed by a PKer in the Wilderness, sees the world drawn with WebGPU, and comes back to one without Owner
+ * powers. Takes screenshots on the way.
  *
  *   node android/scripts/client-test.mjs --engine android/build/payload --data <folder> --shots <folder>
  */
@@ -21,6 +21,8 @@ const engine = path.resolve(option("engine", "android/build/payload"));
 const data = path.resolve(option("data", "android/build/world"));
 const shots = path.resolve(option("shots", "android/build/shots"));
 const { KIT } = createRequire(import.meta.url)("../runtime/plugin/AndroidStarterKit.plugin.js");
+/** The app's own part in the page (Camera.kt), with no stick to pass on. */
+const IN_PAGE = `globalThis.tspsPad = { postMessage() {} };\n${fs.readFileSync(new URL("../app/src/main/assets/pad.js", import.meta.url), "utf8")}`;
 const NAME = "Wayfarer";
 const LOGGED_IN = 30;
 const [WIDTH, HEIGHT] = [853, 480];
@@ -52,6 +54,33 @@ const NOTE_HITS = `(() => {
     };
 })()`;
 
+/**
+ * The world as WebGPU has just drawn it, without the interface: how much of it is not black, its number of colours and the picture
+ * itself. It is read back from the graphics card, because a browser without one cannot show it, nor put it in a screenshot.
+ */
+const DRAWN = `new Promise((done, fail) => {
+    const { device, context, canvas: { width, height } } = window.osrsClient.renderer;
+    const bytesPerRow = Math.ceil(width / 64) * 256;
+    const look = async (tries) => {
+        const buffer = device.createBuffer({ size: bytesPerRow * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+        const encoder = device.createCommandEncoder();
+        encoder.copyTextureToBuffer({ texture: context.getCurrentTexture() }, { buffer, bytesPerRow }, [width, height]);
+        device.queue.submit([encoder.finish()]);
+        await buffer.mapAsync(GPUMapMode.READ);
+        const pixels = new Uint32Array(buffer.getMappedRange());
+        const image = new ImageData(width, height);
+        const rows = new Uint32Array(image.data.buffer);
+        for (let y = 0; y < height; y++) rows.set(pixels.subarray(y * bytesPerRow / 4, y * bytesPerRow / 4 + width), y * width);
+        const lit = rows.reduce((sum, pixel) => sum + ((pixel & 0xf0f0f0) !== 0), 0) / rows.length;
+        if (lit === 0 && tries < 200) return next(tries + 1); // a frame in which the client drew nothing
+        const paper = Object.assign(document.createElement("canvas"), { width, height });
+        paper.getContext("2d").putImageData(image, 0, 0);
+        done({ lit, colours: new Set(rows).size, picture: paper.toDataURL("image/jpeg", 0.8).split(",")[1] });
+    };
+    const next = (tries) => requestAnimationFrame(() => look(tries).catch(fail));
+    next(0);
+})`;
+
 /** Starts the world, signs the character in as the app does, lets `play` do its part and stops the world again. */
 async function visit(name, config, play) {
     const lines = [];
@@ -61,12 +90,14 @@ async function visit(name, config, play) {
         const ready = await world.waitFor((event) => event.type === "ready", 5 * 60_000);
         browser = await puppeteer.launch({
             executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome", headless: "new",
-            args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required",
+            // It has WebGPU, like the web views of newer devices, and the client takes that wherever its address does not say otherwise.
+            args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", "--enable-features=Vulkan", "--autoplay-policy=no-user-gesture-required",
                 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
         });
         const page = await browser.newPage();
         await page.setUserAgent("Mozilla/5.0 (Linux; Android 13; AYN Thor Build/TQ3A.230901.001; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/146.0.0.0 Mobile Safari/537.36");
         await page.setViewport({ width: WIDTH, height: HEIGHT, deviceScaleFactor: 1.5, isMobile: true, hasTouch: true, isLandscape: true });
+        await page.evaluateOnNewDocument(IN_PAGE);
         const console_ = [];
         const failed = [];
         page.on("console", (message) => console_.push(`${message.type()}: ${message.text().slice(0, 300)}`));
@@ -89,16 +120,24 @@ async function visit(name, config, play) {
             return client ? { game: client.gameState, message: client.loginState?.response1 ?? "", download: client.loginState?.downloadLabel ?? "" } : null;
         });
         const character = () => page.evaluate(CHARACTER);
-
-        const started = Date.now();
-        await page.goto(`http://127.0.0.1:${ready.clientPort}/?username=${NAME}&password=correct-horse-9`, { waitUntil: "domcontentloaded" });
-        try {
+        /** Opens the game as the app does (LauncherActivity.play), to be drawn with "webgl" or "webgpu". */
+        const open = async (renderer) => {
+            const started = Date.now();
+            const before = console_.length;
+            await page.goto(`http://127.0.0.1:${ready.clientPort}/?username=${NAME}&password=correct-horse-9&renderer=${renderer}`, { waitUntil: "domcontentloaded" });
             await until(state, (now) => now?.game >= 0, "The cache download", 180_000);
-            await shoot(`${name}-1-loading`);
+            await shoot(`${name}-1-loading-${renderer}`);
             await until(state, (now) => now?.game >= LOGGED_IN && now.game < 40, "The login", 240_000);
-            console.log(`${name}: in the world ${((Date.now() - started) / 1000).toFixed(1)} s after opening the client`);
+            assert.equal(await page.evaluate("window.__WEBGPU_RENDERER__ ? 'webgpu' : 'webgl'"), renderer, "the game is drawn as its address says");
+            const turnedAway = console_.slice(before).filter((line) => line.includes("handleLoginError(")).length;
+            console.log(`${name}: in the world, drawn with ${renderer}, ${((Date.now() - started) / 1000).toFixed(1)} s after opening the client${turnedAway ? `; the world still kept the character and turned him away ${turnedAway} times` : ""}`);
+        };
+
+        try {
+            await open("webgl");
+            assert.ok(await page.evaluate("navigator.gpu?.requestAdapter().then(Boolean)"), "with WebGPU there for the taking");
             await play({
-                page, world, shoot, character,
+                page, world, shoot, character, open, said: () => console_,
                 until: (test, what, limitMs) => until(character, test, what, limitMs),
                 async say(text) {
                     await page.keyboard.type(text, { delay: 60 });
@@ -129,7 +168,7 @@ async function visit(name, config, play) {
     return JSON.parse(mine.json);
 }
 
-const owner = await visit("owner", { townsfolk: 25, hunters: 25, pkers: 25 }, async ({ page, world, shoot, character, until, say }) => {
+const owner = await visit("owner", { townsfolk: 25, hunters: 25, pkers: 25 }, async ({ page, world, shoot, character, open, said, until, say }) => {
     assert.deepEqual((await character()).pack, KIT.map(([, amount = 1]) => amount), "a new character has the basic equipment");
     await sleep(15_000);
     await shoot("owner-2-in-world");
@@ -173,6 +212,16 @@ const owner = await visit("owner", { townsfolk: 25, hunters: 25, pkers: 25 }, as
     await until((now) => now?.health === 10 && now.pack.length === 3, "Coming back with the three things a death leaves", 30_000);
     await sleep(6000);
     await shoot("owner-7-after-death");
+
+    // WebGPU switched on in the launcher with the game open: the app opens it anew and signs the character in again, as soon as
+    // the world lets go of him: it keeps whoever leaves so soon after a fight for a while.
+    await open("webgpu");
+    await sleep(15_000);
+    const { lit, colours, picture } = await page.evaluate(DRAWN);
+    fs.writeFileSync(path.join(shots, "owner-8-webgpu-world.jpg"), Buffer.from(picture, "base64"));
+    console.log(`Drawn with WebGPU: ${Math.round(lit * 100)}% of the world is lit, in ${colours} colours`);
+    assert.ok(lit > 0.5 && colours > 500, "the world is there");
+    assert.deepEqual(said().filter((line) => /^(error|pageerror).*webgpu/i.test(line)), [], "and WebGPU has nothing to complain about");
 });
 assert.equal(owner.rankId, 4, "the owner is a developer of the server");
 

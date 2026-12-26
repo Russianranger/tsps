@@ -118,6 +118,8 @@ export interface Settings extends Population {
     tutorial: boolean;
     xpRate: number;
     heapMb: number;
+    /** Whether the game is drawn with WebGPU. Otherwise it is WebGL, whatever the web view has. */
+    webgpu: boolean;
     controls: Controls;
 }
 

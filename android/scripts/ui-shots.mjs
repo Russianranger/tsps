@@ -24,7 +24,7 @@ const LOOKS = [
     ["bots", "world=running&screen=bots"], ["bots-none", "world=running&bots=0&screen=bots"], ["bots-many", "world=running&bots=75&screen=bots"], ["bots-stopped", "world=stopped&screen=bots"], ["trial-empty", "world=running&bots=25&screen=trial"],
     ["trial-running", "world=running&bots=50&screen=trial&trial=running"], ["trial-done", "world=running&bots=25&screen=trial&trial=done"],
     ["controls", "world=stopped&screen=controls"], ["controls-choosing", "world=stopped&screen=controls", '[data-button="l2"]'],
-    ["log", "world=running&screen=log"], ["settings", "world=stopped&screen=settings"], ["licences", "world=stopped&screen=settings", '[data-action="licences"]'],
+    ["log", "world=running&screen=log"], ["settings", "world=stopped&screen=settings"], ["settings-old-webview", "world=running&webgpu=no&screen=settings"], ["licences", "world=stopped&screen=settings", '[data-action="licences"]'],
 ].filter(([name]) => !only || only.includes(name));
 
 const { base, browser, close } = await openLauncher();

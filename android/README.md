@@ -54,7 +54,8 @@ game data, logs) lives in `files/world`, which no update touches.
 The launcher, the game and the world each have a process of their own, so that none can stall another or take it down.
 Android ends any app with a web view when Google Play services restarts, for one; the world goes on, and the launcher
 finds it again when it is opened. When only the game's page crashes, the game opens again by itself and signs in as
-before. Swiping the app away saves the world and stops it.
+before; if that was in the middle of a fight, the world keeps the character for up to a minute first, and the game asks
+until it is let in. Swiping the app away saves the world and stops it.
 
 Tutorial Island is off until it is switched on in Settings. Characters then start in Lumbridge, and
 `AndroidStarterKit.plugin.js` gives each of them, once, the equipment that players leave the island with.
@@ -118,6 +119,17 @@ The client's bzip2 names 2 GB and runs twice, which left the game too little: it
 `scripts/wasm-memory.mjs` lowers that to 64 MB in `client/node_modules` before the client is built, and
 `build-payload.mjs` refuses a client with a module that names more. `scripts/client-32bit-test.mjs` plays in such a page.
 
+## WebGL and WebGPU
+
+The client can draw the game either way, and left to itself it takes WebGPU wherever a web view has it: from version 121 on,
+with [Android 12 and a Qualcomm or ARM graphics chip](https://developer.chrome.com/blog/new-in-webgpu-121). That is the newer
+way, and not every chip's driver is up to it: on the Adreno 830, which the AYN Odin 3 has, others have found wrong pictures and
+crashes with it. The app has only ever run with WebGL on a real device.
+
+So the app names the way in the game's address (`&renderer=webgl`), and that settles it, whatever the web view has and
+whatever the client's own GPU plugin is set to. Settings has a switch for WebGPU, greyed out where the web view has none. An
+open game is opened anew when it changes. The log says which way the game is drawn: `[client] [renderer] using webgl`.
+
 ## Bots
 
 There are three kinds, and the launcher's *Bots* screen sets how many of each. Every kind is a plan in
@@ -167,10 +179,10 @@ file by its checksum.
 2. The server's own rules for bot scripts and plans, and the full world on a PC: boot, 0 to 150 bots, whether hunters and
    PKers find their fights, saving, a second start (`world-results`).
 3. The real client signing in with every other host out of reach, a fight to the death, a PKer attacking in the Wilderness,
-   and a start without Owner powers (`client-shots`); then a round of ten towns in a 32-bit Chromium 109 with as much of its room taken as Android takes
+   the world drawn with WebGL and with WebGPU in a browser that has both, and a start without Owner powers (`client-shots`); then a round of ten towns in a 32-bit Chromium 109 with as much of its room taken as Android takes
    (`client-shots-32bit`).
 4. The APK on Android 13 and 15 emulators: update from the test key, start, play by touch and with virtual controllers of
-   three makes, a crash of the page, trial, stop, swipe away (`emulator-shots-13` and `-15`).
+   three makes, a crash of the page, the switch for WebGPU, trial, stop, swipe away (`emulator-shots-13` and `-15`).
 
 ## Not there yet
 

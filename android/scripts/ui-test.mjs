@@ -114,6 +114,14 @@ try {
     await type("Bob the Bold");
     await press("Enter");
     assert.equal(await box.evaluate((input) => input.value), "Bob the Bold");
+    const webgpu = '[data-action="webgpu"]';
+    const isOn = (on) => until((line, wanted) => document.querySelector(line).getAttribute("aria-checked") === String(wanted), webgpu, on);
+    await isOn(false); // the game is drawn with WebGL until WebGPU is asked for
+    await page.focus(webgpu);
+    for (const wanted of [true, false]) {
+        await press("Enter");
+        await isOn(wanted);
+    }
     await page.evaluate(() => [...document.querySelectorAll("button")].find((button) => button.textContent === "Licences").click());
     await has("Jacquard 24 (typeface)");
     await press("ArrowDown", "ArrowUp", "ArrowDown", "ArrowLeft");
@@ -130,6 +138,10 @@ try {
     await has("Night is falling");
     await has("The town sleeps");
     await has("Bob the Bold's progress");
+
+    await page.goto(`${base}?world=stopped&webgpu=no&screen=settings`, { waitUntil: "load" });
+    await has("which this device's web view does not have");
+    assert.ok(await page.$eval(webgpu, (each) => each.disabled), "a web view without WebGPU leaves nothing to switch on");
     assert.deepEqual(wrong, []);
     console.log("[ui] the launcher works with a controller's keys alone");
 } catch (error) {

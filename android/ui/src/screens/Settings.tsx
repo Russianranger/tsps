@@ -6,6 +6,8 @@ import type { Settings } from "../native/types";
 
 const RATES = [1, 5, 10, 50];
 const MEMORY = [1536, 2048, 3072];
+/** This page runs in the same web view as the game, so what the one has the other has. */
+const hasWebGpu = () => Boolean((navigator as { gpu?: unknown }).gpu);
 
 const checkName = (name: string) => (/^[A-Za-z0-9][A-Za-z0-9 _-]{0,11}$/.test(name) ? null : "Use 1 to 12 letters, digits or spaces.");
 
@@ -22,7 +24,7 @@ export function SettingsScreen() {
     const up = world.state !== "stopped" && world.state !== "failed";
     return (
         <div className="scroll fill">
-            {up && <p className="notice">The world is running. Changes here count from its next start.</p>}
+            {up && <p className="notice">The world is running. Most changes here count from its next start.</p>}
             <div className="columns">
                 <div className="stack roomy">
                     <TextField name="Character" hint="Each name is a character of its own. Go back to a name to go back to its progress." value={settings.character} maxLength={12} check={checkName} onSave={(character) => set({ character })} />
@@ -34,6 +36,12 @@ export function SettingsScreen() {
                     <Choice
                         name="Memory for the world" value={settings.heapMb} options={MEMORY.map((value) => ({ value, label: gigabytes(value) }))} onChange={(heapMb) => set({ heapMb })}
                         hint={app && `The most it may take. This device has ${gigabytes(app.device.memoryMb)}, and the game needs about 1\u00a0GB beside it.`}
+                    />
+                    <Toggle
+                        name="WebGPU graphics" action="webgpu" on={settings.webgpu} disabled={!hasWebGpu() && !settings.webgpu} onChange={(webgpu) => set({ webgpu })}
+                        hint={hasWebGpu()
+                            ? "A newer way to draw the game, which some graphics chips get wrong. Counts when you next press Play."
+                            : "A newer way to draw the game, which this device's web view does not have."}
                     />
                     <div className="field">
                         <span className="name">World panel</span>

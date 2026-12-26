@@ -52,7 +52,9 @@ class GameActivity : PageActivity() {
         page.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(message: ConsoleMessage): Boolean {
                 val level = message.messageLevel()
-                if (level == ConsoleMessage.MessageLevel.WARNING || level == ConsoleMessage.MessageLevel.ERROR) tell(message.message())
+                val said = message.message()
+                // The client says once which way it draws. Which one it is explains most of what looks wrong.
+                if (level == ConsoleMessage.MessageLevel.WARNING || level == ConsoleMessage.MessageLevel.ERROR || said.startsWith("[renderer]")) tell(said)
                 return true
             }
         }
@@ -107,12 +109,16 @@ class GameActivity : PageActivity() {
         recreate()
     }
 
-    /** The game was open already and comes back, perhaps with other controls. */
+    /** The game was open already and comes back, perhaps with other controls. To be drawn another way it has to be opened anew. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        val drawn = renderer()
         setIntent(intent)
         useControls(intent)
+        if (renderer() != drawn) load()
     }
+
+    private fun renderer() = intent.data?.getQueryParameter(RENDERER)
 
     private fun useControls(intent: Intent) {
         val controls = Controls(this)
@@ -180,6 +186,9 @@ class GameActivity : PageActivity() {
 
     companion object {
         const val CONTROLS = "controls"
+
+        /** What the client's address calls the way it draws: "webgl" or "webgpu". */
+        const val RENDERER = "renderer"
         private const val ORIGIN = "http://127.0.0.1:43580"
         private const val MEASURE_EVERY_MS = 4_000L
         private const val TOLD_AT_MOST = 150

@@ -133,7 +133,7 @@ try {
 
     const opened = Date.now();
     const since = () => Math.round((Date.now() - opened) / 1000);
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${ready.clientPort}/?username=${NAME}&password=correct-horse-9` });
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${ready.clientPort}/?username=${NAME}&password=correct-horse-9&renderer=webgl` });
     let own = null;
     /** The process the page lives in, for as long as it does. */
     const alive = () => {
