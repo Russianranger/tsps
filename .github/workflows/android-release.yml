@@ -1,11 +1,12 @@
 # Publishes a version of the Android app: android/release.md names it and says what is in it. The APK is not built again but
 # taken from that version's own run of "Android test app", so that people get what was tested and played. Releases come from
-# main; the runs that build and test are those of android-test-app.
+# main; the runs that build and test are those of android-test-app. There the same file makes a draft: the release as it would
+# be, which only those who may write to this repository see, with the APK to try first.
 name: Android release
 
 on:
   push:
-    branches: [main]
+    branches: [main, android-test-app]
     paths: [android/release.md, .github/workflows/android-release.yml]
 
 permissions:
@@ -30,12 +31,13 @@ jobs:
           [ -n "$version" ] || { echo "::error::The first line of android/release.md must look like: # TSPS 0.1.35 for Android"; exit 1; }
           echo "VERSION=$version" >> "$GITHUB_ENV"
           tail -n +3 android/release.md > notes.md
-      - name: Publish it, or only bring its notes up to date
+      - name: Publish it, or only bring its notes up to date; on android-test-app, make a draft
         run: |
           tag="v$VERSION"
           apk="TSPS-$VERSION.apk"
-          if gh release view "$tag" > /dev/null 2>&1; then
-            gh release edit "$tag" --notes-file notes.md
+          draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null || true) # nothing when there is no such release
+          if [ "$draft" = false ]; then
+            [ "$GITHUB_REF_NAME" != main ] || gh release edit "$tag" --notes-file notes.md
             exit
           fi
           # The last part of a version is the number of the run that built it.
@@ -49,9 +51,15 @@ jobs:
             || { echo "::error::The code has changed since $VERSION was built, so publish a newer run"; exit 1; }
           gh run download "$run" --name TSPS-android-arm64 --dir app
           node android/scripts/sign.mjs --verify "app/$apk"
-          gh release create "$tag" "app/$apk" --target "$GITHUB_SHA" --title "TSPS $VERSION for Android" --notes-file notes.md --latest
+          sha256sum "app/$apk"
+          [ -z "$draft" ] || gh release delete "$tag" --yes
+          publish() { gh release create "$tag" "app/$apk" --target "$GITHUB_SHA" --title "TSPS $VERSION for Android" --notes-file notes.md "$@"; }
+          if [ "$GITHUB_REF_NAME" != main ]; then
+            publish --draft
+            exit
+          fi
+          publish --latest
 
           # What anyone gets from the page is that very file.
           curl -fsSL --retry 5 --retry-all-errors -o public.apk "https://github.com/$GH_REPO/releases/latest/download/$apk"
           cmp public.apk "app/$apk"
-          sha256sum "app/$apk"

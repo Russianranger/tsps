@@ -16,12 +16,14 @@ Download the APK from the [latest release](https://github.com/Russianranger/tsps
 [OpenRS2](https://archive.openrs2.org) to the device; the APK does not contain it.
 
 Every push to `android-test-app` builds and tests the next version: open the latest **Android test app** run under Actions,
-download `TSPS-android-arm64` and unzip it.
+download `TSPS-android-arm64` and unzip it. When a job was repeated, the page shows only the files of that second attempt; the
+others are on the page of the first.
 
 Releases come from `main`, which holds what is published. To publish a version that has passed, bring `main` up to it, put its
 number and what is in it into [`release.md`](release.md) and push that to `main`, before the code changes again.
 [`android-release.yml`](../.github/workflows/android-release.yml) takes the APK of that version's run as it is and makes the
-release; a later change of the text only changes the release's notes.
+release; a later change of the text only changes the release's notes. Pushed to `android-test-app` first, the same text makes a
+draft of the release: the APK to try, for the eyes of those who may write to this repository only.
 
 Every version is signed with the app's own key, so a new one installs over the last and keeps its world. The key is the
 repository secret `TSPS_SIGNING_KEY` and its certificate is `signing/certificate.pem`; neither may ever change, or Android
