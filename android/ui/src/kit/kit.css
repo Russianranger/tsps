@@ -316,6 +316,13 @@ h2 { font-weight: 600; font-size: 20px; line-height: 1.2; }
 .dialog h2 { font: 400 30px/1 "Jacquard 24", serif; }
 .dialog .body { overflow: auto; min-height: 0; margin: calc(var(--u) * -3); padding: calc(var(--u) * 3); }
 .dialog .actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* A keyboard on the screen leaves a handheld little more height than the box to type in needs. */
+@media (max-height: 260px) {
+    .veil { padding-block: 6px; }
+    .dialog { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; row-gap: 4px; padding-block: 6px 10px; }
+    .dialog > header { grid-column: 1 / -1; }
+    .dialog .actions { align-self: end; }
+}
 
 .raw {
     margin: 0;
