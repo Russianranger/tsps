@@ -1,5 +1,6 @@
 package io.github.russianranger.tsps
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,9 +47,9 @@ class NamesTest {
     }
 
     /** Its text with the keys in order, which JSON itself has none of. */
-    private fun sorted(value: Any?): String = when (value) {
-        is JSONObject -> value.keySet().sorted().joinToString(",", "{", "}") { "\"$it\":${sorted(value.get(it))}" }
-        is org.json.JSONArray -> value.joinToString(",", "[", "]") { sorted(it) }
+    private fun sorted(value: Any): String = when (value) {
+        is JSONObject -> value.keys().asSequence().toList().sorted().joinToString(",", "{", "}") { "\"$it\":${sorted(value.get(it))}" }
+        is JSONArray -> (0 until value.length()).joinToString(",", "[", "]") { sorted(value.get(it)) }
         is String -> "\"$value\""
         else -> value.toString()
     }

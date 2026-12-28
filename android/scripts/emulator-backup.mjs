@@ -21,8 +21,7 @@ async function touch(words, what, limitMs = 40_000) {
 }
 
 const settings = async (launcher) => {
-    await launcher.tap("[data-tab=settings]");
-    await until("the settings", () => launcher.run("Boolean(document.querySelector('[data-action=rename]'))"), 10_000, 300);
+    await launcher.press("[data-tab=settings]", "the settings", () => launcher.run("Boolean(document.querySelector('[data-action=rename]'))"));
 };
 const people = (launcher) => launcher.run("window.tsps.characters()");
 const noted = (launcher, words, limitMs = 30_000) => until(`the word "${words}"`, async () => (await launcher.run("window.tsps.note()"))?.includes(words), limitMs, 300);
@@ -31,14 +30,12 @@ const files = () => shellOr(`ls ${DOWNLOADS}`).split("\n").filter((name) => /^TS
 /** Renames the character in the launcher, with the keyboard of the device. The world may be running or not. */
 export async function rename(launcher, name) {
     await settings(launcher);
-    await launcher.tap("[data-action=rename]");
-    await until("the box for the name", () => launcher.run("document.activeElement?.tagName === 'INPUT'"), 10_000, 300);
+    await launcher.press("[data-action=rename]", "the box for the name", () => launcher.run("document.activeElement?.tagName === 'INPUT'"));
     shell("input keycombination KEYCODE_CTRL_LEFT KEYCODE_A");
     shell(`input text '${name.replaceAll(" ", "%s")}'`);
     await until("the name in the box", () => launcher.run(`document.activeElement?.value === ${JSON.stringify(name)}`), 10_000, 300);
     screenshot("rename");
-    await launcher.tap("[data-action=done]");
-    await until("the new name", async () => (await people(launcher)).some((each) => each.name === name), 20_000, 300);
+    await launcher.press("[data-action=done]", "the new name", async () => (await people(launcher)).some((each) => each.name === name));
     const [character] = await people(launcher);
     assert.equal(character.login, "Wayfarer", "to the server he stays who he was");
     assert.equal(character.level, 33, "and the app can read his levels, which are a new character's");
@@ -62,8 +59,7 @@ export async function backUp(launcher) {
 /** In an app that has just been installed: the backup is the way in. */
 export async function restore(launcher) {
     assert.deepEqual(await people(launcher), [], "nobody is left");
-    await launcher.tap("[data-action=restore]");
-    await until("the choice of a backup", () => launcher.run("Boolean(document.querySelector('[data-action=choose]'))"), 10_000, 300);
+    await launcher.press("[data-action=restore]", "the choice of a backup", () => launcher.run("Boolean(document.querySelector('[data-action=choose]'))"));
     await launcher.tap("[data-action=choose]");
     const file = /^TSPS-backup-.*\.zip/;
     await touch(file, "Android's list of files", 15_000).catch(async () => {
@@ -90,8 +86,7 @@ export async function copiesOfItsOwn(launcher) {
     const copies = asApp("ls files/backups").split("\n").filter(Boolean);
     assert.equal(copies.length, 1, `one copy from before the update, not ${copies}`);
     await settings(launcher);
-    await launcher.tap("[data-action=restore]");
-    await until("the copy in the list", () => launcher.run("document.querySelectorAll('[data-pick]').length === 1"), 10_000, 300);
+    await launcher.press("[data-action=restore]", "the copy in the list", () => launcher.run("document.querySelectorAll('[data-pick]').length === 1"));
     await sleep(800);
     screenshot("copies");
     say(`the app's own copy: ${await launcher.run("document.querySelector('[data-pick]').innerText.replaceAll('\\n', ', ')")}`);
