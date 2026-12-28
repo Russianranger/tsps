@@ -6,15 +6,16 @@ import vm from "node:vm";
 
 const script = fs.readFileSync(new URL("../../app/src/main/assets/pad.js", import.meta.url), "utf8");
 
-/** `stored` is what the page has kept from before; it is changed as the page would change it. */
-function open(osrsClient, { graphics = "auto", stored = {} } = {}) {
+/** `stored` is what the page has kept from before; it is changed as the page would change it. `second` is the app's side of a second screen. */
+function open(osrsClient, { graphics = "auto", stored = {}, second } = {}) {
     const page = {
         told: [], heard: [], navigator: {}, performance, Event, console: { warn: (text) => page.told.push(text) }, tspsPad: { postMessage: (text) => page.told.push(text) },
-        URLSearchParams, location: { search: `?username=Bob%20the%20Bold&password=secret&renderer=webgl&graphics=${graphics}` }, setInterval: (act) => { page.wait = act; },
+        URLSearchParams, location: { search: `?username=Bob%20the%20Bold&password=secret&renderer=webgl&graphics=${graphics}` }, setInterval: (act) => { page.wait = act; page.waiting.push(act); },
+        waiting: [], clearInterval() {}, setTimeout: (act) => setImmediate(act), tspsSecond: second,
         localStorage: { getItem: (key) => stored[key] ?? null, setItem: (key, value) => { stored[key] = String(value); }, removeItem: (key) => { delete stored[key]; } },
         StorageEvent: class extends Event { constructor(type, given) { super(type); Object.assign(this, given); } },
     };
-    page.window = { osrsClient, dispatchEvent: (event) => page.heard.push(event) };
+    page.window = { osrsClient, dispatchEvent: (event) => page.heard.push(event), tspsSecond: second };
     vm.runInNewContext(script, page);
     return { ...page, push: (data) => page.tspsPad.onmessage({ data }), pad: () => page.navigator.getGamepads()[0] };
 }
@@ -164,4 +165,37 @@ test("the client still keeps its graphics where the app puts them", () => {
     assert.match(config, /ConfigGroup\("performance", \{\s+mode: ConfigItem/);
     for (const name of ["Auto", "Low", "Medium", "High"]) assert.match(config, new RegExp(`^ +${name}: PerformanceMode\\.${name.toUpperCase()},$`, "m"));
     assert.match(read("runelite/client/config/ConfigManager.ts"), /addEventListener\("storage"/);
+});
+
+test("the second screen gets a window as soon as the page may open one, and never the game's own", async () => {
+    const said = [];
+    const shown = [];
+    const second = { postMessage: (text) => said.push(text) };
+    const { window, waiting } = open({}, { second });
+    waiting[0]();
+    assert.deepEqual(said, [], "the client is not there yet");
+    window.openSecondScreen = async (page, host) => {
+        shown.push(page);
+        host.askOthers();
+        return { close: () => shown.pop(), others: (...given) => said.push(JSON.stringify(given)) };
+    };
+    waiting[0]();
+    assert.deepEqual(said.splice(0), ["ready"]);
+
+    const windows = [null, window, "a window"];
+    window.open = () => windows.shift();
+    await second.onmessage({ data: "open" });
+    assert.deepEqual(shown, ["a window"]);
+    await second.onmessage({ data: JSON.stringify({ all: [{ username: "Miner 1", where: "Al Kharid mine", doing: "Mining", at: { x: 1 } }], mayTravel: true }) });
+    assert.deepEqual(said.splice(0), ["bots", '[[{"name":"Miner 1","where":"Al Kharid mine","doing":"Mining"}],true]']);
+    await second.onmessage({ data: "close" });
+    assert.deepEqual(shown, []);
+
+    window.open = () => window;
+    const opening = second.onmessage({ data: "open" });
+    await second.onmessage({ data: "close" });
+    await opening;
+    assert.deepEqual([shown, said], [[], []], "no longer wanted by then");
+    await second.onmessage({ data: "open" });
+    assert.deepEqual([shown, said], [[], ["failed"]], "a web view that never lets it");
 });

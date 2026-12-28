@@ -3,7 +3,7 @@
  * the AYN Thor's lower one. The game has to show its side panels there, and touches there must leave the controller with it.
  */
 import assert from "node:assert/strict";
-import { Page, inFront, say, screenshot, shell, shellOr, sleep, until } from "./emulator.mjs";
+import { Page, asApp, inFront, processOf, say, screenshot, shell, shellOr, sleep, until } from "./emulator.mjs";
 import { playOnSecondScreen } from "./second-screen.mjs";
 
 const DISPLAY = "1240x1080/320";
@@ -12,7 +12,7 @@ const displays = () => [...shellOr("dumpsys window displays").matchAll(/Display:
 const isShown = async () => (await Page.list()).some(({ url }) => url === WINDOW);
 const PRAYER_OPEN = "(() => { const { widgetManager } = window.osrsClient; return !widgetManager.isEffectivelyHidden(widgetManager.getContainerUidForGroup(541)); })()";
 
-/** `inTheGame` gives the page of the game that has just been opened, signed in. No game may be open before. */
+/** `inTheGame` gives the page of the game that has just been opened, signed in. */
 export async function playOnTwoScreens(launcher, inTheGame) {
     shell(`settings put global overlay_display_devices ${DISPLAY}`);
     try {
@@ -24,9 +24,17 @@ export async function playOnTwoScreens(launcher, inTheGame) {
         };
         await launcher.run("window.before = true; location.reload()").catch(() => {});
         await until("a launcher that knows of it", () => launcher.run("!window.before && Boolean(window.tsps?.ready)").catch(() => false), 30_000);
+        // First for a game that was open before there was a second screen, then for one that is opened with it.
+        await play();
+        (await inTheGame()).close();
+        (await Page.find(WINDOW, 30_000)).close();
+        screenshot("second-screen-plugged-in");
+        const before = processOf(":game");
+        asApp(`kill -9 ${before}`);
+        await until("the end of the game", () => processOf(":game") !== before, 15_000, 300);
         await play();
         const game = await inTheGame();
-        const second = await Page.find(WINDOW, 60_000);
+        const second = await Page.find(WINDOW, 30_000);
         const ratio = await second.run("devicePixelRatio");
         assert.equal(await second.run("[innerWidth, innerHeight].map((side) => Math.round(side * devicePixelRatio)).join('x')"), DISPLAY.split("/")[0], "it has the whole display");
         const pixels = (at) => at.map((each) => Math.round(each * ratio)).join(" ");

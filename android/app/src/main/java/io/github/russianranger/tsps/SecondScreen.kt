@@ -61,10 +61,7 @@ class SecondScreen(private val activity: Activity, private val game: WebView, or
     }
 
     init {
-        // On a device with one screen nothing is different from what it was.
-        if (exists(activity) && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            game.settings.setSupportMultipleWindows(true)
-            game.settings.javaScriptCanOpenWindowsAutomatically = true
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(game, "tspsSecond", setOf(origin)) { _, message, _, isMainFrame, reply ->
                 if (isMainFrame) when (message.data) {
                     "ready" -> {
@@ -77,6 +74,11 @@ class SecondScreen(private val activity: Activity, private val game: WebView, or
                         botsAsked = true
                         askForBots()
                     }
+                    "failed" -> {
+                        expected = false
+                        refused = true
+                        tell("The second screen cannot be used: this web view opens no window for it")
+                    }
                 }
             }
             displays.registerDisplayListener(changes, null)
@@ -86,6 +88,10 @@ class SecondScreen(private val activity: Activity, private val game: WebView, or
     /** Puts the panels where they belong by now, or takes them away. */
     fun update() {
         val display = if (wanted && inFront && !refused) find(activity) else null
+        if (display != null) game.settings.run { // where there is one screen, links out of the game go the way they always did
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = true
+        }
         if (shown != null && shown?.display?.displayId != display?.displayId) close()
         val page = player
         if (display == null || page == null) {

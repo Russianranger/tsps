@@ -88,10 +88,18 @@
         const host = { askOthers: () => tspsSecond.postMessage("bots") };
         tspsSecond.onmessage = async ({ data }) => {
             if (data === "open") {
-                const [mine, page] = [++opened, window.open("", "", "popup")];
-                const made = page && await window.openSecondScreen(page, host);
+                const mine = ++opened;
+                // It takes a moment for a page to hear that it may open windows. Until then it gets none, or itself.
+                let page;
+                for (let tries = 0; !page || page === window; tries++) {
+                    if (tries) await new Promise((later) => setTimeout(later, 250));
+                    if (mine !== opened) return;
+                    if (tries === 20) return tspsSecond.postMessage("failed");
+                    page = window.open("", "", "popup");
+                }
+                const made = await window.openSecondScreen(page, host);
                 if (mine === opened) handle = made;
-                else made?.close(); // it was closed before it was there
+                else made.close(); // it was closed before it was there
             } else if (data === "close") {
                 opened++;
                 handle?.close();
