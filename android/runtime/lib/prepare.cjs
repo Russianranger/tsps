@@ -64,8 +64,9 @@ function worldSettings(saved, config) {
     const { TutorialIsland: _shippedChoice, ...plugins } = settings.plugins;
     settings.plugins = plugins;
   }
-  // Whoever has a world to himself may change his name whenever he likes. OSRS has him wait for 28 days, and keeps the old name from others for 35.
-  settings.pluginConfig = { "DisplayName:cooldownDays": 0, "DisplayName:holdDays": 0, ...(settings.pluginConfig ?? {}) };
+  // Whoever has a world to himself may change his name whenever he likes. OSRS has him wait for 28 days, and keeps the old name from
+  // others for 35. And the launcher has asked for a name already, so the game need not ask a new character again.
+  settings.pluginConfig = { "DisplayName:cooldownDays": 0, "DisplayName:holdDays": 0, "DisplayName:newAccountScreen": false, ...(settings.pluginConfig ?? {}) };
   return settings;
 }
 

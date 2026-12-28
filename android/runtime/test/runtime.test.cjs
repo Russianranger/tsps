@@ -65,11 +65,13 @@ test("the tutorial switch only touches its own plugin", () => {
   assert.deepEqual(made({ experienceMultiplier: 3 }, { xpRate: null }), { experienceMultiplier: 3 });
 });
 
-test("a name can be changed at any time, unless the world panel says otherwise", () => {
-  assert.deepEqual(worldSettings(null, {}).pluginConfig, { "DisplayName:cooldownDays": 0, "DisplayName:holdDays": 0 });
-  assert.deepEqual(worldSettings({ pluginConfig: { "DisplayName:cooldownDays": 28, other: 1 } }, {}).pluginConfig, { "DisplayName:cooldownDays": 28, "DisplayName:holdDays": 0, other: 1 });
-  const plugin = fs.readFileSync(path.join(__dirname, "../../../server/plugins/commands/DisplayName.plugin.js"), "utf8");
-  for (const name of ["DisplayName:cooldownDays", "DisplayName:holdDays"]) assert.ok(plugin.includes(`"${name}": {`), `the server still knows ${name}`);
+test("a name can be changed at any time and is not asked for twice, unless the world panel says otherwise", () => {
+  const names = { "DisplayName:cooldownDays": 0, "DisplayName:holdDays": 0, "DisplayName:newAccountScreen": false };
+  assert.deepEqual(worldSettings(null, {}).pluginConfig, names);
+  assert.deepEqual(worldSettings({ pluginConfig: { "DisplayName:cooldownDays": 28, other: 1 } }, {}).pluginConfig, { ...names, "DisplayName:cooldownDays": 28, other: 1 });
+  const commands = path.join(__dirname, "../../../server/plugins/commands");
+  const plugin = ["DisplayName.plugin.js", "TutorialScreen.DisplayName.js"].map((file) => fs.readFileSync(path.join(commands, file), "utf8")).join();
+  for (const name of Object.keys(names)) assert.ok(plugin.includes(`"${name}"`), `the server still knows ${name}`);
 });
 
 test("the copy of a running world has all that is in its database, and stands on its own", (t) => {

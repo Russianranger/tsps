@@ -120,7 +120,7 @@ test("the server still has what renaming and saving need", () => {
   const read = (file) => fs.readFileSync(path.join(server, file), "utf8");
   const names = read("game/entity/impl/player/DisplayNames.ts");
   assert.match(names, /public static refusal\(username: string, name: string, now/);
-  assert.match(names, /public static set\(username: string, name: string, now: number, holdMs: number\)/);
+  assert.match(names, /public static set\(username: string, name: string, now: number, holdMs: number[,)]/);
   const core = read("plugins/PluginManager.ts");
   for (const name of ["DisplayNames", "Accounts", "GameConstants", "World"]) assert.match(core, new RegExp(`^ +${name}: require`, "m"));
   assert.match(fs.readFileSync(path.join(server, "../../../../plugins/commands/DisplayName.plugin.js"), "utf8"), /emitCustomEvent\("display-names:changed", \{ player, previous, name \}\)/);
