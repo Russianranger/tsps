@@ -201,6 +201,7 @@ class SecondScreen(private val activity: Activity, private val game: WebView, or
         private const val BUILT_IN = 1
         private const val PLUGGED_IN = 2
         private const val WIRELESS = 3
+        private const val VIRTUAL = 5
         private val TYPE = runCatching { Display::class.java.getMethod("getType") }.getOrNull()
         private fun type(display: Display) = runCatching { TYPE?.invoke(display) }.getOrNull()
 
@@ -219,12 +220,16 @@ class SecondScreen(private val activity: Activity, private val game: WebView, or
             "${it.displayId} ${it.name} ${size.widthPixels}x${size.heightPixels} at ${size.densityDpi} dpi, type ${type(it)}, flags ${it.flags}, state ${it.state}"
         })
 
-        /** Not a television or a monitor, which nobody works by touch and which is left to show what the first screen does. */
+        /**
+         * Not a television or a monitor, which nobody works by touch, nor the picture of the first screen that a recording or a
+         * stream takes. Those go on showing what the first screen does.
+         */
         private fun isForFingers(display: Display): Boolean {
             val size = size(display)
             return when (type(display)) {
                 BUILT_IN -> true
                 PLUGGED_IN, WIRELESS -> maxOf(size.widthPixels, size.heightPixels) < WIDE * minOf(size.widthPixels, size.heightPixels)
+                VIRTUAL -> false
                 else -> hypot(size.widthPixels / size.xdpi, size.heightPixels / size.ydpi) < SMALL_INCHES
             }
         }
