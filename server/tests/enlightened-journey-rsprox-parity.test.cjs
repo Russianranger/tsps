@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const { before, after, test } = require("node:test");
 require("./helpers/clean-hook-log.cjs");
 const h = require("./quest-capture-harness.cjs");
+const { MODES, ownSong } = require("./helpers/own-song.cjs");
 const { encodePlaySong, encodePlayJingle } = require("../dist/net/protocol/ClientProtocol");
 
 const AUGUSTE = 4715;
@@ -77,6 +78,19 @@ for (const [name, stage, items, picks, last] of [
   });
 }
 
+for (const mode of MODES) {
+  test(`a test flight leaves the player's own song on in ${mode} mode`, async (t) => {
+    const f = actor(t, { stage: 20, items: [I.ORIGAMI_BALLOON] });
+    h.ticks(f, 3);
+    const check = ownSong(f.player, mode);
+    await h.talk(f, h.spawn(f, AUGUSTE, AUGUSTE_AT));
+    await playTo(f, "We're doomed.");
+    await h.continueLine(f);
+    h.ticks(f, 20);
+    check(TEST_JINGLE);
+  });
+}
+
 // The same recording, tick 2192; nothing brings the island's music back before the player leaves (tick 2207).
 test("the basket: silence under the test jingle, and no music back with the scene's end", async (t) => {
   const f = actor(t, { stage: 80, items: Array(12).fill(I.WILLOW_BRANCH), attributes: { [FLAGS]: 63 } });
@@ -101,10 +115,13 @@ test("the end: the scroll's bomber cap at its recorded size and place, the lines
   const f = actor(t, { stage: 100, at: [2939, 3420, 0] });
   const sender = f.player.getPacketSender(), place = sender.sendInterfacePosition.bind(sender), places = [];
   sender.sendInterfacePosition = (...args) => { places.push(args); return place(...args); };
+  const jingle = sender.sendJingle.bind(sender), jingles = [];
+  sender.sendJingle = (...args) => { jingles.push(args); return jingle(...args); };
   await finishQuest(f);
   assert.equal(h.stage(f), 200);
   const model = (153 << 16) | 5;
   assert.deepEqual(f.calls.filter(({ name, args }) => name === "sendItemOnInterfaces" && args[0] === model).map(({ args }) => args), [[model, I.BOMBER_CAP, 400]]);
+  assert.deepEqual(jingles, [[152, 6325]]);
   assert.deepEqual(places.filter(([uid]) => uid === model), [[model, 76, 128]]);
   assert.ok(f.music.some(([, kind, id]) => kind === "jingle" && id === 152), JSON.stringify(f.music));
   const lines = f.calls.filter(({ name, args }) => name === "sendString" && args[1] >> 16 === 153 && (args[1] & 0xffff) >= 9 && args[0]).map(({ args }) => args[0]);

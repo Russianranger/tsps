@@ -28,15 +28,16 @@
  * sanctity (varp 345, the player's own, -1% a minute and gone on logout). Building
  * is timed as recorded (rsprox.com ea2716803db74e4eaff10031ee015b01 t20-t118,
  * 5da7a0577277491b8173df00b3aa4767 t26-t231); each successful build takes one set of
- * materials while there are any and spends 1% resources for +1% repair; walls show the repair
- * state (cache locs 4068-4078 and corners 4079-4089) and the cache's broken altar
+ * materials while there are any and the pool is under 100% (see RESOURCE_UNITS_MOST) and spends
+ * a rolled part of it (buildUnits), which decides its Crafting XP, sanctity and repair
+ * (REPAIR_UNITS_PER_PERCENT); walls show the repair state (cache locs 4068-4078 and
+ * corners 4079-4089) and the cache's broken altar
  * (4092) becomes the unlit (4091) and lit (4090) fire altar. Sacred oil needs 10%
  * sanctity and costs 0.9% a dose; serum 208 needs 20% and costs 5% a dose.
  *
- * Open: a build spends more than on live, and so gives more Crafting XP (tip.it: about 76 per
- * 1% of supplies) and sanctity (see BUILD_UNITS). The success chance is lower than recorded
- * (68 of 83). No public recording: how fast idle repair decays and the altar's repair
- * thresholds. Those are the TUNABLE constants below.
+ * Open: the repair for what is spent rests on one Leagues recording. No public recording: a plain
+ * hammer's chance, how fast idle repair decays and the altar's repair thresholds. Those are the TUNABLE
+ * constants below.
  */
 const { holdsHammer } = require("../../items/Hammers");
 
@@ -101,9 +102,13 @@ module.exports = function registerShadesOfMorttonQuest(api) {
   const MULTI_PERM_SERUM = 1 << 7;
   const MULTI_TOLD_LAIR = 1 << 29;
   const MULTI_APOTHECARY = 1 << 30;
-  // Wiki (Flamtaer bracelet): 80 charges, one per build, about 75% more sanctity.
+  // temple_fullpool_warning (varbit 10970): the full pool has been told, until a set goes in again (rsprox 1846 t9163, t9231).
+  const MULTI_FULL_POOL_WARNING = 1 << 31;
+  // Wiki (Flamtaer bracelet): 80 charges, about 75% more sanctity. rsprox 1846 from t9074: it helps with, and takes a
+  // charge for, 130 of 173 builds, and those give twice the sanctity (t9086-t9095: 67 units, 60 to 64%).
   const FLAMTAER_BRACELET_CHARGES = 80;
-  const FLAMTAER_BRACELET_SANCTITY = 1.75;
+  const FLAMTAER_BRACELET_CHANCE = 0.75;
+  const FLAMTAER_BRACELET_SANCTITY = 2;
   // Mod Ash (Wiki, Flamtaer hammer): an invisible +40 Crafting while building.
   const FLAMTAER_HAMMER_BOOST = 40;
   const REPAIR_CRAFTING_LEVEL = 20;
@@ -117,20 +122,30 @@ module.exports = function registerShadesOfMorttonQuest(api) {
   const BUILD_LASTS = 101;
   /** A shade's hit does not turn the builder on it (ea271680 t42-t110, auto-retaliate on). */
   const NO_RETALIATE_FLAG = "combat:no-retaliate";
-  // TUNABLE (unverified). Sanctity is kept in tenths of a percent.
-  const BUILD_SANCTITY_TENTHS = 30; // capture 1846: 3% in all
-  const BUILD_CRAFTING_XP = 76; // tip.it: "around 76 exp per 1% of used building supplies"
+  // Recorded: 222 of 268 attempts build, at Crafting 61, 72 and 84 alike, each with a Flamtaer hammer (5da7a057 42 of 50,
+  // ea271680 26 of 33, rsprox 1846 154 of 185). Ours: the same with a plain hammer.
+  const BUILD_CHANCE = 0.83;
   // Recorded: the pool in live's units (varbit 11, temple_resources: varp 340 from bit 14): 150 are the HUD's 1%, a set
   // adds 800 (ea271680 t23, 5da7a057 t29).
   const RESOURCE_UNITS_PER_PERCENT = 150;
   const RESOURCE_UNITS_PER_SET = 800;
   const RESOURCE_UNITS_FULL = 100 * RESOURCE_UNITS_PER_PERCENT;
+  // Recorded (rsprox 1846 t9159, t9231, t9374): a set goes in while the pool is under 100%, from 14644, 14986 and 14992
+  // to 15444, 15786 and 15792, and the status shows 102 (t9161); at 15432, 15775 and 15759 it is full (t9163, t9239,
+  // t9378). So the pool holds up to one set past 100%.
+  const RESOURCE_UNITS_MOST = RESOURCE_UNITS_FULL + RESOURCE_UNITS_PER_SET - 1;
   const RESOURCE_UNITS_SHIFT = 14;
-  // Open difference: it stays 1%, where the 68 builds of the two recordings spend 7 to 56 units. The maintainers' reading,
-  // from rsprox 1846 (a Leagues world, up to 62 units at Crafting 84) and those two (up to 56 at 72, 50 at 61): an even
-  // roll from 0 to half of the Crafting level plus the Flamtaer hammer's 40, raised to at least 7. Half the units are the
-  // Crafting experience, and 28 units give 1% sanctity. A plain hammer is not recorded clearly.
-  const BUILD_UNITS = RESOURCE_UNITS_PER_PERCENT;
+  // What a build spends: an even roll from 0 to half of the Crafting level with the Flamtaer hammer's 40, raised to at
+  // least 7. Recorded: 7 to 62 units at Crafting 84 (rsprox 1846, a Leagues world, 187 builds, 18 of them 7), to 56 at 72
+  // (ea271680) and to 50 at 61 (5da7a057). Half the units are the Crafting experience (tip.it: about 76 for 1% of the
+  // supplies), and 28 give 1% sanctity (Wiki: about 5% for 1%). Ours: a last build spends what is left.
+  const BUILD_UNITS_LEAST = 7;
+  const BUILD_UNITS_PER_SANCTITY_PERCENT = 28;
+  // TUNABLE, ours: the units all builders spend for 1% repair, rounded from one recording (rsprox 1846, a Leagues world).
+  // t9074-t9957: 5037 units from 0% to 100%; t7528-t7890, before the bracelet: 441 units for 9%. Both count what the
+  // temple lost in between. It is no even rate there: the wall pieces fill one by one, and from t10082 lightly worn walls
+  // bring it from 22% back to 100% for 404 units. A Flamtaer bracelet gives no more repair here.
+  const REPAIR_UNITS_PER_PERCENT = 50;
   const REPAIR_IDLE_DECAY_TICKS = 100; // -1% a minute once nobody has built for a minute
   const SANCTITY_DECAY_TICKS = 100; // Wiki: -1% per minute
   const SHADE_KILL_SANCTITY_TENTHS = 20; // Wiki: 2% per shade killed near the temple
@@ -290,6 +305,12 @@ module.exports = function registerShadesOfMorttonQuest(api) {
    * of 5 experience per dose of oil used" in Firemaking. Every one burns on the funeral pyres (shades-of-mortton.json).
    */
   const PYRE_XP_PER_DOSE = 5;
+  const PYRE_LOG_TICKS = 4;
+  const SERUM_207_TICKS = 3;
+  /** The cycle each player's next pyre logs, serum or sanctified vial may be made, so asking again and again makes them no faster. */
+  const nextMake = new WeakMap();
+  /** The cycle of each player's last attempt to build. */
+  const lastAttempt = new WeakMap();
   const PYRE_LOG_RECIPES = new Map([
     [ItemIdentifiers.LOGS, { product: ItemIdentifiers.PYRE_LOGS, doses: 2 }],
     [ItemIdentifiers.OAK_LOGS, { product: ItemIdentifiers.OAK_PYRE_LOGS, doses: 2 }],
@@ -330,15 +351,20 @@ module.exports = function registerShadesOfMorttonQuest(api) {
   const PERM_RAZMIRE_ATTRIBUTE = "shades-of-mortton:perm-razmire";
   const MULTI_ATTRIBUTE = "shades-of-mortton:multi";
   const MADE_PERM_SERUM_ATTRIBUTE = "shades-of-mortton:made-perm-serum";
+  const FULL_POOL_WARNED_ATTRIBUTE = "shades-of-mortton:full-pool-warned";
 
   const REPAIR_MATERIALS_MESSAGE =
     "~ Repairing the temple ~To repair the temple you need to increase your material resource pool by bringing limestone bricks, timber beams (or wooden planks) and swamp paste, either in your inventory or in a Flamtaer bag.";
+  // rsprox 1846 t9163: a game message, on the first build that finds the pool full.
+  const FULL_POOL_MESSAGE = "Your temple repair resource pool is full.";
 
   let quest;
   // One quest registration belongs to one server World, like the altar below.
   const world = api.getWorld();
   // Shared by everyone on the world, as on live; it starts at 0 after a restart.
   let templeRepaired = 0;
+  /** Units spent towards the next 1%. The world's, as the repair itself: every builder adds to it, and a restart clears both. */
+  let repairUnits = 0;
   let lastBuildTick = 0;
   let templeTicks = 0;
   let templeTaskStarted = false;
@@ -389,16 +415,16 @@ module.exports = function registerShadesOfMorttonQuest(api) {
 
   function setSanctity(player, tenths) {
     const before = sanctityOf(player);
-    player.setAttribute(SANCTITY_TENTHS_ATTRIBUTE, Math.max(0, Math.min(1000, Math.round(tenths))));
+    player.setAttribute(SANCTITY_TENTHS_ATTRIBUTE, Math.max(0, Math.min(1000, Math.round(tenths * 100) / 100)));
     // "shades-of-mortton:full-sanctity" { player }: sanctity just reached 100% (rsprox 1846 t9256).
     if (before < 1000 && sanctityOf(player) === 1000) api.emitCustomEvent("shades-of-mortton:full-sanctity", { player });
     if (!hudShown.has(player)) syncTemple(player);
   }
 
-  /** The player's own building resources in live's units, 0..15000. Saved (as a percentage), unlike sanctity. */
+  /** The player's own building resources in live's units, 0..15799. Saved (as a percentage), unlike sanctity. */
   function unitsOf(player) {
     const percent = Number(player.getAttribute(TEMPLE_RESOURCES_ATTRIBUTE)) || 0;
-    return Math.max(0, Math.min(RESOURCE_UNITS_FULL, Math.round(percent * RESOURCE_UNITS_PER_PERCENT)));
+    return Math.max(0, Math.min(RESOURCE_UNITS_MOST, Math.round(percent * RESOURCE_UNITS_PER_PERCENT)));
   }
 
   /** The same as the status shows it: whole percents. */
@@ -407,7 +433,7 @@ module.exports = function registerShadesOfMorttonQuest(api) {
   }
 
   function setResources(player, value) {
-    player.setAttribute(TEMPLE_RESOURCES_ATTRIBUTE, Math.max(0, Math.min(100, value)));
+    player.setAttribute(TEMPLE_RESOURCES_ATTRIBUTE, Math.max(0, Math.min(RESOURCE_UNITS_MOST / RESOURCE_UNITS_PER_PERCENT, value)));
     if (!hudShown.has(player)) syncTemple(player);
   }
 
@@ -549,6 +575,15 @@ module.exports = function registerShadesOfMorttonQuest(api) {
     restoreAltar();
   }
 
+  /** What a build spends goes to the repair; on a fully repaired temple any build still brings the altar back. */
+  function addRepair(units) {
+    repairUnits = templeRepaired >= 100 ? REPAIR_UNITS_PER_PERCENT : repairUnits + units;
+    const percents = Math.floor(repairUnits / REPAIR_UNITS_PER_PERCENT);
+    if (percents === 0) return;
+    repairUnits = templeRepaired + percents >= 100 ? 0 : repairUnits % REPAIR_UNITS_PER_PERCENT;
+    setTempleRepaired(templeRepaired + percents);
+  }
+
   /**
    * In a player's own turn: a refresh a box held back comes on the tick the box closes (ea271680 t226). The temple lies
    * in Nature Spirit's swamp area, which passes on its players' turns. That area starts at y 3310: in the temple's four
@@ -607,6 +642,7 @@ module.exports = function registerShadesOfMorttonQuest(api) {
       [MADE_PERM_SERUM_ATTRIBUTE, MULTI_PERM_SERUM],
       [TOLD_LAIR_ATTRIBUTE, MULTI_TOLD_LAIR],
       [APOTHECARY_ATTRIBUTE, MULTI_APOTHECARY],
+      [FULL_POOL_WARNED_ATTRIBUTE, MULTI_FULL_POOL_WARNING],
     ]) {
       if (player.getAttribute(attribute)) value |= bit;
     }
@@ -614,7 +650,7 @@ module.exports = function registerShadesOfMorttonQuest(api) {
   }
 
   const MULTI_OWN_BITS = MULTI_ULSQUIRE_MET | MULTI_ULSQUIRE_CURED | MULTI_RAZMIRE_MET | MULTI_RAZMIRE_CURED
-    | MULTI_ULSQUIRE_PERMANENT | MULTI_RAZMIRE_PERMANENT | MULTI_PERM_SERUM | MULTI_TOLD_LAIR | MULTI_APOTHECARY
+    | MULTI_ULSQUIRE_PERMANENT | MULTI_RAZMIRE_PERMANENT | MULTI_PERM_SERUM | MULTI_TOLD_LAIR | MULTI_APOTHECARY | MULTI_FULL_POOL_WARNING
     | (0x3fff << RESOURCE_UNITS_SHIFT); // temple_resources
 
   /** The quest's bits of varp 340; the minigame's pyre (pyre_loc) keeps its own. */
@@ -735,9 +771,16 @@ module.exports = function registerShadesOfMorttonQuest(api) {
     player.performAnimation(new api.core.Animation(api.core.CacheDefinitions.getSeqId("human_herbing_vial")));
     player.getPacketSender().sendSound(SERUM_207_SOUND, 1, 0);
     player.getPacketSender().sendTypedMessage(api.core.ChatType.SPAM, "You make serum 207.");
+    nextMake.set(player, api.core.World.getProcessCycle() + SERUM_207_TICKS);
     if (quest.getStage(player) === STAGE_READ_DIARY) {
       quest.setStage(player, STAGE_MADE_SERUM);
     }
+  }
+
+  /** Pyre logs, serum 207 and sanctifying: a new use of any ends the one still running. */
+  function endMaking(player) {
+    TaskManager.cancelTasks(player.getIndex());
+    if (player.getAttribute(ACTION_ATTRIBUTE)?.kind === ACTION_SANCTIFY) player.setAttribute(ACTION_ATTRIBUTE, null);
   }
 
   /** Ashes finish serum 207; sacred oil turns logs into pyre logs. */
@@ -765,19 +808,21 @@ module.exports = function registerShadesOfMorttonQuest(api) {
       const slotOf = (id, clicked) => (inventory.forSlot(clicked)?.getId?.() === id ? clicked : inventory.getSlotForItemId(id));
       const vialSlot = slotOf(ItemIdentifiers.TARROMIN_POTION_UNF_, used === ItemIdentifiers.TARROMIN_POTION_UNF_ ? event.usedItemSlot : event.usedWithItemSlot);
       const ashesSlot = slotOf(ItemIdentifiers.ASHES, used === ItemIdentifiers.ASHES ? event.usedItemSlot : event.usedWithItemSlot);
-      api.core.TaskManager.cancelTasks(player.getIndex());
-      makeSerum207(player, vialSlot, ashesSlot);
+      endMaking(player);
+      // One at a time: used again while the last one is being made, it goes on every 3 ticks from that one.
+      const wait = (nextMake.get(player) ?? -1) - api.core.World.getProcessCycle();
+      if (wait <= 0) makeSerum207(player, vialSlot, ashesSlot);
       // Wiki (Serum 207): no Make-X, it carries on until the vials or ashes run out, 0 then 2 then every 3 ticks
       // (rsprox 227/01846: the second "You make serum 207." two ticks on, into vial slot 10 with the ashes of slot 12).
-      // A player-keyed task, so a walk or another click stops it.
+      // A player-keyed task, so a walk or another use stops it.
       let tick = 0;
-      let next = 2;
+      let next = wait > 0 ? wait : wait === 0 ? SERUM_207_TICKS : 2;
       api.core.TaskManager.submit(new (class extends api.core.Task {
         constructor() { super(1, player.getIndex(), false); }
         execute() {
           if (!player.isRegistered() || player.getHitpoints() <= 0) { this.stop(); return; }
           if (++tick < next) return;
-          next += 3;
+          next += SERUM_207_TICKS;
           const vial = inventory.getSlotForItemId(ItemIdentifiers.TARROMIN_POTION_UNF_);
           const ashes = inventory.getSlotForItemId(ItemIdentifiers.ASHES);
           if (vial < 0 || ashes < 0 || player.getSkillManager().getCurrentLevel(Skill.HERBLORE) < SERUM_207_LEVEL) {
@@ -805,15 +850,69 @@ module.exports = function registerShadesOfMorttonQuest(api) {
     if (oil.getId() !== oilId || log.getId() !== logId || oil.getAmount() !== 1 || log.getAmount() !== 1) return;
 
     event.handled = true;
+    endMaking(player);
     if (quest.getStage(player) < STAGE_CREATED_SACRED_OIL) {
       player.sendMessage("This sacred oil doesn't seem fresh. You should make your own.");
       return;
     }
-    const remaining = doseCount(oilId, SACRED_OIL_ITEM_IDS) - recipe.doses;
-    if (remaining < 0) {
+    if (doseCount(oilId, SACRED_OIL_ITEM_IDS) < recipe.doses) {
       player.sendMessage(`This needs ${recipe.doses} doses of sacred oil.`);
       return;
     }
+    const most = makeablePyreLogs(player, logId, recipe);
+    if (most <= 1) {
+      makeAllPyreLogs(player, logId, recipe, 1, oilSlot, logSlot);
+      return;
+    }
+    player.getPacketSender().sendCreationMenu(new api.core.CreationMenu("How many would you like to make?", [recipe.product], {
+      execute: (itemId, amount) => makeAllPyreLogs(player, logId, recipe, Math.min(amount, most), oilSlot, logSlot),
+    }, { maxAmount: most }));
+  }
+
+  /** The slots of the vials with enough oil for one of these logs; a log never takes from two vials (ours). */
+  function oilSlots(player, recipe) {
+    return player.getInventory().getItems().flatMap((item, slot) => item && SACRED_OIL_ITEM_IDS.includes(item.getId())
+      && doseCount(item.getId(), SACRED_OIL_ITEM_IDS) >= recipe.doses ? [slot] : []);
+  }
+
+  function makeablePyreLogs(player, logId, recipe) {
+    const inventory = player.getInventory();
+    const fromOil = oilSlots(player, recipe)
+      .reduce((sum, slot) => sum + Math.floor(doseCount(inventory.forSlot(slot).getId(), SACRED_OIL_ITEM_IDS) / recipe.doses), 0);
+    return Math.min(inventory.getAmount(logId), fromOil);
+  }
+
+  /**
+   * The menu's amount, one every 4 ticks (Wiki, Sacred oil; the menu is from 31 July 2024). The clicked vial and logs go
+   * first. No recording shows the menu, so the first coming with its answer is ours, as a single one comes with the click;
+   * either waits only when the last log was made less than 4 ticks ago.
+   */
+  function makeAllPyreLogs(player, logId, recipe, amount, firstOil, firstLog) {
+    const inventory = player.getInventory();
+    // Keyed to the player's action: a walk or another use of the oil stops it.
+    const goOn = (ticks, left, oilAt, logAt) => api.core.TaskManager.submit(new api.core.CountdownTask(player.getIndex(), ticks, () => {
+      if (player.isRegistered() && player.getHitpoints() > 0) make(left, oilAt, logAt);
+    }));
+    const make = (left, oilAt, logAt) => {
+      const vials = oilSlots(player, recipe);
+      const oilSlot = vials.includes(oilAt) ? oilAt : vials[0];
+      const logSlot = inventory.forSlot(logAt)?.getId() === logId ? logAt : inventory.getSlotForItemId(logId);
+      if (oilSlot === undefined || logSlot < 0) return;
+      makePyreLogs(player, oilSlot, logSlot, recipe);
+      nextMake.set(player, api.core.World.getProcessCycle() + PYRE_LOG_TICKS);
+      if (left > 1) goOn(PYRE_LOG_TICKS, left - 1, oilSlot, logSlot);
+    };
+    endMaking(player);
+    const wait = (nextMake.get(player) ?? 0) - api.core.World.getProcessCycle();
+    if (wait > 0) goOn(wait, amount, firstOil, firstLog);
+    else make(amount, firstOil, firstLog);
+  }
+
+  function makePyreLogs(player, oilSlot, logSlot, recipe) {
+    const inventory = player.getInventory();
+    const oil = inventory.forSlot(oilSlot);
+    const log = inventory.forSlot(logSlot);
+    const remaining = doseCount(oil.getId(), SACRED_OIL_ITEM_IDS) - recipe.doses;
     const logName = log.getDefinition().getName().toLowerCase();
     oil.setId(SACRED_OIL_ITEM_IDS[SACRED_OIL_ITEM_IDS.length - remaining] ?? ItemIdentifiers.VIAL);
     inventory.deleteAtSlot(logSlot, 1, false);
@@ -852,10 +951,10 @@ module.exports = function registerShadesOfMorttonQuest(api) {
 
   /**
    * Runs `step` every `ticks` until it returns false, the player walks away or logs out, or
-   * another loop replaces it.
+   * another loop replaces it. The first one waits out what is left of the last thing made.
    */
-  function repeatAction(player, ticks, step) {
-    const token = { start: player.getLocation().clone() };
+  function repeatAction(player, ticks, step, kind) {
+    const token = { kind, start: player.getLocation().clone() };
     player.setAttribute(ACTION_ATTRIBUTE, token);
     const run = () => {
       if (!isOnline(player) || player.getAttribute(ACTION_ATTRIBUTE) !== token) return;
@@ -868,10 +967,17 @@ module.exports = function registerShadesOfMorttonQuest(api) {
         player.setAttribute(ACTION_ATTRIBUTE, null);
         return;
       }
+      const cycle = api.core.World.getProcessCycle();
+      const wait = (nextMake.get(player) ?? 0) - cycle;
+      if (wait > 0) {
+        later(wait, run);
+        return;
+      }
       if (step() === false) {
         player.setAttribute(ACTION_ATTRIBUTE, null);
         return;
       }
+      nextMake.set(player, cycle + ticks);
       later(ticks, run);
     };
     run();
@@ -894,7 +1000,7 @@ module.exports = function registerShadesOfMorttonQuest(api) {
   }
 
   /**
-   * One bracelet charge per build; Wiki: it disappears after 80. Capture 1846 words every build:
+   * One bracelet charge for a build it helps with; Wiki: it disappears after 80. Capture 1846 words each:
    * spam down to 2 left, then a red game message for the last charge and the crumble.
    */
   function useBraceletCharge(player) {
@@ -995,7 +1101,7 @@ module.exports = function registerShadesOfMorttonQuest(api) {
     );
   }
 
-  const canAddSet = (player) => unitsOf(player) + RESOURCE_UNITS_PER_SET <= RESOURCE_UNITS_FULL && setsInInventory(player) > 0;
+  const canAddSet = (player) => unitsOf(player) < RESOURCE_UNITS_FULL && setsInInventory(player) > 0;
 
   /** One set of materials into the pool. */
   function addSet(player) {
@@ -1008,6 +1114,7 @@ module.exports = function registerShadesOfMorttonQuest(api) {
     if (takeMaterial(player, ItemIdentifiers.LIMESTONE_BRICK, 1)
       && takeMaterial(player, timberId, 1, timberId !== ItemIdentifiers.PLANK)
       && takeMaterial(player, ItemIdentifiers.SWAMP_PASTE, 5)) {
+      player.setAttribute(FULL_POOL_WARNED_ATTRIBUTE, false);
       setUnits(player, unitsOf(player) + RESOURCE_UNITS_PER_SET);
     }
   }
@@ -1024,33 +1131,44 @@ module.exports = function registerShadesOfMorttonQuest(api) {
     }
   }
 
+  /** What a build takes of the pool. */
+  function buildUnits(player, boost) {
+    const most = Math.floor((player.getSkillManager().getCurrentLevel(Skill.CRAFTING) + boost) / 2);
+    return Math.min(unitsOf(player), Math.max(BUILD_UNITS_LEAST, Math.floor(Math.random() * (most + 1))));
+  }
+
   /** One attempt; false ends the building. */
   function attemptBuild(player) {
     lastBuildTick = templeTicks;
+    lastAttempt.set(player, api.core.World.getProcessCycle());
     const boost = hammerBoost(player);
     if (boost === null) {
       player.sendMessage("You need a hammer to repair this temple.");
       return false;
     }
     const adding = canAddSet(player);
-    if (unitsOf(player) < BUILD_UNITS && !adding) {
+    if (unitsOf(player) < BUILD_UNITS_LEAST && !adding) {
       player.sendMessage("You have run out of building resources.");
       return false;
     }
-    // TUNABLE: a Crafting roll; the Flamtaer hammer adds an invisible +40.
-    const level = player.getSkillManager().getCurrentLevel(Skill.CRAFTING) + boost;
-    const chance = Math.max(0.25, Math.min(0.6, 0.25 + (level - REPAIR_CRAFTING_LEVEL) / 200));
-    if (Math.random() >= chance) return true;
+    if (Math.random() >= BUILD_CHANCE) return true;
     // Only a build takes a set, and the first one moves the quest, not the click (ea271680 t20-t23, 5da7a057 t26-t29).
+    // A full pool takes no set and says so once, then nothing until a set goes in again; a failed attempt says nothing
+    // (rsprox 1846 t9163, t9235, t9239). Ours: only with a set to put in (the recorded builder had them).
     if (adding) addSet(player);
-    if (unitsOf(player) < BUILD_UNITS) return true;
+    else if (setsInInventory(player) > 0 && !player.getAttribute(FULL_POOL_WARNED_ATTRIBUTE)) {
+      player.sendMessage(FULL_POOL_MESSAGE);
+      player.setAttribute(FULL_POOL_WARNED_ATTRIBUTE, true);
+    }
+    if (unitsOf(player) < BUILD_UNITS_LEAST) return true;
     if (quest.getStage(player) < STAGE_REBUILD_TEMPLE) quest.setStage(player, STAGE_REBUILD_TEMPLE);
-    setUnits(player, unitsOf(player) - BUILD_UNITS);
-    setTempleRepaired(templeRepaired + 1);
-    player.getSkillManager().addExperiences(Skill.CRAFTING, BUILD_CRAFTING_XP);
-    let gain = BUILD_SANCTITY_TENTHS;
-    if (wearingBracelet(player)) {
-      gain = Math.round(gain * FLAMTAER_BRACELET_SANCTITY);
+    const units = buildUnits(player, boost);
+    setUnits(player, unitsOf(player) - units);
+    addRepair(units);
+    player.getSkillManager().addExperiences(Skill.CRAFTING, units / 2);
+    let gain = units * 10 / BUILD_UNITS_PER_SANCTITY_PERCENT;
+    if (wearingBracelet(player) && Math.random() < FLAMTAER_BRACELET_CHANCE) {
+      gain *= FLAMTAER_BRACELET_SANCTITY;
       useBraceletCharge(player);
     }
     setSanctity(player, sanctityOf(player) + gain);
@@ -1124,7 +1242,7 @@ module.exports = function registerShadesOfMorttonQuest(api) {
       player.sendMessage(`You need a Crafting level of ${REPAIR_CRAFTING_LEVEL} to repair this temple.`);
       return;
     }
-    if (unitsOf(player) < BUILD_UNITS && !canAddSet(player)) {
+    if (unitsOf(player) < BUILD_UNITS_LEAST && !canAddSet(player)) {
       player.sendMessage(REPAIR_MATERIALS_MESSAGE);
       return;
     }
@@ -1140,7 +1258,9 @@ module.exports = function registerShadesOfMorttonQuest(api) {
       nextBuildTick(player, active);
       return;
     }
-    const token = { kind: ACTION_REPAIR, start: player.getLocation().clone(), ticks: 0, cycle: 0 };
+    // Started afresh on the tick of an attempt, the next one still comes 4 ticks after it.
+    const ticks = lastAttempt.get(player) === api.core.World.getProcessCycle() ? BUILD_FIRST_ATTEMPT - BUILD_ATTEMPT_TICKS : 0;
+    const token = { kind: ACTION_REPAIR, start: player.getLocation().clone(), ticks, cycle: 0 };
     player.setAttribute(ACTION_ATTRIBUTE, token);
     buildTick(player, token);
   }
@@ -1173,8 +1293,10 @@ module.exports = function registerShadesOfMorttonQuest(api) {
 
   /** Serum 207 placed in the sacred flame becomes serum 208: 20% needed, 5% a dose. */
   function sanctifySerumOnce(player) {
+    const inventory = player.getInventory();
     for (const [serumId, permanentId] of SERUM_207_TO_208) {
-      if (player.getInventory().getAmount(serumId) <= 0) continue;
+      const slot = inventory.getSlotForItemId(serumId);
+      if (slot < 0) continue;
       // Wiki (Serum 208): 15 Herblore, boostable. The words are ours.
       if (player.getSkillManager().getCurrentLevel(Skill.HERBLORE) < SERUM_207_LEVEL) {
         player.sendMessage(`You need a Herblore level of ${SERUM_207_LEVEL} to make serum 208.`);
@@ -1185,8 +1307,7 @@ module.exports = function registerShadesOfMorttonQuest(api) {
         showBox(player, new api.core.StatementDialogue(0, SERUM_SANCTITY_MESSAGE));
         return "refused";
       }
-      player.getInventory().deleteNumber(serumId, 1);
-      player.getInventory().adds(permanentId, 1);
+      inventory.setItem(slot, new api.core.Item(permanentId, 1)).refreshItems();
       setSanctity(player, sanctityOf(player) - cost);
       player.setAttribute(MADE_PERM_SERUM_ATTRIBUTE, true);
       setMulti(player);
@@ -1200,12 +1321,13 @@ module.exports = function registerShadesOfMorttonQuest(api) {
 
   /** Olive oil becomes sacred oil: 10% needed, 0.9% a dose. */
   function sanctifyOilOnce(player) {
+    const inventory = player.getInventory();
     for (const [oilId, sacredId] of OLIVE_TO_SACRED) {
-      if (player.getInventory().getAmount(oilId) <= 0) continue;
+      const slot = inventory.getSlotForItemId(oilId);
+      if (slot < 0) continue;
       const cost = doseCount(oilId, OLIVE_OIL_ITEM_IDS) * OIL_COST_TENTHS_PER_DOSE;
       if (sanctityOf(player) < Math.max(OIL_MIN_SANCTITY_TENTHS, cost)) return "sanctity";
-      player.getInventory().deleteNumber(oilId, 1);
-      player.getInventory().adds(sacredId, 1);
+      inventory.setItem(slot, new api.core.Item(sacredId, 1)).refreshItems();
       setSanctity(player, sanctityOf(player) - cost);
       pour(player);
       player.getPacketSender().sendTypedMessage(api.core.ChatType.SPAM, "You carefully sanctify the oil in the sacred flame.");
@@ -1219,22 +1341,23 @@ module.exports = function registerShadesOfMorttonQuest(api) {
 
   /** Wiki (31 July 2024): sanctifying carries on through the rest of the vials. */
   function sanctifyLoop(player, steps) {
-    let made = 0;
+    endMaking(player);
+    const vials = steps.includes(sanctifyOilOnce) ? [...OLIVE_TO_SACRED.keys(), ...SERUM_207_ITEM_IDS] : SERUM_207_ITEM_IDS;
+    if (!vials.some((id) => held(player, id))) {
+      player.sendMessage("You have nothing to sanctify.");
+      return;
+    }
     repeatAction(player, SANCTIFY_TICKS, () => {
       if (!altarLit) return false;
       for (const step of steps) {
         const result = step(player);
-        if (result === "done") {
-          made++;
-          return true;
-        }
+        if (result === "done") return true;
         if (result === "refused") return false;
         if (result === "sanctity") {
           showBox(player, new api.core.StatementDialogue(0, OIL_SANCTITY_MESSAGE));
           return false;
         }
       }
-      if (made === 0) player.sendMessage("You have nothing to sanctify.");
       return false;
     }, ACTION_SANCTIFY);
   }
@@ -1411,6 +1534,7 @@ module.exports = function registerShadesOfMorttonQuest(api) {
   api.persistAttribute(MULTI_ATTRIBUTE);
   api.persistAttribute(TOLD_LAIR_ATTRIBUTE, false);
   api.persistAttribute(APOTHECARY_ATTRIBUTE, false);
+  api.persistAttribute(FULL_POOL_WARNED_ATTRIBUTE, false);
   api.persistAttribute(OWED_ATTRIBUTE, null);
   api.persistAttribute(MADE_PERM_SERUM_ATTRIBUTE, false);
 
@@ -1430,6 +1554,7 @@ module.exports = function registerShadesOfMorttonQuest(api) {
     scrollItemZoom: 400,
     scrollItemPosition: [78, 128],
     completionJingleId: 154,
+    completionJingleLengthMs: 5869,
     buildJournal,
     onReward: grantReward,
   });

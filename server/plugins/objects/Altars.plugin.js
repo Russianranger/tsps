@@ -32,9 +32,10 @@ const WESTERN_CHAOS_ALTAR = { x: 2947, y: 3820, z: 0 };
  */
 const TRAPDOOR_ALTAR = { x: 2571, y: 9499, z: 0, to: [2588, 9573, 0], damage: { min: 1, max: 15 } };
 
-// The Darkmeyer chancel's vampyric statue (loc darkm_altar, 39234). The Old School Museum's copy at
-// 2985,9976 shares the id and, per the Wiki, doesn't damage; it is left to fall through.
+// The Darkmeyer chancel's vampyric statue (loc darkm_altar, 39234). The Old School Museum's copy
+// (Darkmeyer Display) shares the id and restores Prayer without the damage (Wiki: Statue (Darkmeyer)).
 const DARKMEYER_STATUE = { x: 3604, y: 3354, z: 0 };
+const MUSEUM_STATUE = { x: 2985, y: 9976, z: 0 };
 // rsprox 3050 (rev 231) t61: the pray animation, synth 2674 and the spam line on the click's tick,
 // then the hit with synth 518 (human_hit_1, delay 20) one tick later.
 const DARKMEYER_STATUE_MESSAGE = "The statue takes a blood sacrifice from you as you recharge your Prayer points.";
@@ -76,12 +77,12 @@ function handleAncientAltar(player) {
   return true;
 }
 
-function handlePrayerAltar(player, fullMessage = "You already have full Prayer points.") {
+function handlePrayerAltar(player) {
   const skillManager = player.getSkillManager();
   const currentPrayer = skillManager.getCurrentLevel(Skill.PRAYER);
   const maxPrayer = skillManager.getMaxLevel(Skill.PRAYER);
   if (currentPrayer >= maxPrayer) {
-    player.sendMessage(fullMessage);
+    player.sendMessage("You already have full Prayer Points.");
     return true;
   }
 
@@ -93,7 +94,8 @@ function handlePrayerAltar(player, fullMessage = "You already have full Prayer p
   player.setPrayerPointDrain(0);
   // Spam (filtered) chat: all 56 recorded recharges, revisions 227 to 237 (rsprox_transcripts/233/03242.txt:5471, a
   // normal world, after oploc1 on chaosaltar). "You already have full Prayer points." stays a game message (230/02850).
-  player.getPacketSender().sendTypedMessage(ChatType.SPAM, "You recharge your Prayer points.");
+  // Live wrote "Prayer points" in both up to revision 237 and writes "Prayer Points" since 240 (240/911348, 241/900065).
+  player.getPacketSender().sendTypedMessage(ChatType.SPAM, "You recharge your Prayer Points.");
   return true;
 }
 
@@ -296,17 +298,20 @@ function removeSacrifice(player, sacrifice) {
 
 /**
  * The Darkmeyer statue: all Prayer for a blood sacrifice of 1-3 Hitpoints, taken the next tick,
- * which can kill. At full Prayer it only says so, as altars do (rsprox 3050 t43).
+ * which can kill. At full Prayer it only says so, as altars do (rsprox 3050 t43). The museum's
+ * copy takes nothing; ours: it prays as an altar does, with the altars' line, since no recording shows its own.
  */
-function prayAtDarkmeyerStatue({ player, objectId, location: at }, random = Math.random) {
+function prayAtDarkmeyerStatue(event, random = Math.random) {
+  const { player, objectId, location: at } = event;
   if (objectId !== core.ObjectIdentifiers.STATUE_114 || !at) return false;
+  if (at.x === MUSEUM_STATUE.x && at.y === MUSEUM_STATUE.y && at.z === MUSEUM_STATUE.z) return prayerAltar(event);
   if (at.x !== DARKMEYER_STATUE.x || at.y !== DARKMEYER_STATUE.y || at.z !== DARKMEYER_STATUE.z) return false;
   if (player.getHitpoints() <= 0 || player.isDyingReturn?.() === true) return true;
   const skills = player.getSkillManager();
   const before = skills.getCurrentLevel(Skill.PRAYER);
   const max = skills.getMaxLevel(Skill.PRAYER);
   if (before >= max) {
-    player.sendMessage("You already have full Prayer points.");
+    player.sendMessage("You already have full Prayer Points.");
     return true;
   }
   player.performAnimation(PRAY_AT_ALTAR_ANIMATION);
@@ -354,9 +359,9 @@ function settleSacrificeOnLogout({ player }) {
   skills.setCurrentLevel(Skill.HITPOINTS, Math.max(1, skills.getCurrentLevel(Skill.HITPOINTS) - damage), true);
 }
 
-/** Shrines restore Prayer as altars do; the Woodcutting Guild's full-Prayer line, as captured. */
+/** Shrines restore Prayer as altars do. */
 function prayAtShrine({ player }) {
-  return handlePrayerAltar(player, "You already have full Prayer Points.");
+  return handlePrayerAltar(player);
 }
 
 /** Venerate: a menu of the three books other than the current one, with the Magic tab opened. */
@@ -392,7 +397,7 @@ function arceuusSpellbook({ player }) {
 
 module.exports = {
   name: "Altars",
-  description: "Altar actions: pray to restore Prayer points, switch spellbooks at Ancient, Lunar and Dark altars, the Chaos, Nature, Guthix and Occult altars, and the Darkmeyer statue's blood sacrifice.",
+  description: "Altar actions: pray to restore Prayer points, switch spellbooks at Ancient, Lunar and Dark altars, the Chaos, Nature, Guthix and Occult altars, and the Darkmeyer statue's blood sacrifice, which its copy in the Old School Museum doesn't take.",
   register: (pluginApi) => {
     api = pluginApi;
     core = pluginApi.core;

@@ -798,9 +798,17 @@ export class MovementQueue {
         if (this.isDynamicallyOccupied(next, source)) {
             return false;
         }
+        // A wander step stays on the tiles the coordinator allows. A path route is left alone,
+        // so a guide or a follow can still use the route finder.
+        if (this.character.isNpc() && !this.wasRouteEvaluated()) {
+            const coordinator = this.character.getAsNpc()?.getMovementCoordinator?.();
+            if (coordinator && !coordinator.allowsWanderTile(next.getX(), next.getY(), next.getZ())) {
+                return false;
+            }
+        }
         // The "full" flag is collision like a wall's: a diagonal step needs both tiles it
         // cuts past free as well, so a player can't slip between two Castle Wars barricades
-        // (issue 1929). The NPC flag stays destination-only for NPCs.
+        // (issue 1929).
         const dx = next.getX() - source.getX();
         const dy = next.getY() - source.getY();
         if (this.character.isPlayer() && dx !== 0 && dy !== 0) {
@@ -811,7 +819,21 @@ export class MovementQueue {
                 return false;
             }
         }
-        return true;
+        return !this.isCornerHeld(source, dx, dy);
+    }
+
+    /**
+     * An NPC or player holding a tile a diagonal step cuts past stops a size-1 NPC, as a wall there would: it goes
+     * round (rsprox 243/923272 ticks 990-996). A larger NPC's step reads no tile outside its next footprint, and pets
+     * cut past both. Counts in docs/entity-collision.md, "Corners".
+     */
+    private isCornerHeld(source: Location, dx: number, dy: number): boolean {
+        if (dx === 0 || dy === 0 || !this.character.isNpc() || this.character.getSize() !== 1
+            || this.character.getAsNpc().isPet()) {
+            return false;
+        }
+        return this.isDynamicallyOccupied(source.transform(dx, 0), source)
+            || this.isDynamicallyOccupied(source.transform(0, dy), source);
     }
 
     /**
@@ -1719,7 +1741,9 @@ export class MovementQueue {
         routeRange = ignoreProjectileClip ? range : 1,
         // A one-tile reach with the corners in it (PluginNpcRouteEvent.reachDiagonal). The route
         // still aims at a side tile; only what counts as arrived changes.
-        reachDiagonal = false
+        reachDiagonal = false,
+        // The sight check of a longer range, for a caller whose own differs: the walk stops where the op will work.
+        sees = () => RegionManager.canProjectileAttack(this.player, this.player.getLocation(), entity.getLocation(), entity)
     ) {
         let mobility = this.getMobility();
         // Frozen players still interact with what they reach from their tile (see below),
@@ -1769,7 +1793,7 @@ export class MovementQueue {
                     : PathFinder.reachedEntity(this.player, entity))
                 : targetValid() && (PathFinder.reachedEntity(this.player, entity) ||
                   (this.player.getLocation().isWithinDistance(entity.getLocation(), range) &&
-                  (ignoreProjectileClip || RegionManager.canProjectileAttack(this.player, this.player.getLocation(), entity.getLocation(), entity))))
+                  (ignoreProjectileClip || sees())))
         );
         if (reached()) {
             this.player.setMobileInteraction(entity);
@@ -2289,15 +2313,13 @@ export class MovementQueue {
 
         switch (this) {
             // FROZEN_SPELL: live sends nothing when a frozen player clicks to walk.
+            // DUEL_MOVEMENT_DISABLED: nor in a No Movement duel (20 clicks in rsprox 1591, 1592 and 1604).
             case Mobility.STUNNED:
                 // Live sends the stun refusal as a filterable spam line.
                 player.getPacketSender().sendTypedMessage(ChatType.SPAM, "You're stunned!");
                 return;
             case Mobility.BUSY:
                 message = "You cannot do that right now.";
-                break;
-            case Mobility.DUEL_MOVEMENT_DISABLED:
-                message = "Movement has been disabled in this duel!";
                 break;
             default:
                 // No message associated with this Mobility
@@ -2346,15 +2368,13 @@ class Mobility {
 
         switch (this) {
             // FROZEN_SPELL: live sends nothing when a frozen player clicks to walk.
+            // DUEL_MOVEMENT_DISABLED: nor in a No Movement duel (20 clicks in rsprox 1591, 1592 and 1604).
             case Mobility.STUNNED:
                 // Live sends the stun refusal as a filterable spam line.
                 player.getPacketSender().sendTypedMessage(ChatType.SPAM, "You're stunned!");
                 return;
             case Mobility.BUSY:
                 message = "You cannot do that right now.";
-                break;
-            case Mobility.DUEL_MOVEMENT_DISABLED:
-                message = "Movement has been disabled in this duel!";
                 break;
             default:
                 // No message associated with this Mobility

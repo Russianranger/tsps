@@ -1,6 +1,6 @@
 # The Whisperer
 
-The members-only plugin owns the postquest normal encounter after Desert Treasure II. A completed player needs a real Blackstone fragment; the bank placeholder does not qualify. Ketla's generated reclaim conversation grants a lost plain fragment at its handout step. The owner-only private cathedral includes both realms, inherits cache clipping and preserves each approach tile. North/south wakes push three tiles away from the figure; no east/west/diagonal displacement is invented. Public rope/teleporter access uses named hooks independently of quest progress.
+The members-only plugin owns the postquest normal encounter after Desert Treasure II. A completed player needs a real Blackstone fragment; the bank placeholder does not qualify. Ketla's generated reclaim conversation grants a lost plain fragment at its handout step; one in a bank, a grave, Death's Office or an item retrieval service isn't lost. The owner-only private cathedral includes both realms, inherits cache clipping and preserves each approach tile. North/south wakes push three tiles away from the figure; no east/west/diagonal displacement is invented. Public rope/teleporter access uses named hooks independently of quest progress.
 
 ## Current behavior
 
@@ -173,6 +173,7 @@ teleport sequence 10247; recorded examples are from 3281 unless named.
 | Special announcements are sent with the appearance (+1), not with the pulse | seeds 2628/2629/2634, screech 2671/2672/2676, souls 2912/2913/2915 |
 | Souls pulse at +3 with 10257 and twelve 668 projectiles; the souls appear a tick later with 9047 | 2915/2916 |
 | The chant result follows the depletion by three ticks, with a type-116 `Strange Whisper| <unfinished sets>.` in Sanitas, Mors, Vita, Oratio order | 2933/2936; 3285 failed chants list all four |
+| The result's message brings soul impact 2469 (Shadow Realm) or 2468 (normal realm) on the player in slot 2 and area sound 7310 (range 15) at the Whisperer. A failed or full result puts the impact on her too; a partial one does not | normal worlds: 226/01703 16108, 229/911000 184; Grid Master: 3281 3806, 3285 21479, 3299 15712 and 15856 |
 | Shadow souls chant every three ticks with 5545; at timeout they clear the text, fade (5542), fly into the boss and leave three ticks later. The projectile is 2458 in the Shadow Realm and 2457 in the normal realm | 2922/2925/2928/2931, 2933, 2936; 2457 at 3281 3803/4518/5456/5613, 3285 21476/21921, 3299 15330 |
 | Screech's depletion message is sent at +14 when switching closes | 2685 |
 | The boss shows headbar 35 (80 wide) counting down each special: seeds 40 ticks, screech 11, souls 17 from the soul spawn | 2635-2668, 2677-2687, 2917-2933 |
@@ -187,9 +188,28 @@ teleport sequence 10247; recorded examples are from 3281 unless named.
 | Statues past the vault say "The statue is holding a medallion" once given theirs | 1827 tick 495, 3168 ticks 10602/10870/10949 |
 
 Not changed: loc 32545 placed on destroyed column tiles, the exit delay after a full souls
-disturb in the Shadow Realm (no recording; it exits at once), headbar fills within one of the recorded value, the Awakened-only
+disturb in the Shadow Realm (no recording; it exits after 7 ticks, as the other results do), headbar fills within one of the recorded value, the Awakened-only
 "takes advantage of the souls you left behind" line (3285, 23359), and the open numerical
 questions above.
+
+## The end of the soul chant, 28 December 2026
+
+- The chant runs its whole time, also once every soul is down (3299: the last souls fall at 15704 and 15843, and it ends
+  at 15709 and 15853). It used to end as the last soul died.
+- What it brings comes three ticks after it ends, with its message: the sets' rewards (3299: sanity 44 to 59 at 15712; 75
+  damage to her for the Mors set of a full result, one hit), or a failed chant's damage to the player and healing for her (normal world,
+  229/911000: ends at 181, both at 184). The rewards used to come as each set fell.
+- A failed chant takes 40 hitpoints and 40 sanity and heals her 75, all on the message's tick (229/911000, 184: 112 to 72
+  hitpoints, 65 to 25 sanity). In 3285 (21479, 21924 and 22144) it is 34, 34 and 75; that recording's tentacles also take
+  less than here. The Wiki says 50 and 100 and names no sanity loss. The awakened form's 75 damage is the Wiki's; that it
+  costs as much sanity, and that she heals 75 there too, is ours.
+- In the normal realm she then waits 8 ticks before her bind or next special (3281: 3803 to 3811 and 5456 to 5464; 3299:
+  15709 to 15717 and 15853 to 15861). In the Shadow Realm the wait is the exit's 7 ticks.
+- Sounds: 7297 goes with souls that fly into her, so a full result has only 7415 and 7312.
+- Every tick she takes a hit plays 7487 once, an area sound (range 9) at her centre: all 55 in 226/01703 and all 34 in
+  229/911000, normal worlds. Rebounds (1703: 15848 and 15849) and the killing blow (16244) have it too, and two hits on one
+  tick have one (3299: 15713).
+- No normal-world recording has a full result; both are Grid Master (3299).
 
 With the normal column layout at most three of the five awakened screeches can be hidden from: awakened column count and health are unrecorded, so this is ours, not parity.
 

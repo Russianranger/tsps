@@ -30,6 +30,7 @@ const { ModifierSet, byKey } = require("./Modifiers.Colosseum");
 const CombatAchievements = require("./CombatAchievements.Colosseum");
 const Scoreboard = require("./Scoreboard.Colosseum");
 const { sendBossKillCount } = require("../../interface/BossKillCount.plugin");
+const { blockNow } = require("../../combat/effects/DinhsBulwark.EquipmentEffects");
 
 const ATTR_RUN = "colosseum:run";
 const WAVE_START_DELAY = 5;
@@ -277,6 +278,7 @@ class ColosseumRun {
     else Rewards.start(this);
     this.area.enter(player);
     player.moveTo(Shared.loc(Shared.ARENA_START));
+    Shared.api().emitCustomEvent("surge-potion:reset", { player });
     // Capture (R1 t15-22): the teleport faces up the column at Minimus, then a forced walk -
     // one tile a tick at walk speed, clicks locked out by the busy modal from the entrance click -
     // ends at (1824, 3101) on the same tick his second greeting clears the lock.
@@ -533,7 +535,8 @@ class ColosseumRun {
     if (!this.trackPlayed) {
       Shared.playSong(player, Shared.MUSIC.COLOSSEUM, Shared.MUSIC_NO_FADES);
       this.trackPlayed = true;
-      this.refreshIn = Shared.MUSIC_REFRESH_TICKS;
+      // The song's length and a tick (rsprox 237/01194 ticks 275 and 825); from then on silence to silence.
+      this.refreshIn = Shared.MUSIC_REFRESH_TICKS - 2;
     } else {
       Shared.playSong(player, Shared.MUSIC.COLOSSEUM, Shared.MUSIC_WAVE_FADES);
     }
@@ -645,14 +648,17 @@ class ColosseumRun {
 
   /**
    * Damage dealt by the run rather than through a combat blow: sky javelins, swarms, sand,
-   * explosions, and Sol Heredit's attacks. `fromEnemy` costs the wave's no-damage Glory.
+   * explosions, and Sol Heredit's attacks. `fromEnemy` costs the wave's no-damage Glory. All of it is
+   * a monster's hit (HitDamage.markMonsterHit) but the swarms' poison.
    */
   hurt(amount, mask = "RED", fromEnemy = false) {
     const { HitDamage, HitMask } = Shared.core();
     // A dying player takes nothing more: a hit queued during the death animation landed after the respawn, in the lobby.
     if (amount <= 0 || this.stage === "ended" || this.dying) return;
-    this.player.getCombat().getHitQueue().addPendingDamage([new HitDamage(amount, HitMask[mask])]);
-    Effects.damageTaken(this, amount, fromEnemy);
+    const hit = new HitDamage(amount, HitMask[mask]);
+    if (mask !== "GREEN") hit.markMonsterHit();
+    this.player.getCombat().getHitQueue().addPendingDamage([hit]);
+    Effects.damageTaken(this, blockNow(this.player, hit).getDamage(), fromEnemy);
   }
 
   completeWave() {
@@ -816,6 +822,7 @@ class ColosseumRun {
     EchoSol.release(this);
     const player = this.player;
     player.setAttribute(ATTR_RUN, null);
+    Shared.api().emitCustomEvent("surge-potion:reset", { player });
     if (reason === "death") {
       Sol.playerDied(this);
       Scoreboard.died(this);
@@ -860,7 +867,7 @@ class ColosseumRun {
       // Capture: the way out does not replay the arena's track while the fade runs. With the
       // instance left, the music area re-resolves to the building's own track (782); marking it
       // as playing keeps the engine quiet until the teleport.
-      player.getSession?.()?.setCurrentMusicTrack?.(Shared.MUSIC.COLOSSEUM);
+      if (!Shared.ownSong(player)) player.getSession?.()?.setCurrentMusicTrack?.(Shared.MUSIC.COLOSSEUM);
       Shared.fadeMove(player, () => {
         player.moveTo(Shared.loc(Shared.LOBBY_RESPAWN));
         Shared.api().emitCustomEvent("boss-hud:reset", { player });

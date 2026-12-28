@@ -4,6 +4,7 @@
 // 1001364 (rev 241): the swaying tree, the knife, the rock soup, Askeladden's rock, spinning and stringing,
 // Fossegrimen's altar, the backstage door, tuning and the performance. Real Player, session and connection,
 // the real plugins, cache and map: clicks are packets, each tick runs as World.process does.
+require("./helpers/clean-hook-log.cjs");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { before, after, test } = require("node:test");
@@ -33,6 +34,7 @@ let core;
 let I;
 let next = 7600;
 const easyDiaryDone = new WeakSet();
+const diaryTiersDone = new WeakMap();
 
 before(async () => {
   await CachePipeline.initialize(path.resolve(__dirname, ".."));
@@ -42,9 +44,11 @@ before(async () => {
   core.ObjectDefinition.init();
   core.RegionManager.init();
   for (const spot of [TREE, ALTAR, CAULDRON, WHEEL, DOOR]) core.RegionManager.loadMapFiles(spot.x, spot.y);
+  require("../plugins/skills/shootingstars/Noticeboard.ShootingStars").resetForTests();
   PM.emitServerStartup({});
   PM.createApi("FremennikTrialsBardTest").onCustomEvent("diary:is-complete", (query) => {
     if (query.diary === "fremennik" && query.tier === "easy" && easyDiaryDone.has(query.player)) query.complete = true;
+    if (query.diary === "fremennik" && diaryTiersDone.get(query.player)?.includes(query.tier)) query.complete = true;
   });
 });
 after(() => PM.emitServerShutdown({}));
@@ -90,7 +94,7 @@ function actor(t, { at, bard = 1, items = [], levels = {}, points = 0 } = {}) {
   return f;
 }
 
-const RECORDED = /^(sendSound|sendJingle|sendSong|sendObject|sendObjectRemoval|sendObjectAnimation|sendVarbit|sendTypedMessage)$/;
+const RECORDED = /^(sendSound|sendJingle|sendSong|sendObject|sendObjectRemoval|sendObjectAnimation|sendVarbit|sendTypedMessage|sendInterfaceAnimation)$/;
 function record(f) {
   const sender = f.player.getPacketSender();
   const proto = Object.getPrototypeOf(sender);
@@ -189,7 +193,7 @@ async function play(f, itemId) {
 }
 
 test("the swaying tree: no axe refuses; an axe swings, then a branch every cut", async (t) => {
-  const bare = actor(t, { at: TREE.stand });
+  const bare = actor(t, { at: TREE.stand, levels: { WOODCUTTING: 40 } });
   await objectOption(bare, TREE, 1);
   ticks(bare, 4);
   assert.deepEqual(bare.messages, ["You need an axe to chop down this tree.<br>You do not have an axe that you have the Woodcutting level to use."]);
@@ -216,7 +220,7 @@ test("the swaying tree: no axe refuses; an axe swings, then a branch every cut",
 });
 
 test("knife on the branch: message and fletching seq at once, the unstrung lyre in its slot a tick later", async (t) => {
-  const f = actor(t, { at: TREE.stand, items: [I.KNIFE, I.BRANCH] });
+  const f = actor(t, { at: TREE.stand, items: [I.KNIFE, I.BRANCH], levels: { CRAFTING: 40 } });
   const slot = slotOf(f, I.BRANCH);
   const before = xp(f, "CRAFTING");
   await useOnItem(f, I.KNIFE, I.BRANCH);
@@ -358,14 +362,14 @@ test("after the quest noted fish are not accepted, on the altar or in the menu",
   }
 });
 
-test("after the quest Summon raises one Fossegrimen, whose menu takes a fish and offers no permanent lyre", async (t) => {
+test("after the quest Summon raises one Fossegrimen, whose menu takes a fish", async (t) => {
   const f = fremennik(t, [I.LYRE, I.LYRE, I.RAW_MANTA_RAY, I.RAW_MANTA_RAY]);
   await objectOption(f, ALTAR, 1);
   for (let i = 0; i < 3 && !shown(f); i++) tick(f);
   assert.equal(shown(f).text, "What can I do for you?");
   await untilLine(f, "Can I help you with anything else?");
   await continueLine(f);
-  assert.deepEqual(shown(f).options, ["Present offering of a single fish.", "Nothing."]);
+  assert.deepEqual(shown(f).options, ["Present offering of a single fish.", "Ask about a permanent lyre enchantment.", "Nothing."]);
   await choose(f, "Present offering of a single fish.");
   await choose(f, "Raw shark.");
   assert.equal(shown(f)?.text, "You do not have a raw shark to offer.");
@@ -416,6 +420,91 @@ test("after the quest the altar clicked again, on any tick or on all of them, ta
   }
 });
 
+const PERMANENT_FISH = () => [I.RAW_SHARK, I.RAW_MANTA_RAY, I.RAW_SEA_TURTLE, I.RAW_BASS];
+const noted = (id) => core.ItemDefinition.forId(id).getNoteId();
+const stillNeeds = (shark, ray, turtle, bass) => `You still need to offer me ${shark} raw shark, ${ray} raw manta ray, ${turtle} raw sea turtle and ${bass} raw bass.`;
+
+async function askPermanent(f, cost) {
+  await objectOption(f, ALTAR, 1);
+  for (let i = 0; i < 3 && !shown(f); i++) tick(f);
+  await untilLine(f, "Can I help you with anything else?");
+  await continueLine(f);
+  await choose(f, "Ask about a permanent lyre enchantment.");
+  await untilLine(f, `But for you, I would have you offer me ${cost} raw shark`);
+  await continueLine(f);
+}
+async function present(f) {
+  await continueLine(f);
+  assert.deepEqual(shown(f).options, ["Present offering.", "Goodbye."]);
+  await choose(f, "Present offering.");
+  assert.equal(shown(f).text, "You present your offering.");
+  await continueLine(f);
+}
+
+test("a permanent lyre costs 1,000 of each fish, noted or not, over as many visits as it takes", async (t) => {
+  const f = fremennik(t, [I.LYRE]);
+  await askPermanent(f, 1000);
+  assert.equal(shown(f).text, stillNeeds(1000, 1000, 1000, 1000));
+  await present(f);
+  assert.match(shown(f).text, /unable to use the air you have offered me\.$/);
+  await continueLine(f);
+
+  const inventory = f.player.getInventory();
+  inventory.add(new core.Item(noted(I.RAW_SHARK), 1200), false);
+  inventory.add(new core.Item(noted(I.RAW_BASS), 300), false);
+  for (let i = 0; i < 2; i++) inventory.add(new core.Item(I.RAW_BASS, 1), false);
+  await askPermanent(f, 1000);
+  await present(f);
+  assert.equal(shown(f).text, `Many thanks for your offering. ${stillNeeds(0, 1000, 1000, 698)}`);
+  assert.deepEqual([held(f, noted(I.RAW_SHARK)), held(f, noted(I.RAW_BASS)), held(f, I.RAW_BASS)], [200, 0, 0], "no more than she needs");
+  assert.equal(held(f, I.LYRE), 1);
+  await continueLine(f);
+  assert.equal(shown(f), null);
+
+  for (const id of [I.RAW_MANTA_RAY, I.RAW_SEA_TURTLE]) inventory.add(new core.Item(noted(id), 1000), false);
+  inventory.add(new core.Item(noted(I.RAW_BASS), 698), false);
+  await askPermanent(f, 1000);
+  assert.equal(shown(f).text, stillNeeds(0, 1000, 1000, 698));
+  await present(f);
+  assert.match(shown(f).text, /^You have given me a worthy offering/);
+  await continueLine(f);
+  assert.equal(shown(f).text, "I offer you this enchantment as you have earned my favour.");
+  assert.deepEqual([held(f, I.LYRE), held(f, I.ENCHANTED_LYRE_I_)], [0, 1]);
+  assert.ok(f.anims.some((a) => a.id === 8315));
+  await continueLine(f);
+  assert.equal(shown(f), null);
+
+  // Lost, it is replaced for another plain lyre, without fish.
+  inventory.deleteNumber(I.ENCHANTED_LYRE_I_, 1);
+  await objectOption(f, ALTAR, 1);
+  for (let i = 0; i < 3 && !shown(f); i++) tick(f);
+  assert.match(shown(f).text, /^You do not have a lyre with you that I can enchant\./);
+  await continueLine(f);
+  inventory.add(new core.Item(I.LYRE, 1), false);
+  await objectOption(f, ALTAR, 1);
+  for (let i = 0; i < 3 && !shown(f); i++) tick(f);
+  assert.equal(shown(f).text, "I offer you this enchantment as you have earned my favour.");
+  assert.deepEqual([held(f, I.LYRE), held(f, I.ENCHANTED_LYRE_I_), held(f, noted(I.RAW_SHARK))], [0, 1, 200]);
+});
+
+test("each Fremennik Diary tier takes 200 of each fish off a permanent lyre, and paying needs no lyre", async (t) => {
+  const tiers = ["easy", "medium", "hard", "elite"];
+  for (let done = 1; done <= tiers.length; done++) {
+    const cost = 1000 - 200 * done;
+    const f = fremennik(t, []);
+    diaryTiersDone.set(f.player, tiers.slice(0, done));
+    for (const id of PERMANENT_FISH()) f.player.getInventory().add(new core.Item(noted(id), cost), false);
+    await askPermanent(f, cost);
+    assert.equal(shown(f).text, stillNeeds(cost, cost, cost, cost));
+    await present(f);
+    assert.match(shown(f).text, /^You have given me a worthy offering/);
+    assert.deepEqual(PERMANENT_FISH().map((id) => held(f, noted(id))), [0, 0, 0, 0]);
+    await continueLine(f);
+    assert.equal(shown(f), null);
+    assert.equal(held(f, I.ENCHANTED_LYRE_I_), 0);
+  }
+});
+
 test("during The Fremennik Exiles the altar uses that quest's Fossegrimen, and its sigil menu charges a lyre too", async (t) => {
   const f = fremennik(t, [I.LYRE, I.RAW_SHARK]);
   await objectOption(f, ALTAR, 1);
@@ -439,12 +528,21 @@ test("during The Fremennik Exiles the altar uses that quest's Fossegrimen, and i
   for (let i = 0; i < 3 && !shown(f); i++) tick(f);
   await untilLine(f, "Can I help you with anything else?");
   await continueLine(f);
-  assert.deepEqual(shown(f).options, ["Present offering of a single fish.", "Ask about V's Sigil.", "Nothing."]);
+  assert.deepEqual(shown(f).options, ["Present offering of a single fish.", "Ask about a permanent lyre enchantment.", "Ask about V's Sigil.", "Nothing."]);
   await choose(f, "Present offering of a single fish.");
   await choose(f, "Raw shark.");
   await new Promise(setImmediate);
   assert.deepEqual(f.messages, LYRE_ENCHANTED);
   assert.deepEqual([held(f, I.ENCHANTED_LYRE_2_), held(f, I.RAW_SHARK), held(f, I.LYRE)], [2, 0, 0]);
+  await continueLine(f);
+  // And enchants one for good.
+  for (const id of PERMANENT_FISH()) f.player.getInventory().add(new core.Item(noted(id), 1000), false);
+  f.player.getInventory().add(new core.Item(I.LYRE, 1), false);
+  await askPermanent(f, 1000);
+  await present(f);
+  await continueLine(f);
+  assert.equal(shown(f).text, "I offer you this enchantment as you have earned my favour.");
+  assert.deepEqual([held(f, I.LYRE), held(f, I.ENCHANTED_LYRE_I_)], [0, 1]);
 });
 
 test("the rock soup: each vegetable has its line and Lalli asks; the fourth item plays the done talk", async (t) => {
@@ -592,6 +690,27 @@ test("Olaf: the offer, Yes starts the trial, then the reminder and, once passed,
   assert.equal(variantFor(f, 802), `${P}-subsequent-dialogue-with-olaf`);
 });
 
+test("Olaf's offer: the recorded chat heads (rsprox.com b1a6e22d)", async (t) => {
+  const f = actor(t, { at: [2660, 3660, 0], bard: 0 });
+  PM.emitCustomEvent("npc-dialogue:start", { player: f.player, npcId: 802, variant: P });
+  tick(f);
+  const sent = [];
+  for (let i = 0; i < 20 && shown(f) && shown(f).who !== "menu"; i++) {
+    const [head, animation] = callsOf(f, "sendInterfaceAnimation").at(-1).args;
+    sent.push([head >>> 16, animation]);
+    await continueLine(f);
+  }
+  await choose(f, "Yes");
+  for (let i = 0; i < 2; i++) {
+    const [head, animation] = callsOf(f, "sendInterfaceAnimation").at(-1).args;
+    sent.push([head >>> 16, animation]);
+    await continueLine(f);
+  }
+  // The head's own interface (231 Olaf, 217 the player) and its if_setanim, t578-618.
+  assert.deepEqual(sent, [[231, 554], [217, 554], [231, 569], [217, 590], [231, 590], [217, 588], [231, 590],
+    [231, 555], [217, 568], [231, 568]]);
+});
+
 test("Lalli: the plan is a message box; after it Lalli only asks for food; the soup brings the fleece", async (t) => {
   const f = actor(t, { at: CAULDRON.stand, items: [I.PET_ROCK] });
   assert.equal(variantFor(f, 803), `${P}-talking-to-lalli-again-with-the-pet-rock`);
@@ -711,4 +830,135 @@ test("Olaf mid-trial: the long walkthrough once, then the short reminder whose m
   await choose(f, "Remind me about crafting a lyre");
   for (let i = 0; i < 20 && shown(f)?.who !== "menu"; i++) await continueLine(f);
   assert.deepEqual(shown(f).options, ["Remind me about Fossegrimen", "Remind me about playing on stage", "I don't need another reminder"]);
+});
+
+test("the lyre's levels: 40 Woodcutting for the branch, 40 Crafting to carve it, and a boost counts (Wiki)", async (t) => {
+  const low = actor(t, { at: TREE.stand, items: [I.BRONZE_AXE, I.KNIFE, I.BRANCH], levels: { WOODCUTTING: 39, CRAFTING: 39 } });
+  await objectOption(low, TREE, 1);
+  ticks(low, 4);
+  assert.deepEqual(low.messages, ["You need a Woodcutting level of 40 to chop down this tree."]);
+  assert.equal(held(low, I.BRANCH), 1, "no new branch");
+  await useOnItem(low, I.KNIFE, I.BRANCH);
+  ticks(low, 2);
+  assert.equal(held(low, I.UNSTRUNG_LYRE), 0);
+  assert.equal(low.messages.at(-1), "You need to have a Crafting level of 40 to craft the lyre.");
+
+  const boosted = actor(t, { at: TREE.stand, items: [I.BRONZE_AXE, I.KNIFE, I.GOLDEN_WOOL], levels: { WOODCUTTING: 37, CRAFTING: 37, FLETCHING: 22 } });
+  for (const name of ["WOODCUTTING", "CRAFTING", "FLETCHING"]) {
+    const skills = boosted.player.getSkillManager();
+    skills.setCurrentLevel(core.Skill[name], skills.getMaxLevel(core.Skill[name]) + 3, false);
+  }
+  await objectOption(boosted, TREE, 1);
+  ticks(boosted, 3);
+  assert.equal(held(boosted, I.BRANCH), 1);
+  await useOnItem(boosted, I.KNIFE, I.BRANCH);
+  tick(boosted);
+  assert.equal(held(boosted, I.UNSTRUNG_LYRE), 1);
+  await useOnItem(boosted, I.GOLDEN_WOOL, I.UNSTRUNG_LYRE);
+  assert.equal(held(boosted, I.LYRE), 1);
+});
+
+const fill = (f) => {
+  const inventory = f.player.getInventory();
+  while (inventory.getFreeSlots() > 0) inventory.add(new core.Item(I.LOBSTER, 1), false);
+};
+const atFeet = (f, id) => core.World.getItems().some((item) => item.getItem().getId() === id && item.getPosition().equals(f.player.getLocation()));
+
+test("a full pack: Askeladden's rock and Lalli's fleece lie at the player's feet", async (t) => {
+  const rock = actor(t, { at: [2660, 3660, 0] });
+  fill(rock);
+  PM.emitCustomEvent("npc-dialogue:start", { player: rock.player, npcId: 8402, variant: `${P}-talking-to-askeladden` });
+  tick(rock);
+  await untilLine(rock, "Sure thing buddy, although I have to say");
+  assert.equal(held(rock, I.PET_ROCK), 0);
+  assert.ok(atFeet(rock, I.PET_ROCK), "the rock is on the floor");
+
+  const fleece = actor(t, { at: CAULDRON.stand });
+  fill(fleece);
+  for (const bit of [2, 3, 4, 5]) fleece.player.setAttribute("quest.fremennik_trials.flags",
+    (fleece.player.getAttribute("quest.fremennik_trials.flags") ?? 0) | (1 << bit));
+  PM.emitCustomEvent("npc-dialogue:start", { player: fleece.player, npcId: 803, variant: variantFor(fleece, 803) });
+  tick(fleece);
+  await untilLine(fleece, "Here you go. Hah! Me trick you human!");
+  assert.equal(held(fleece, I.GOLDEN_FLEECE), 0);
+  assert.ok(atFeet(fleece, I.GOLDEN_FLEECE), "the fleece is on the floor");
+});
+
+test("a player who dies or is moved off the stage: no vote, the lyre stays enchanted, and they walk", async (t) => {
+  for (const leave of ["moved", "one tile", "dead"]) {
+    const f = actor(t, { at: STAGE, items: [I.ENCHANTED_LYRE], points: 40 });
+    await play(f, I.ENCHANTED_LYRE);
+    ticks(f, 6);
+    if (leave === "dead") {
+      f.player.setHitpoints(0);
+      f.player.appendDeath();
+    } else {
+      f.player.getMovementQueue().setBlockMovement(false);
+      f.player.moveTo(leave === "moved" ? new core.Location(2697, 3491, 0) : new core.Location(STAGE[0] + 1, STAGE[1], 0));
+    }
+    const sung = f.said.length;
+    ticks(f, 30);
+    assert.equal(f.said.length, sung, `${leave}: the ballad stops`);
+    assert.equal(f.player.getMovementQueue().isMovementBlocked(), false, leave);
+    assert.equal(shown(f), null, `${leave}: Olaf says nothing`);
+    assert.equal(quest().getStage(f.player), 1, leave);
+    assert.equal(held(f, I.ENCHANTED_LYRE), 1, leave);
+  }
+});
+
+test("vegetables in the soup before the plan: Lalli still gives the first talk, then the plan (b1a6e22d t730-t1319)", async (t) => {
+  const f = actor(t, { at: CAULDRON.stand, items: [I.ONION, I.CABBAGE, I.POTATO] });
+  for (const id of [I.ONION, I.CABBAGE, I.POTATO]) {
+    await useOnObject(f, id, CAULDRON);
+    await untilLine(f, "Not just yet...");
+    await continueLine(f);
+  }
+  assert.equal(variantFor(f, 803), `${P}-talking-to-lalli`);
+  PM.emitCustomEvent("npc-dialogue:start", { player: f.player, npcId: 803, variant: variantFor(f, 803) });
+  tick(f);
+  await untilLine(f, "Bah! Puny humans always try steal Lallis' golden apples!");
+  const rock = actor(t, { at: CAULDRON.stand, items: [I.PET_ROCK, I.ONION] });
+  await useOnObject(rock, I.ONION, CAULDRON);
+  assert.equal(variantFor(rock, 803), `${P}-talking-to-lalli-again-with-the-pet-rock`, "the plan is still to come");
+  await untilLine(rock, "Not just yet...");
+  await continueLine(rock);
+  await useOnObject(rock, I.PET_ROCK, CAULDRON);
+  assert.equal(variantFor(rock, 803), `${P}-talking-to-lalli-again-with-the-pet-rock-talking-to-lalli-again`);
+});
+
+test("the hecklers: each of the four may call out his own line, a pair three ticks apart (b1a6e22d t1859, 1ceb8397 t1693)", async (t) => {
+  const { OSPAK, STYRMIR, TORBRUND, FRIDGEIR } = core.NpcIdentifiers;
+  const spots = [[OSPAK, 2660, 3680], [STYRMIR, 2657, 3680], [TORBRUND, 2658, 3679], [FRIDGEIR, 2659, 3678]];
+  const heard = [];
+  const random = Math.random;
+  t.after(() => { Math.random = random; });
+  const perform = async (value) => {
+    const f = actor(t, { at: STAGE, items: [I.ENCHANTED_LYRE], points: 40 });
+    const crowd = spots.map(([id, x, y]) => {
+      const npc = core.NPC.create(id, new core.Location(x, y, 0));
+      core.World.getNpcs().add(npc);
+      f.player.getLocalNpcs().push(npc);
+      const chat = npc.forceChat.bind(npc);
+      npc.forceChat = (line) => { heard.push([id, f.tick, line]); return chat(line); };
+      return npc;
+    });
+    heard.length = 0;
+    // The roll, the start and the line all read the same value.
+    Math.random = () => value;
+    await play(f, I.ENCHANTED_LYRE);
+    Math.random = random;
+    const m = f.tick;
+    ticks(f, 28);
+    for (const npc of crowd) core.World.getNpcs().remove(npc);
+    return heard.map(([id, at, line]) => [id, at - m, line]);
+  };
+  assert.deepEqual(await perform(0.99), [], "none heckles");
+  const [first, second] = ["Is that supposed to impress us outerlander?", "I do such feats before breakfast!"];
+  assert.deepEqual(await perform(0), [...spots.map(([id]) => [id, 13, first]), ...spots.map(([id]) => [id, 16, second])]);
+  const pillaging = await perform(0.06);
+  assert.deepEqual(pillaging.map(([, at, line]) => [at, line]), [...spots.map(() => [13, "When do you get to the pillaging, "]),
+    ...spots.map(() => [16, "looting and drinking part?"])]);
+  const single = await perform(0.15);
+  assert.equal(single.length, 4, "a single line");
+  assert.equal(new Set(single.map(([, , line]) => line)).size, 1);
 });

@@ -6,6 +6,7 @@
 // recordings. They sit in region 9043.
 const { FINAL_WAVE, JAD_WAVE, TRIPLE_JAD_WAVE, ZUK_WAVE, waveAt } = require("./Waves.Inferno");
 const CombatAchievements = require("./CombatAchievements.Inferno");
+const { playsOwnSong } = require("../../quests/QuestScenes");
 
 let api;
 let core;
@@ -66,6 +67,12 @@ const ARENA_NPC_VIEW_DISTANCE = 64;
 // tzhaar_fightcave_logout: 1 once a logout is requested, 2 once the run is paused for it.
 const LOGOUT_VARBIT = 1548;
 const LOGOUT_PAUSED = "<col=ef1020>Your logout request has been received. The minigame will be paused at the end of this wave. If you try to log out before that, you will have to repeat this wave.";
+// "You can no longer log out at the start of a wave during the Inferno" (Wiki, Inferno, 15 March 2018). The hold runs from
+// the completed wave, not from the next one's start: with a click on every tick it let go 20 ticks after "Wave completed!",
+// 14 after the next "Wave: N" (rsprox 206; 2110 too), and players who had taken their TokKul and left were still refused 13
+// and 16 ticks after their last wave (2101, 2102). A run's or a login's first wave has none (3959, 205), nor has a pause (2107, 2118).
+const LOGOUT_HOLD_TICKS = 20;
+const LOGOUT_HELD = "You cannot logout at the start of a wave!";
 const PAUSED_MESSAGE = "<col=ef1020>The Inferno has been paused. You may now log out.";
 const COMPLETION_TOKKUL = 16440;
 // Wiki (Jal-nib-rek): 1/100 for a completion, 1/75 when TzKal-Zuk is the Slayer task.
@@ -241,11 +248,14 @@ function closeChatbox(player) {
  * Live's wave end: the song to silence and the wave jingle on the one tick (seven completions in the
  * recordings, and Zuk's fall too). The client is told nothing to resume - live sends no track with
  * either jingle - so the session's current track is cleared first, or `sendJingle` puts the arena
- * track back with it and the music restarts under the jingle.
+ * track back with it and the music restarts under the jingle. On Single or Shuffle the player's own
+ * song goes on after the jingle instead: the recordings are all in Area mode.
  */
 function silenceAndJingle(player, jingle) {
-  player.getPacketSender().sendSong(SILENCE_SONG, NO_SONG_FADES);
-  player.getSession?.().setCurrentMusicTrack?.(-1);
+  if (!playsOwnSong(api, player)) {
+    player.getPacketSender().sendSong(SILENCE_SONG, NO_SONG_FADES);
+    player.getSession?.().setCurrentMusicTrack?.(-1);
+  }
   player.getPacketSender().sendJingle(jingle);
 }
 
@@ -345,6 +355,9 @@ function startRun(player, wave, supportHitpoints, firstWaveTicks, savedElapsed =
     exitAt: -1,
     waveStartAt: -1,
     logoutRequested: false,
+    // The tick the wave start's hold on the logout button lets go (LOGOUT_HOLD_TICKS), and whether its line was sent.
+    logoutHeldUntil: -1,
+    logoutHeldTold: false,
     paused: false,
     pausedAt: -1,
     previousPlayerTile: player.getLocation().clone(),
@@ -624,7 +637,9 @@ const AKREK_BUCKETS = [
 /**
  * Each AkRek's ordered fallback chain per bucket. A tile that is not free at the removal tick (unwalkable
  * or another living NPC's footprint) sends that AkRek one step along its chain; with the whole chain
- * blocked it takes the first tile anyway, which is how Ket and Xil share the centre in the east buckets.
+ * blocked it takes the first tile anyway, which is how Ket and Xil share the centre in the east buckets,
+ * but never one inside a support or the wall, where nothing could reach it and the wave would never end:
+ * then it stays on the corpse's own tile, which a blob can only have stood on when it is open.
  */
 const AKREK_CHAINS = {
   A: { ket: [[1, 1]], xil: [[1, 1]], mej: [[2, 2]] },
@@ -644,21 +659,25 @@ const AKREK_BUCKET_DEFAULT = "A";
 
 /**
  * Where the three land, `blocked(x, y)` being the arena as it stands: unwalkable (a standing pillar) or
- * another living NPC's footprint. The player's own tile counts as taken. The dying blob's tiles do not:
+ * another living NPC's footprint; `walled(x, y)` the first of those alone. The player's own tile counts as taken. The dying blob's tiles do not:
  * four of the recorded splits put the Xil on the blob's own south-west tile.
  */
-function akrekSpawn(southWest, player, blocked) {
+function akrekSpawn(southWest, player, blocked, walled) {
   const dx = player.getX() - southWest.x;
   const dy = player.getY() - southWest.y;
   const bucket = AKREK_BUCKETS.find(([, when]) => when(dx, dy))?.[0] ?? AKREK_BUCKET_DEFAULT;
   const chains = AKREK_CHAINS[bucket];
-  const place = (chain) => chain.find(([ox, oy]) => !blocked(southWest.x + ox, southWest.y + oy)) ?? chain[0];
+  const first = (chain, taken) => chain.find(([ox, oy]) => !taken(southWest.x + ox, southWest.y + oy));
+  const place = (chain) => first(chain, blocked) ?? first(chain, walled) ?? [0, 0];
   return { ket: place(chains.ket), xil: place(chains.xil), mej: place(chains.mej) };
 }
 
+/** Whether this tile of the arena is unwalkable: a standing support, or the wall. */
+const walledTile = (session, x, y) => core.RegionManager?.blocked?.(tile({ x, y }), session.area) === true;
+
 /** Whether an AkRek cannot stand on this tile: unwalkable, the player, or another living NPC's body. */
 function akrekTileBlocked(session, blob, x, y) {
-  if (core.RegionManager?.blocked?.(tile({ x, y }), session.area)) return true;
+  if (walledTile(session, x, y)) return true;
   const player = session.player.getLocation();
   if (player.getX() === x && player.getY() === y) return true;
   for (const npc of session.area.getNpcs?.() ?? []) {
@@ -677,7 +696,7 @@ function splitBlob(session, blob) {
   const at = blob.getLocation();
   const southWest = { x: at.getX(), y: at.getY() };
   const player = session.player.getLocation();
-  const spawns = akrekSpawn(southWest, player, (x, y) => akrekTileBlocked(session, blob, x, y));
+  const spawns = akrekSpawn(southWest, player, (x, y) => akrekTileBlocked(session, blob, x, y), (x, y) => walledTile(session, x, y));
   const tiles = [
     { id: Npcs.JAL_AKREK_MEJ, x: southWest.x + spawns.mej[0], y: southWest.y + spawns.mej[1] },
     { id: Npcs.JAL_AKREK_XIL, x: southWest.x + spawns.xil[0], y: southWest.y + spawns.xil[1] },
@@ -991,7 +1010,7 @@ function processRun({ player }) {
   // The inferno track, restarted: two ticks after the next wave's message (eight after the
   // completion), and replayed every ~501 ticks so it never just stops mid-wave.
   if (session.songAt !== -1 && now >= session.songAt) {
-    player.getPacketSender().sendSong(WAVE_SONG, NO_SONG_FADES);
+    if (!playsOwnSong(api, player)) player.getPacketSender().sendSong(WAVE_SONG, NO_SONG_FADES);
     session.songAt = now + SONG_LOOP_TICKS;
   }
   if (session.zuk) {
@@ -1034,6 +1053,8 @@ function processRun({ player }) {
       session.songAt = -1;
       return;
     }
+    session.logoutHeldUntil = now + LOGOUT_HOLD_TICKS;
+    session.logoutHeldTold = false;
     session.nextWaveAt = now + (session.wave === ZUK_WAVE ? ZUK_WAVE_DELAY_TICKS : WAVE_DELAY_TICKS);
     // The inferno track restarts eight ticks after the completion: two after the next wave's
     // message. The Zuk transition silences it again two ticks later and brings it back as he
@@ -1304,13 +1325,23 @@ function supportsCollapse(event) {
  * red message, the run pauses at the wave's completion (varbit 2 and "The Inferno has been paused"),
  * and the next login resumes at the next wave. A second click in the same wave - or a dropped
  * connection - goes straight through, and the wave it happened in is repeated on the next login,
- * exactly as live's message warns. Between waves the button needs no holding: runLogout saves anyway.
+ * exactly as live's message warns. Around the start of a wave that second click is refused instead
+ * (LOGOUT_HOLD_TICKS), its line sent once and further clicks ignored in silence (rsprox 206, 3960); a
+ * closed connection isn't held. Before a run's or a login's first wave the button needs no holding:
+ * runLogout saves anyway.
  */
 function holdLogout(event) {
   const session = sessionOf(event.player);
   if (!session) return;
-  if (runWon(session) || session.paused || session.nextWaveAt !== -1) return;
-  if (session.logoutRequested) return;
+  const held = cycle() < session.logoutHeldUntil;
+  if (runWon(session) || session.paused || (session.nextWaveAt !== -1 && !held)) return;
+  if (session.logoutRequested) {
+    if (!held) return;
+    event.allow = false;
+    event.reason = session.logoutHeldTold ? "" : LOGOUT_HELD;
+    session.logoutHeldTold = true;
+    return;
+  }
   session.logoutRequested = true;
   event.player.getPacketSender().sendVarbit(LOGOUT_VARBIT, 1);
   event.allow = false;
@@ -1427,6 +1458,13 @@ function completions(player) {
   return Number(player.getAttribute(ATTR_COMPLETIONS) ?? 0);
 }
 
+/** A surge potion's wait stands still between two waves, a pause to log out included (Wiki). */
+function pauseSurge(query) {
+  const session = sessions.get(query.player);
+  // Not by waveStartAt: a run resumed at a login has started no wave yet.
+  if (session && (session.paused || (session.nextWaveAt !== -1 && session.wave > 1))) query.paused = true;
+}
+
 /** Playable encounter IDs, read without starting a run or rolling rewards. */
 function describeEncounters({ npcIds }) {
   for (const id of Object.values(ids())) npcIds.add(id);
@@ -1439,5 +1477,5 @@ module.exports = {
   KEH_INTRO_NAME, KEH_INTRO_LINE, KEH_INTRO_SEQ,
   init, spawn, say, sayHeld, closeChatbox, faceTarget, tile, cycle, addJad, sessionOf, describeEncounters,
   enter, leave, completions, setNextWave, processRun, defeatedLine, runDeath, keepItemsInRun, noTeleportOut, guardPassives, supportsCollapse, resumeRun, skipWelcomeScreen, runLogout, holdLogout,
-  tryRevive, onTaskMatch, zukSlayerXp, ZUK_SLAYER_XP, hitReaction, failedRunTokkul, monsterHitpoints, createArea,
+  tryRevive, onTaskMatch, zukSlayerXp, ZUK_SLAYER_XP, hitReaction, failedRunTokkul, monsterHitpoints, createArea, pauseSurge,
 };

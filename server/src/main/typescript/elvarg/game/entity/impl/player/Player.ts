@@ -758,11 +758,16 @@ export class Player extends Mobile {
 
         this.processSkullTimer();
 
-        // Increase run energy every tick not spent running (Wiki: Recovery).
+        // Increase run energy every tick not spent running (Wiki: Recovery). An idle bot takes turns on a stride: it
+        // stood still on the ticks it skipped, so they count too.
         const delayed = this.isDelayed();
+        const energyCycle = World.getProcessCycle();
+        const idleTicks = this.lastEnergyCycle < 0 ? 0 : Math.max(0, energyCycle - this.lastEnergyCycle - 1);
+        this.lastEnergyCycle = energyCycle;
         if (!delayed && this.runEnergy < GameConstants.RUN_ENERGY_MAX_UNITS
-            && !this.getMovementQueue().didRunThisCycle()) {
-            const restored = MovementQueue.runEnergyRestoreUnits(this);
+            && (idleTicks > 0 || !this.getMovementQueue().didRunThisCycle())) {
+            const ticks = idleTicks + (this.getMovementQueue().didRunThisCycle() ? 0 : 1);
+            const restored = MovementQueue.runEnergyRestoreUnits(this) * ticks;
             if (restored > 0) {
                 this.addRunEnergyUnits(restored);
                 this.getPacketSender().sendRunEnergy();
@@ -799,6 +804,9 @@ export class Player extends Mobile {
     public isDelayed(): boolean {
         return World.getProcessCycle() < this.delayedUntil;
     }
+
+    /** The cycle run energy was last looked at; -1 before the first. */
+    private lastEnergyCycle = -1;
 
     /**
      * Natural restoration on cycle deadlines (bots take turns on a stride, so they catch up):
@@ -970,6 +978,11 @@ export class Player extends Mobile {
     /** Whether a death is still running: from the killing blow until the respawn. */
     isFinishingDeath(): boolean {
         return this.deathTask?.isRunning() === true;
+    }
+
+    /** The latest death, over or not (ShutdownDeaths finishes one that a server stop cuts short). */
+    getDeathTask(): PlayerDeathTask | null {
+        return this.deathTask;
     }
 
     /**
@@ -1373,10 +1386,11 @@ export class Player extends Mobile {
      * `player:interaction-cleared` { player, reason }: the player's interaction was replaced, so a
      * repeating action held outside the task keys (a chop, a fire, a smelt) ends. `reason` is "item"
      * (an inventory or equipment action), "attack" (an Attack click, a spell on a target, or
-     * auto-retaliate) or "interface" (a full stop from an interface button, `stopAction`).
+     * auto-retaliate), "interface" (a full stop from an interface button, `stopAction`) or "teleport"
+     * (the player's teleport starts, `TeleportHandler.endActions`).
      * osrs-docs: Entity Interactions - Interruptions.
      */
-    interactionCleared(reason: "item" | "attack" | "interface"): void {
+    interactionCleared(reason: "item" | "attack" | "interface" | "teleport"): void {
         PluginManager.emitCustomEvent("player:interaction-cleared", { player: this, reason });
     }
 
@@ -1439,6 +1453,9 @@ export class Player extends Mobile {
         const previous = this.audioSettings[varpId];
         if (!this.setAudioSetting(varpId, value)) return false;
         const next = this.audioSettings[varpId];
+        // The Music plugin answers its own two varps: it reads the mode as last sent to know which one a playlist
+        // click left, and sends the settings back with the bits the server owns.
+        if (varpId !== Music.MODE_VARP && varpId !== Music.SETTINGS_VARP) this.getPacketSender().noteClientVarp(varpId, next);
         if (next !== previous) {
             PluginManager.emitCustomEvent("audio:setting-changed", { player: this, varpId, previous, value: next });
         }

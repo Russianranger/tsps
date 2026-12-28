@@ -39,23 +39,39 @@
  *    as live's rebuild_region, rsprox_transcripts/227/01768.txt ticks 3464-3702) opened by QuestScenes. It
  *    opens with the 12 recorded basilisks, a new one follows each kill, and varbit 9466 counts 1 per
  *    basilisk and 3 per Monstrous Basilisk to 30 (stage 85, the fight stays up until the boat).
- *    Brundt at stage 77/80 enters it again. Guesses: the Fremennik allies only stand in it (live's
- *    fight NPC-against-NPC, so no kills but the player's, no replacements for them), the foes that
- *    are not "huntplayer" wait for the player, a kill keeps its points when the fight is left, a
- *    reinforcement comes two ticks after the kill and none after 30, and the re-entry skips the
- *    cutscene. The new-music-track unlock and the opening Brundt overhead timings are not done.
- *  - Stage 110 is entered on the first Jormungand hit. The captured gaze warning drains
- *    Magic/Defence when the player is not facing away; the stone bind and Typhor's magic stay
- *    presentation-only (conditions C6zHQ6/DLVETM answered false).
- *  - Captured camera/fade/shake beats use QuestScenes: Rellekka invasion and the longhall
- *    celebration with Olaf (9274). The Island of Stone arrival has no shake; it fades out, lands two
- *    ticks later and fades back in two after that (227/01768.txt ticks 3700-3706).
- *  - The Item Retrieval Service (qY-jfP, the island deathbank) has no interface hook here; the
- *    Collect dialogue is replayed but nothing opens.
- *  - "being-exiled-bjorn-eldgrim" and "being-exiled-any-other-fremennik-in-rellekka" are not
- *    indexed to any NPC id in the dump and cannot fire.
- *  - The unsealed letter has no Read transcript in the dump; its body is sent as game messages
- *    from Transcript:Unsealed letter.
+ *    Brundt at stage 77/80 enters it again. Guesses (ours, kept from the recording's silence): the foes
+ *    that are not "huntplayer" fight the allies rather than wait for the player; a kill keeps its points
+ *    when the fight is left; a reinforcement comes two ticks after the kill and none after 30; and the
+ *    re-entry skips the cutscene. The allies and the basilisks fight each other as recorded (ticks
+ *    3465-3674), the allies shouting the page's in-fight phrases: see
+ *    fremennikexiles/MarketBattle.TheFremennikExiles.js. Jaws of the Basilisk is the scene's
+ *    music track and is unlocked as it starts.
+ *  - Stage 110 is entered on the first Jormungand hit. His glare and stone bind play as recorded
+ *    (rsprox-1768 ticks 4263-4378): see fremennikexiles/Jormungand.TheFremennikExiles.js. The
+ *    numbers are the Wiki walkthrough's (the recording's being Leagues): the gaze hits up to 50
+ *    and drains 20 from each stat, the stone's explosion deals over 40.
+ *  - The music tracks of the prison play as recorded, unlocked as they start: Fight of the
+ *    Basilisk (31) three ticks after Brundt's "With me!" line in the prison entry (tick 4160),
+ *    Reign of the Basilisk (199) three ticks after "You will not defeat us this day!" (tick 4248),
+ *    and Ballad of the Basilisk (139) as the boat-home fade opens the celebration (tick 4398).
+ *    Jaws (135) is the market scene's track, unlocked when its area plays it. As Jormungand's
+ *    death animation starts the recording silences the music (147) under the "Jormungand
+ *    defeated" jingle (277) and queues Reign of the Basilisk again the next tick; so is it here.
+ *  - The exit lines: Bjorn and Eldgrim, and any other Rellekka townsfolk without an exile
+ *    talk of their own, answer an exile from the quest page's variants, as the Wiki
+ *    transcript has them; the townsfolk are the trials' after-quest list, minus the
+ *    ferrymen and Peer (ours: their exile talks are not recorded). Maria and Mord Gunnars
+ *    keep theirs at Neitiznot and Jatizso.
+ *  - The unsealed letter reads on interface 95 (`messagescroll_handwriting_2`), any number
+ *    of times; its first read sets varbit 9461.
+ *  - Captured camera/fade/shake beats use QuestScenes: Rellekka invasion, the longhall
+ *    celebration with Olaf (9274), the exile report restaging (ticks 1585-1635), the prison
+ *    entry and the Typhor aftermath (ticks 4139-4251). The Island of Stone arrival has no
+ *    shake; it fades out, lands two ticks later and fades back in two after that
+ *    (227/01768.txt ticks 3700-3706). The prison stone-bind locs (26209/2639 over the
+ *    Jormungand) are not restaged.
+ *  - The Item Retrieval Service (qY-jfP, the island deathbank) is Retrieval.TheFremennikExiles.js:
+ *    Brundt's Collect option and the dialogue's step open it.
  *  - Lunar ore smelting lives in Smithing's furnace recipes (Wiki: level 1, 6.2 XP, one
  *    lunar ore to a lunar bar), so the quest defers it there like any other bar.
  *  - The Dräpare honorific has no title system here. Varbit 9472 (Neitiznot faceguard story) belongs
@@ -85,8 +101,11 @@ module.exports = function registerTheFremennikExilesQuest(api) {
   } = api.core;
   const { loadTranscripts, registerQuest, startTranscript } = require("../QuestRuntime");
   const { startDialogue } = require("../../npcs/NpcDialogues.plugin.js");
-  const { createQuestScenes } = require("../QuestScenes");
+  const { createQuestScenes, holdSceneClicks } = require("../QuestScenes");
   const { altarTalk } = require("../fremenniktrials/Altar.FremennikTrials");
+  const createJormungand = require("../fremennikexiles/Jormungand.TheFremennikExiles");
+  const createLetter = require("../fremennikexiles/Letter.TheFremennikExiles");
+  const createMarketBattle = require("../fremennikexiles/MarketBattle.TheFremennikExiles");
   const Scenes = createQuestScenes(api, { onEnd: handleSceneEnd });
 
   const PAGE = "The Fremennik Exiles";
@@ -457,6 +476,15 @@ module.exports = function registerTheFremennikExilesQuest(api) {
   const MARKET_BRUNDT_FACE = [2650, 3667];
   const MARKET_CAMERA = [[2649, 3663, 500], [2645, 3673, 100]];
   const JAWS_OF_THE_BASILISK = 135;
+  const FIGHT_OF_THE_BASILISK = 31;
+  const REIGN_OF_THE_BASILISK = 199;
+  const BALLAD_OF_THE_BASILISK = 139;
+  const SONG_NO_FADES = { fadeOutDelay: 0, fadeOutSpeed: 0, fadeInDelay: 0, fadeInSpeed: 0 };
+  /** `midi.silence` and `jingle.jormungand_defeated_jingle`, sent as his death animation starts (tick 4378). */
+  const SILENCE_TRACK = 147;
+  const JORMUNGAND_DEFEATED_JINGLE = 277;
+  /** Ticks from the prison lines below to their track (4160 after tick 4157; 4248 after 4245). */
+  const PRISON_TRACK_TICKS = 3;
   const MARKET_BOAT_HINT = [2622, 3692, 0];
   /** The 12 foes of the opening (ticks 3464-3465): ids and tiles. */
   const MARKET_OPENING_FOES = [
@@ -464,13 +492,97 @@ module.exports = function registerTheFremennikExilesQuest(api) {
     [NpcIdentifiers.BASILISK_5, 2628, 3674], [NpcIdentifiers.BASILISK_5, 2635, 3676], [NpcIdentifiers.BASILISK_5, 2641, 3671], [NpcIdentifiers.BASILISK_5, 2642, 3680],
     [NpcIdentifiers.BASILISK, 2635, 3668], [NpcIdentifiers.BASILISK, 2639, 3683], [NpcIdentifiers.BASILISK, 2634, 3680], [NpcIdentifiers.BASILISK, 2644, 3675], [NpcIdentifiers.BASILISK, 2649, 3678],
   ];
-  /** The Fremennik fighting beside Brundt in the same tick: Warriors, Thorvald, Koschei (they stand there here). */
+  /** The Fremennik fighting beside Brundt in the same tick: Warriors, Thorvald, Koschei. */
   const MARKET_ALLIES = [
     [NpcIdentifiers.FREMENNIK_WARRIOR_2, 2629, 3674], [NpcIdentifiers.THORVALD_THE_WARRIOR_3, 2631, 3679], [NpcIdentifiers.FREMENNIK_WARRIOR, 2634, 3671],
     [NpcIdentifiers.FREMENNIK_WARRIOR, 2637, 3677], [NpcIdentifiers.FREMENNIK_WARRIOR, 2637, 3677], [NpcIdentifiers.FREMENNIK_WARRIOR_2, 2639, 3682],
     [NpcIdentifiers.FREMENNIK_WARRIOR, 2640, 3671], [NpcIdentifiers.KOSCHEI_THE_DEATHLESS_7, 2645, 3674], [NpcIdentifiers.FREMENNIK_WARRIOR, 2643, 3679],
     [NpcIdentifiers.FREMENNIK_WARRIOR_2, 2648, 3679],
   ];
+  /** Where a fallen ally is replaced: the recorded warrior comes in at (2629, 3681) on the tick the old one goes (tick 3534). */
+  const MARKET_ALLY_RESPAWN = [2629, 3681];
+  /** Bjorn and Eldgrim, the longhall's drunks (3916, 3917), exiled-phase Talk-to's own lines. */
+  const BJORN_EARLIER_NPC_IDS = new Set([NpcIdentifiers.BJORN, NpcIdentifiers.ELDGRIM]);
+  /** Their page names, as the transcript spells the pair ("Bjorn/Eldgrim"). */
+  const DRUNK_NAMES = new Set(["Bjorn", "Eldgrim"]);
+  /**
+   * Rellekka townsfolk without an exile talk of their own, answering an exile with the page's
+   * "any other Fremennik" lines: the trials' after-quest list (Townsfolk.FremennikTrials.js)
+   * minus those this quest already answers (Brundt, Bardur, Askeladden, Jarvald, Haskell,
+   * Torfinn, Sailors, Maria and Mord Gunnars, Falo), minus Peer and the ferrymen, whose
+   * exile talks are not recorded (ours). Names, so a transform's own talk stays reachable.
+   */
+  const EXILE_TOWNSFOLK_NAMES = [
+    "Thora the Barkeep", "Sigli the Huntsman", "Inga", "Skulgrimen", "Thorvald the Warrior",
+    "Sigmund The Merchant", "Agnar", "Yrsa", "Swensen the Navigator", "Olaf the Bard",
+    "Fish monger", "Manni the Reveller", "Longhall Bouncer",
+  ];
+  const EXILE_TOWNSFOLK = new Set(EXILE_TOWNSFOLK_NAMES);
+  /**
+   * Rellekka, as the Fremennik Trials draw it (State.FremennikTrials.js inRellekka): the names are matched only here, as
+   * "Fish monger" is also The Warrens' (7912, 1761,10145), with his own page.
+   */
+  const RELLEKKA = { minX: 2590, maxX: 2760, minY: 3610, maxY: 3710 };
+  const inRellekka = (at) => !!at && at.getX() >= RELLEKKA.minX && at.getX() <= RELLEKKA.maxX
+    && at.getY() >= RELLEKKA.minY && at.getY() <= RELLEKKA.maxY;
+  const EXILE_VARIANTS = new Set(["being-exiled-bjorn-eldgrim", "being-exiled-any-other-fremennik-in-rellekka"]);
+
+  /** Whether an NPC is one of the exile-phase townsfolk this quest answers by name. */
+  function isTownsperson(npcId) {
+    return EXILE_TOWNSFOLK.has(NpcDefinition.forId(npcId)?.getName?.() ?? "");
+  }
+
+  /** The exile variant being played, or null. */
+  function playingVariant(event) {
+    const variant = event?.playing?.variant ?? "";
+    return EXILE_VARIANTS.has(variant) ? variant : null;
+  }
+
+  /**
+   * A scene's own track: unlocked as it starts ("You have unlocked a new music track"), then played.
+   * The recorded fades are the region-change defaults, except the ballad's, which is none.
+   */
+  function playSong(player, trackId, fades) {
+    api.emitCustomEvent("music:unlock-track", { player, trackId });
+    player.getPacketSender().sendSong?.(trackId, fades);
+  }
+
+  /** The exile-phase Talk-to for Bjorn/Eldgrim and the other townsfolk; the quest page's variants. */
+  function talksToTownsfolk(event) {
+    const player = event?.player;
+    if (!player || event.handled) return false;
+    const action = event.definition?.getActions?.()?.[event.clickType - 1];
+    if (action != null && String(action).toLowerCase() !== "talk-to") return false;
+    const npcId = contentNpcId(event);
+    const name = event.definition?.getName?.() ?? NpcDefinition.forId(npcId)?.getName?.() ?? "";
+    const isDrunk = BJORN_EARLIER_NPC_IDS.has(npcId) || DRUNK_NAMES.has(name);
+    if (!isDrunk && !(EXILE_TOWNSFOLK.has(name) && inRellekka(event.npc?.getLocation?.()))) return false;
+    if (!isExiled(player)) return false;
+    const variant = isDrunk ? "being-exiled-bjorn-eldgrim" : "being-exiled-any-other-fremennik-in-rellekka";
+    event.handled = true;
+    api.emitCustomEvent("npc-dialogue:start", {
+      player, npc: event.npc, npcId, variant: { page: PAGE, variant },
+      select: (steps) => renameTownsfolkLines(steps, name),
+    });
+    return true;
+  }
+
+  /** The transcript's "Bjorn/Eldgrim" and "NPC" speakers take the clicked man's name. */
+  function renameTownsfolkLines(steps, name) {
+    const one = (step) =>
+      step?.type === "line" && (step.speaker === "Bjorn/Eldgrim" || step.speaker === "NPC")
+        ? { ...step, speaker: name }
+        : step;
+    return (steps ?? []).map((step) => {
+      if (step?.type !== "random") return one(step);
+      return {
+        ...step,
+        options: (step.options ?? []).map((option) => ({ ...option, steps: (option.steps ?? []).map(one) })),
+      };
+    });
+  }
+
+  const EXILES = { isTownsperson, playingVariant };
   /** The foes the recording adds after the first kills, in order (ticks 3500-3694), then round again. */
   const MARKET_REINFORCEMENTS = [
     [NpcIdentifiers.BASILISK_6, 2648, 3674], [NpcIdentifiers.BASILISK_5, 2632, 3681], [NpcIdentifiers.BASILISK_6, 2626, 3677], [NpcIdentifiers.BASILISK_6, 2643, 3671],
@@ -483,6 +595,7 @@ module.exports = function registerTheFremennikExilesQuest(api) {
   ];
   /** The "huntplayer" forms come at the player the tick they appear. */
   const MARKET_HUNTERS = new Set([NpcIdentifiers.BASILISK_4, NpcIdentifiers.BASILISK_6, NpcIdentifiers.MONSTROUS_BASILISK_3]);
+  /** A new foe two ticks after each kill, as recorded (ticks 3500-3694). */
   const MARKET_REINFORCE_TICKS = 2;
   /** Ticks from the fade to the copy (3461 -> 3464), the camera one tick on, the fade back in and the overlay closed. */
   const MARKET_OPEN_TICKS = 3;
@@ -492,6 +605,51 @@ module.exports = function registerTheFremennikExilesQuest(api) {
   const MARKET_ENTRY_PAUSE_TICKS = 4;
   /** Ticks live's opening cutscene runs (3461-3482) as a backstop for a dialogue that never ends. */
   const MARKET_INTRO_LIMIT_TICKS = 40;
+  // rsprox 227/01768 ticks 1585-1635: the report to Brundt fades out, restages the longhall in a copy
+  // (Agnar 9273 runs in from (2659, 3659) to (2659, 3666), Brundt 9265 and five onlookers stand around
+  // the player at (2658, 3670)), the camera holds on them, and the exile sentence ends it back at
+  // (2658, 3669) on the real map.
+  const EXILE_SCENE_NAME = "Fremennik Exiles exile report";
+  const EXILE_PLAYER_TILE = [2658, 3670, 0];
+  const EXILE_EXIT = [2658, 3669, 0];
+  const EXILE_LAND_TICKS = 2;
+  const EXILE_CAMERA_TICKS = 3;
+  const EXILE_FADE_IN_TICKS = 4;
+  const EXILE_FACE_TICKS = 7;
+  const EXILE_CAMERA_TWO_TICKS = 9;
+  const EXILE_RESUME_TICKS = 6;
+  const EXILE_AGNAR_HOLD_TICKS = 10;
+  const EXILE_END_DELAY_TICKS = 2;
+  const EXILE_BACKSTOP_TICKS = 600;
+  const EXILE_CAMERA = [[2659, 3665, 600], [2659, 3670, 100]];
+  const EXILE_CAMERA_TWO_MOVE = [2655, 3670, 600];
+  const EXILE_CAMERA_THREE = [[2659, 3675, 600], [2659, 3669, 100]];
+  const EXILE_ONLOOKERS = [
+    [NpcIdentifiers.THORA_THE_BARKEEP_2, 2662, 3673],
+    [NpcIdentifiers.TORBRUND_2, 2658, 3679],
+    [NpcIdentifiers.FRIDGEIR_2, 2659, 3678],
+    [NpcIdentifiers.OSPAK_2, 2660, 3680],
+    [NpcIdentifiers.STYRMIR_2, 2657, 3680],
+  ];
+  const EXILE_SCENE_PLAYERS = new WeakSet();
+  const EXILE_AGNAR_HELD = new WeakSet();
+  // rsprox 227/01768 ticks 4139-4145: entering the prison fades out, lands the player three ticks
+  // later under cutscene controls, opens on the cast from (2466, 10385, 800) looking at
+  // (2452, 10391, 400), then fades back in retargeted at (2452, 10380, 400) as the walk south starts.
+  const PRISON_ENTRY_FADE_TICKS = 3;
+  const PRISON_ENTRY_CONTROLS_TICKS = 2;
+  const PRISON_ENTRY_CAMERA_TICKS = 1;
+  const PRISON_ENTRY_CAMERA = [[2466, 10385, 800], [2452, 10391, 400]];
+  const PRISON_ENTRY_LOOK = [2452, 10380, 400];
+  const PRISON_ENTRY_MUSIC = 136; // Lair of the Basilisk (unlocked on entry, tick 4142)
+  const PRISON_ENTRY_BACKSTOP_TICKS = 300;
+  const PRISON_ENTRY_STAGED = new WeakSet();
+  // rsprox 227/01768 ticks 4196-4251: after Typhor the screen fades out again and reopens from
+  // (2454, 10390, 1200) looking at (2454, 10385, 200), retargeted at (2454, 10380, 200) before the
+  // Jormungand's lines; controls come back as the fight phase opens.
+  const TYPHOR_AFTERMATH_CAMERA = [[2454, 10390, 1200], [2454, 10385, 200]];
+  const TYPHOR_AFTERMATH_LOOK = [2454, 10380, 200];
+  const TYPHOR_AFTERMATH_STAGED = new WeakSet();
   // rsprox_transcripts/227/01768.txt tick 4142 (lines 80696-80709): the cave lands the player on (2455, 10393) facing
   // south and adds Brundt 9279 at (2453, 10393); ticks 4145-4152 both walk eight tiles south, to (2455, 10385) and
   // (2453, 10385), and Typhor's "Humans!" opens on tick 4153. Brundt keeps (2453, 10385) through the Typhor fight; the
@@ -524,7 +682,6 @@ module.exports = function registerTheFremennikExilesQuest(api) {
   const BALLAD_SINGER_ID = NpcIdentifiers.OLAF_THE_BARD_2; // 9274 during the celebration
   const BALLAD_SINGER_TILE = { x: 2659, y: 3683 };
   const CELEBRATION_START = new WeakSet();
-  const JORM_PHASE_STARTED = new WeakSet();
   /** Players in the cutscene after Typhor dies, while Vritra and Bakuna are still to fall. */
   const TYPHOR_AFTERMATH = new WeakSet();
   /** Players whose aftermath timers have started (from Typhor's death animation, or his death at the latest). */
@@ -562,6 +719,33 @@ module.exports = function registerTheFremennikExilesQuest(api) {
 
   let quest;
   let retrieval;
+  /** A line over an NPC's head and in the chatbox as its npc_say message, as recorded. */
+  function say(npc, player, text) {
+    if (!npc || !player) return;
+    npc.forceChat?.(text);
+    const name = npc.getCurrentDefinition?.()?.getName?.() ?? npc.getDefinition?.()?.getName?.() ?? "";
+    player.getPacketSender().sendTypedMessage(api.core.ChatType.NPC_SAY, text, name);
+  }
+
+  function loadVariants() {
+    return loadTranscripts(api)?.[PAGE]?.variants ?? {};
+  }
+
+  const jormungand = createJormungand(api, {
+    inFight: (player) => fightingInPrison(player) && stageOf(player) >= STAGE_JORMUNGAND_PHASE,
+    brundt: (player) => tracked(player, "brundt"),
+    say,
+    fremennikName: (player) => fremennikNameOf(player),
+    Scenes,
+    loadVariants,
+  });
+  let letter;
+  const marketBattle = createMarketBattle(api, {
+    Scenes,
+    overhead: (npc, text) => npc.forceChat?.(text),
+    loadVariants,
+    reinforceTicks: MARKET_REINFORCE_TICKS,
+  });
 
   // ==========================================================================
   // Small state helpers
@@ -867,9 +1051,12 @@ module.exports = function registerTheFremennikExilesQuest(api) {
     Scenes.controls(player, false);
     player.getPacketSender().sendCameraReset();
     CELEBRATION_START.delete(player);
-    JORM_PHASE_STARTED.delete(player);
+    jormungand.end(player);
     TYPHOR_AFTERMATH.delete(player);
     TYPHOR_AFTERMATH_TIMED.delete(player);
+    EXILE_SCENE_PLAYERS.delete(player);
+    PRISON_ENTRY_STAGED.delete(player);
+    TYPHOR_AFTERMATH_STAGED.delete(player);
     // A logout during the prison walk would otherwise save the run setting switched off.
     if (PRISON_WALK_RUN.delete(player)) player.setRunning?.(true);
     const tracked = trackedNpcs.get(player);
@@ -879,7 +1066,7 @@ module.exports = function registerTheFremennikExilesQuest(api) {
       }
       trackedNpcs.delete(player);
     }
-    if (Scenes.get(player)?.name === MARKET_SCENE_NAME) Scenes.end(player, true);
+    if (Scenes.get(player)?.name === MARKET_SCENE_NAME || Scenes.get(player)?.name === EXILE_SCENE_NAME) Scenes.end(player, true);
     marketFights.delete(player);
   }
 
@@ -950,6 +1137,9 @@ module.exports = function registerTheFremennikExilesQuest(api) {
     syncTracked(player, "vritra", { id: VRITRA, ...PRISON_VRITRA, z: 0, wanderRadius: 0 });
     // 9295 is the non-attackable Typhor; 9296 carries the Attack option.
     syncTracked(player, "typhor", { id: TYPHOR_2, ...PRISON_TYPHOR, z: 0, wanderRadius: 0 });
+    // The bound Jormungand (9289, no Attack option) stands over his generals until the aftermath
+    // rebuilds him as the attackable 9291 (tick 4142; ensureJormungand swaps him in).
+    syncTracked(player, "jormungand", { id: THE_JORMUNGAND, ...PRISON_JORMUNGAND, z: 0, wanderRadius: 0, face: 1 });
     ensurePrisonBrundt(player, PRISON_BRUNDT);
   }
 
@@ -965,66 +1155,32 @@ module.exports = function registerTheFremennikExilesQuest(api) {
     // Retail spawns him facing north (rsprox recording 1768, line 83192: angle 1024; NPC.ts angle 1024 is north).
     // Direction NORTH is id 1; without a face the spawn faces south, 180 degrees off.
     const jorm = syncTracked(player, "jormungand", { id: NpcIdentifiers.THE_JORMUNGAND_3, ...PRISON_JORMUNGAND, z: 0, wanderRadius: 0, face: 1 });
-    startJormPhase(player, jorm);
-  }
-
-  /**
-   * Captured Jormungand phase: his gaze warns, then drains combat stats unless the player
-   * faces away. The stone bind is left to the base combat/area presentation.
-   */
-  function startJormPhase(player, jorm) {
-    if (!jorm || JORM_PHASE_STARTED.has(player)) return;
-    JORM_PHASE_STARTED.add(player);
-    Scenes.later(player, 15, () => gazeAt(player, jorm));
-    Scenes.later(player, 45, () => gazeAt(player, jorm));
-  }
-
-  function gazeAt(player, jorm) {
-    if (stageOf(player) < STAGE_JORMUNGAND_PHASE || stageOf(player) >= STAGE_JORMUNGAND_DEAD) return;
-    if (!jorm?.isRegistered?.() || !tracked(player, "jormungand")) return;
-    player.sendMessage("<col=ef1020>The Jormungand gazes upon you!</col>");
-    player.sendMessage("Brundt the Chieftain|Don't look at him Dalkar!");
-    if (facingAwayFrom(player, jorm)) {
-      player.sendMessage("<col=06600c>You avoid the gaze of the Jormungand!</col>");
-      return;
-    }
-    player.sendMessage("<col=ef1020>The gaze of the Jormungand drains you!</col>");
-    const skills = player.getSkillManager();
-    for (const skill of [Skill.MAGIC, Skill.DEFENCE]) {
-      const current = skills.getCurrentLevel(skill);
-      skills.setCurrentLevelCombat?.(skill, Math.max(1, current - Math.max(1, Math.floor(current * 0.05))));
-    }
-  }
-
-  /** True when the player's facing vector points away from the Jormungand. */
-  function facingAwayFrom(player, npc) {
-    const face = player.getPositionToFace?.();
-    const from = player.getLocation?.();
-    const to = npc.getLocation?.();
-    if (!face || !from || !to) return false;
-    const fx = face.getX?.() - from.getX?.();
-    const fy = face.getY?.() - from.getY?.();
-    const tx = to.getX?.() - from.getX?.();
-    const ty = to.getY?.() - from.getY?.();
-    return fx * tx + fy * ty < 0;
+    jormungand.begin(player, jorm);
   }
 
   function marketFightOf(player) {
     return Scenes.get(player)?.name === MARKET_SCENE_NAME ? marketFights.get(player) ?? null : null;
   }
 
-  /** A foe or ally in the copy; the foes join the fight's set and the hunters come at the player. */
+  /** A foe or ally in the copy; it joins the fight's set, and a huntplayer form comes at the player. */
   function spawnMarketNpc(player, fight, [id, x, y], isFoe) {
     const npc = Scenes.actor(fight.scene, id, [x, y, 0], null, { wanderRadius: 0 });
-    if (!npc || !isFoe) return npc;
-    fight.foes.add(npc);
-    if (MARKET_HUNTERS.has(id)) npc.getCombat?.().attack?.(player);
+    if (!npc) return npc;
+    marketBattle.enlist(player, fight, npc, isFoe, [x, y]);
+    if (isFoe && MARKET_HUNTERS.has(id)) npc.getCombat().attack(player);
+    return npc;
+  }
+
+  /** The ally who replaces a fallen one, on the recorded tile (tick 3534). */
+  function spawnMarketAlly(player, fight, fallen, [x, y]) {
+    const npc = Scenes.actor(fight.scene, fallen.getId(), [...MARKET_ALLY_RESPAWN, 0], null, { wanderRadius: 0 });
+    marketBattle.enlist(player, fight, npc, false, MARKET_ALLY_RESPAWN);
     return npc;
   }
 
   function spawnMarketReinforcement(player) {
     const fight = marketFightOf(player);
-    if (!fight || fight.finished) return;
+    if (!fight || fight.done) return;
     spawnMarketNpc(player, fight, MARKET_REINFORCEMENTS[fight.next % MARKET_REINFORCEMENTS.length], true);
     fight.next++;
   }
@@ -1050,18 +1206,27 @@ module.exports = function registerTheFremennikExilesQuest(api) {
       Scenes.controls(player, false);
       return;
     }
+    const fight = {
+      scene: null, foes: new Set(), allies: new Set(), spawned: new Map(), hunters: MARKET_HUNTERS,
+      next: 0, introDone: !intro, done: false, ended: false, brundt: null,
+      finished: () => fight.done,
+      reinforce: () => spawnMarketReinforcement(player),
+      spawnAlly: (fallen, tile) => spawnMarketAlly(player, fight, fallen, tile),
+    };
     const scene = Scenes.open(player, MARKET_SCENE_NAME, MARKET_BOUNDS, {
       multi: true,
       canTeleport: () => null,
       npcAggression: () => null,
       musicTrack: JAWS_OF_THE_BASILISK,
+      canAttack: (attacker, target) => marketBattle.canFight(player, fight, attacker, target),
     }, { instance: { sourceChunk: MARKET_SOURCE_CHUNK, size: 13 }, at: MARKET_ENTRY, exit: MARKET_EXIT });
-    const fight = { scene, foes: new Set(), next: 0, introDone: !intro, finished: false, brundt: null };
+    fight.scene = scene;
     marketFights.set(player, fight);
     Scenes.face(player, MARKET_FACE);
     fight.brundt = Scenes.actor(scene, NpcIdentifiers.BRUNDT_THE_CHIEFTAIN_11, MARKET_BRUNDT_TILE, MARKET_BRUNDT_FACE);
     for (const ally of MARKET_ALLIES) spawnMarketNpc(player, fight, ally, false);
     for (const foe of MARKET_OPENING_FOES) spawnMarketNpc(player, fight, foe, true);
+    marketBattle.opened(player, fight);
     if (intro) {
       Scenes.controls(player, true, true);
       Scenes.later(scene, 1, () => Scenes.camera(player, MARKET_CAMERA[0], MARKET_CAMERA[1]));
@@ -1081,20 +1246,103 @@ module.exports = function registerTheFremennikExilesQuest(api) {
     player.getPacketSender().sendCameraReset();
   }
 
+  /** A real client player (a stub player's packets cannot carry a scene). */
+  function realPlayer(player) {
+    return typeof player?.getSession === "function";
+  }
+
+  /**
+   * The exile report's cutscene (action 3GZ_6N): fade out, restage the longhall in a market copy with
+   * Brundt 9265, Agnar 9273 and the onlookers, hold the captured cameras while the talk plays, then
+   * fade out and land back on the real tile as the sentence ends (ticks 1585-1635).
+   */
+  function startExileCutscene(player, event) {
+    if (!realPlayer(player) || EXILE_SCENE_PLAYERS.has(player)) return false;
+    EXILE_SCENE_PLAYERS.add(player);
+    Scenes.fade(player, true);
+    event.wait = (resume) => {
+      Scenes.later(player, EXILE_LAND_TICKS, () => openExileScene(player));
+      Scenes.later(player, EXILE_CAMERA_TICKS, () => {
+        if (Scenes.get(player)?.name === EXILE_SCENE_NAME) Scenes.camera(player, EXILE_CAMERA[0], EXILE_CAMERA[1]);
+      });
+      Scenes.later(player, EXILE_FADE_IN_TICKS, () => Scenes.fade(player, false));
+      Scenes.later(player, EXILE_FACE_TICKS, () => faceExileCast(player));
+      Scenes.later(player, EXILE_CAMERA_TWO_TICKS, () => cameraExileThree(player));
+      Scenes.later(player, EXILE_RESUME_TICKS, resume);
+    };
+    return true;
+  }
+
+  function openExileScene(player) {
+    if (player.isDyingReturn?.() === true) return;
+    const scene = Scenes.open(player, EXILE_SCENE_NAME, MARKET_BOUNDS, {
+      multi: false,
+    }, { instance: { sourceChunk: MARKET_SOURCE_CHUNK, size: 13 }, at: EXILE_PLAYER_TILE, exit: EXILE_EXIT });
+    Scenes.controls(player, true, true);
+    Scenes.face(player, [2659, 3670]);
+    const brundt = Scenes.actor(scene, NpcIdentifiers.BRUNDT_THE_CHIEFTAIN_7, [2659, 3670, 0], [2657, 3670]);
+    const agnar = Scenes.actor(scene, NpcIdentifiers.AGNAR_2, [2659, 3659, 0], [2659, 3674]);
+    for (const [id, x, y] of EXILE_ONLOOKERS) Scenes.actor(scene, id, [x, y, 0], [x, y - 1]);
+    scene.brundt = brundt;
+    scene.agnar = agnar;
+    Scenes.later(scene, 1, () => Scenes.walk(agnar, [2659, 3660, 0]));
+    Scenes.later(scene, 6, () => Scenes.walk(agnar, [2659, 3666, 0]));
+    Scenes.later(scene, EXILE_BACKSTOP_TICKS, () => endExileCutscene(player));
+  }
+
+  /** Tick 1592: the player and Brundt turn south as Agnar comes in; the camera slides west (move only). */
+  function faceExileCast(player) {
+    const scene = Scenes.get(player);
+    if (scene?.name !== EXILE_SCENE_NAME) return;
+    Scenes.face(player, [2658, 3669]);
+    if (scene.brundt?.isRegistered?.()) Scenes.face(scene.brundt, [2659, 3669]);
+    const move = Scenes.tileFor(player, [EXILE_CAMERA_TWO_MOVE[0], EXILE_CAMERA_TWO_MOVE[1], 0]);
+    player.getPacketSender().sendCameraMoveTo(move.getX(), move.getY(), EXILE_CAMERA_TWO_MOVE[2], { rate: 9, rate2: 0 });
+  }
+
+  /** Tick 1594: the camera swings north of Agnar as he reaches the player. */
+  function cameraExileThree(player) {
+    if (Scenes.get(player)?.name !== EXILE_SCENE_NAME) return;
+    Scenes.camera(player, EXILE_CAMERA_THREE[0], EXILE_CAMERA_THREE[1], { rate: 9, rate2: 0 });
+  }
+
+  /**
+   * Past "Leave at once...": fade out, drop the staged longhall at the exit tile (2658, 3669), then
+   * fade back in with the camera and controls restored (ticks 1632-1635).
+   */
+  function endExileCutscene(player) {
+    if (!Scenes.get(player) || !EXILE_SCENE_PLAYERS.delete(player)) return;
+    Scenes.fade(player, true);
+    Scenes.later(player, EXILE_END_DELAY_TICKS, () => {
+      if (Scenes.get(player)?.name !== EXILE_SCENE_NAME) return;
+      Scenes.place(player, EXILE_EXIT);
+      Scenes.end(player, false, { release: false });
+      Scenes.controls(player, false);
+      player.getPacketSender().sendCameraReset();
+      Scenes.fade(player, false);
+    });
+  }
+
   /** 30 points: stage 85, Brundt calls for the boat and the arrow points at it; the fight stays up until then. */
   function finishMarketFight(player) {
     const fight = marketFightOf(player);
     setStage(player, STAGE_MARKET_DONE);
     if (!fight) return;
-    fight.finished = true;
-    fight.brundt?.forceChat?.(`${fremennikName(player)}! Get to the boat. It's time for us to go!`);
+    fight.done = true;
+    say(fight.brundt, player, `${fremennikNameOf(player)}! Get to the boat. It's time for us to go!`);
     const at = Scenes.tileFor(player, MARKET_BOAT_HINT);
     player.getPacketSender().sendPositionalHint(at, 4, 164, at.getZ());
   }
 
   function handleSceneEnd(player, scene, logout) {
+    if (scene?.name === EXILE_SCENE_NAME) {
+      EXILE_SCENE_PLAYERS.delete(player);
+      Scenes.closeFade(player);
+      return;
+    }
     if (scene?.name !== MARKET_SCENE_NAME) return;
     marketFights.delete(player);
+    marketBattle.ended(player);
     player.getPacketSender().clearHintArrow();
     Scenes.closeFade(player);
     const stage = stageOf(player);
@@ -1453,6 +1701,12 @@ module.exports = function registerTheFremennikExilesQuest(api) {
         return !hasLetter(player);
       case "C5vRKR":
         return letterRead(player);
+      // The Jormungand's glare and binding attack: their lines are Brundt's shouts when the special
+      // lands (fremennikexiles/Jormungand.TheFremennikExiles.js picks them from these two sets),
+      // never a step of a talk.
+      case "C6zHQ6":
+      case "DLVETM":
+        return false;
       // Fremennik shield.
       case "1dygsA":
         return hasFremennikShield(player);
@@ -1531,10 +1785,6 @@ module.exports = function registerTheFremennikExilesQuest(api) {
         return hasItem(player, COINS_ITEM, VS_SHIELD_PRICE);
       case "KviDgd":
         return !hasItem(player, COINS_ITEM, VS_SHIELD_PRICE);
-      // The Jormungand's specials are not simulated.
-      case "C6zHQ6":
-      case "DLVETM":
-        return false;
       default:
         return null;
     }
@@ -1572,6 +1822,8 @@ module.exports = function registerTheFremennikExilesQuest(api) {
       case "3GZ_6N":
         if (BRUNDT_NPC_IDS.has(event.npcId) && stageOf(player) < STAGE_EXILED) {
           setStage(player, STAGE_EXILED);
+          // The staged longhall plays from here (ticks 1585-1635); a stub player keeps the plain talk.
+          startExileCutscene(player, event);
         }
         return;
       case "0vNIwJ":
@@ -1928,7 +2180,7 @@ module.exports = function registerTheFremennikExilesQuest(api) {
   // ==========================================================================
 
   /** The Fremennik name from The Fremennik Trials (its "fremennik-trials:name" event), else the display name. */
-  function fremennikName(player) {
+  function fremennikNameOf(player) {
     const request = { player, name: null };
     api.emitCustomEvent("fremennik-trials:name", request);
     return request.name ?? player.getDisplayName?.() ?? "";
@@ -1938,10 +2190,11 @@ module.exports = function registerTheFremennikExilesQuest(api) {
     const { player, npcId } = event;
     if (!player || typeof event.text !== "string") return;
     const text = event.text;
-    if (!DIALOGUE_NPC_IDS.has(npcId)) return;
+    if (!DIALOGUE_NPC_IDS.has(npcId) && !EXILES.playingVariant(event) && !EXILES.isTownsperson(npcId)) return;
+    if (EXILES.playingVariant(event)) event.speakerName = event.definition?.getName?.() ?? event.speakerName;
 
     if (text.includes("[Fremennik name]")) {
-      event.text = text.split("[Fremennik name]").join(fremennikName(player));
+      event.text = text.split("[Fremennik name]").join(fremennikNameOf(player));
     }
     const gendered = [
       ["[He/She]", "He", "She"],
@@ -1965,6 +2218,13 @@ module.exports = function registerTheFremennikExilesQuest(api) {
         player.getPacketSender().sendVarbit(VARBIT_SIGIL_INFO, 2);
       }
       return;
+    }
+    // The prison tracks start three ticks after their lines (ticks 4160, 4248).
+    if (text.startsWith("With me ") && text.endsWith("Let's kill these foul beasts!")) {
+      Scenes.later(player, PRISON_TRACK_TICKS, () => playSong(player, FIGHT_OF_THE_BASILISK));
+    }
+    if (text.startsWith("You will not defeat us this day!")) {
+      Scenes.later(player, PRISON_TRACK_TICKS, () => playSong(player, REIGN_OF_THE_BASILISK));
     }
 
     if (text.startsWith("You're right... I'll talk to Peer the Seer.")) {
@@ -2043,6 +2303,27 @@ module.exports = function registerTheFremennikExilesQuest(api) {
 
     if (BRUNDT_NPC_IDS.has(npcId) && text.startsWith("Leave at once. Do not attempt")) {
       if (stageOf(player) < STAGE_EXILED) setStage(player, STAGE_EXILED);
+      if (Scenes.get(player)?.name === EXILE_SCENE_NAME) event.after = () => endExileCutscene(player);
+      return;
+    }
+
+    // Agnar's first line arrives held, with no continue, while he runs in (ticks 1591-1601).
+    if (text === "Chieftain Brundt!" && Scenes.get(player)?.name === EXILE_SCENE_NAME && !EXILE_AGNAR_HELD.has(player)) {
+      EXILE_AGNAR_HELD.add(player);
+      event.holdTicks = EXILE_AGNAR_HOLD_TICKS;
+      return;
+    }
+
+    // The prison entry ends on Brundt's charge (tick 4157): controls and camera come back as the
+    // stage turns to 100 and Typhor becomes attackable.
+    if (text.startsWith("With me ") && text.includes("Let's kill these foul beasts!")) {
+      if (PRISON_ENTRY_STAGED.has(player)) event.after = () => releasePrisonEntry(player);
+      return;
+    }
+
+    // The aftermath ends on the Jormungand's challenge (tick 4245): the fight phase takes over.
+    if (text.startsWith("You will not defeat us this day!")) {
+      if (TYPHOR_AFTERMATH_STAGED.has(player)) event.after = () => releaseTyphorAftermath(player);
       return;
     }
 
@@ -2304,9 +2585,74 @@ module.exports = function registerTheFremennikExilesQuest(api) {
     return true;
   }
 
+  /** Whether the player still stands in the prison's map square (the landing square, walk included). */
+  function inPrisonSquare(player) {
+    const at = player.getLocation?.();
+    return !!at && at.getZ() === PRISON_LANDING.getZ()
+      && (at.getX() >> 6) === (PRISON_LANDING.getX() >> 6) && (at.getY() >> 6) === (PRISON_LANDING.getY() >> 6);
+  }
+
+  /** Whether the player is alive for a prison-entry step: not dying, and no death task running. */
+  function prisonEntryAlive(player) {
+    return player.isDyingReturn?.() !== true && player.isFinishingDeath?.() !== true
+      && !(player.getHitpoints?.() <= 0);
+  }
+
+  /**
+   * Cancels the staged prison entry: the fade overlay closes, the camera resets and the held
+   * controls come back, so a player who died or teleported away is left where they woke or
+   * landed, held by nothing of the entry.
+   */
+  function cancelPrisonEntry(player) {
+    if (!PRISON_ENTRY_STAGED.delete(player)) return false;
+    if (PRISON_WALK_RUN.delete(player)) player.setRunning?.(true);
+    Scenes.closeFade(player);
+    Scenes.controls(player, false);
+    player.getPacketSender().sendCameraReset();
+    return true;
+  }
+
+  /**
+   * Whether a delayed staged-entry step may still run: the scene's record is still there, the
+   * player is alive, and they are where the step expects them — on the tile the cave was clicked
+   * from before the landing (`from`), or in the prison after it. A step that finds otherwise
+   * cancels the entry (releasing fade, camera and controls) instead of running.
+   */
+  function prisonEntryStepOk(player, from = null) {
+    let ok = PRISON_ENTRY_STAGED.has(player) && prisonEntryAlive(player);
+    if (ok && from) {
+      const at = player.getLocation?.();
+      ok = !at || (at.getX() === from.getX() && at.getY() === from.getY() && at.getZ() === from.getZ());
+    } else if (ok) {
+      ok = inPrisonSquare(player);
+    }
+    if (!ok) cancelPrisonEntry(player);
+    return ok;
+  }
+
   function enterPrison(player) {
     if (stageOf(player) < STAGE_PRISON) setStage(player, STAGE_PRISON);
     TYPHOR_AFTERMATH.delete(player);
+    // The staged entry (ticks 4139-4145): fade out on the click, cutscene controls two ticks on,
+    // landing on the third. A logout inside the fade leaves the player outside the cave at stage
+    // 100, and entering again restages it.
+    const staged = realPlayer(player) && !typhorDead(player) && !PRISON_ENTRY_STAGED.has(player);
+    if (staged) {
+      PRISON_ENTRY_STAGED.add(player);
+      Scenes.fade(player, true);
+      const from = player.getLocation?.()?.clone?.() ?? player.getLocation?.() ?? null;
+      Scenes.later(player, PRISON_ENTRY_CONTROLS_TICKS, () => {
+        if (prisonEntryStepOk(player, from)) Scenes.controls(player, true, true);
+      });
+      Scenes.later(player, PRISON_ENTRY_FADE_TICKS, () => {
+        if (prisonEntryStepOk(player, from)) landInPrison(player, staged);
+      });
+    } else {
+      Scenes.later(player, 0, () => landInPrison(player, staged));
+    }
+  }
+
+  function landInPrison(player, staged) {
     player.moveTo(PRISON_LANDING);
     player.setPositionToFace(PRISON_LANDING_FACING);
     let brundt = null;
@@ -2318,19 +2664,79 @@ module.exports = function registerTheFremennikExilesQuest(api) {
     } else if (!jormungandDead(player)) {
       ensureJormungand(player);
     }
+    if (staged) {
+      player.getPacketSender().sendSong(PRISON_ENTRY_MUSIC);
+      Scenes.later(player, PRISON_ENTRY_CAMERA_TICKS, () => {
+        if (prisonEntryStepOk(player)) Scenes.camera(player, PRISON_ENTRY_CAMERA[0], PRISON_ENTRY_CAMERA[1]);
+      });
+      Scenes.later(player, PRISON_ENTRY_WALK_TICKS, () => {
+        if (!prisonEntryStepOk(player)) return;
+        Scenes.fade(player, false);
+        const sender = player.getPacketSender();
+        sender.sendCameraLookAt(PRISON_ENTRY_LOOK[0], PRISON_ENTRY_LOOK[1], PRISON_ENTRY_LOOK[2], { rate: 1, rate2: 0 });
+      });
+      Scenes.later(player, PRISON_ENTRY_BACKSTOP_TICKS, () => releasePrisonEntry(player));
+    }
     // The recorded walk is one tile a tick, so the player walks rather than runs, as the scene sets it.
     const wasRunning = player.isRunningReturn?.() === true;
     Scenes.later(player, PRISON_ENTRY_WALK_TICKS, () => {
+      if (staged ? !prisonEntryStepOk(player) : (!prisonEntryAlive(player) || !inPrisonSquare(player))) return;
       if (wasRunning) PRISON_WALK_RUN.add(player);
       player.setRunning?.(false);
       player.getMovementQueue().reset();
+      // The scene's own walk runs under the cutscene hold, as live's does (ticks 4145-4152).
+      if (staged) player.getMovementQueue().setBlockMovement(false);
       Scenes.walk(player, PRISON_WALK_TO);
       if (brundt?.isRegistered?.()) Scenes.walk(brundt, [PRISON_BRUNDT.getX(), PRISON_BRUNDT.getY(), 0]);
     });
     Scenes.later(player, PRISON_ENTRY_SCENE_TICKS, () => {
+      if (staged ? !prisonEntryStepOk(player) : (!prisonEntryAlive(player) || !inPrisonSquare(player))) return;
       if (PRISON_WALK_RUN.delete(player)) player.setRunning?.(true);
+      if (staged) player.getMovementQueue().setBlockMovement(true);
       playScene(player, BRUNDT_ISLAND_PRISON, "island-of-stone-brundt-again-after-unlocking-the-door-going-into-jormungand-s-prison");
     });
+  }
+
+  /** The entry cutscene's end (tick 4163): camera and controls back, Typhor's Attack option with them. */
+  function releasePrisonEntry(player) {
+    if (!PRISON_ENTRY_STAGED.delete(player)) return;
+    Scenes.controls(player, false);
+    player.getPacketSender().sendCameraReset();
+  }
+
+  /**
+   * The aftermath rebuild (ticks 4196-4201): fade out as Typhor falls, reopen high over the cast,
+   * then retarget at the bound Jormungand. Released by the Jormungand's last line or his first hit.
+   */
+  function stageTyphorAftermath(player) {
+    if (!realPlayer(player) || TYPHOR_AFTERMATH_STAGED.has(player)) return;
+    TYPHOR_AFTERMATH_STAGED.add(player);
+    Scenes.fade(player, true);
+    Scenes.later(player, 2, () => {
+      if (!TYPHOR_AFTERMATH_STAGED.has(player)) return;
+      if (!fightingInPrison(player)) { releaseTyphorAftermath(player); return; }
+      Scenes.controls(player, true, true);
+      Scenes.camera(player, TYPHOR_AFTERMATH_CAMERA[0], TYPHOR_AFTERMATH_CAMERA[1]);
+    });
+    Scenes.later(player, 3, () => {
+      if (!TYPHOR_AFTERMATH_STAGED.has(player)) return;
+      if (!fightingInPrison(player)) { releaseTyphorAftermath(player); return; }
+      Scenes.fade(player, false);
+    });
+    Scenes.later(player, 14, () => {
+      if (!TYPHOR_AFTERMATH_STAGED.has(player)) return;
+      if (!fightingInPrison(player)) { releaseTyphorAftermath(player); return; }
+      const sender = player.getPacketSender();
+      sender.sendCameraLookAt(TYPHOR_AFTERMATH_LOOK[0], TYPHOR_AFTERMATH_LOOK[1], TYPHOR_AFTERMATH_LOOK[2], { rate: 1, rate2: 0 });
+    });
+    Scenes.later(player, 400, () => releaseTyphorAftermath(player));
+  }
+
+  function releaseTyphorAftermath(player) {
+    if (!TYPHOR_AFTERMATH_STAGED.delete(player)) return;
+    Scenes.controls(player, false);
+    player.getPacketSender().sendCameraReset();
+    Scenes.closeFade(player);
   }
 
   // ==========================================================================
@@ -2569,21 +2975,11 @@ module.exports = function registerTheFremennikExilesQuest(api) {
   // Item interactions
   // ==========================================================================
 
-  function readLetter(event) {
-    const { player } = event;
-    if (letterRead(player)) {
-      player.sendMessage("You have already read the letter.");
-      return false;
+  function readLetter(player) {
+    if (!letterRead(player)) {
+      player.setAttribute(LETTER_READ_ATTRIBUTE, true);
+      player.getPacketSender().sendVarbit(VARBIT_LETTER_READ, 1);
     }
-    player.setAttribute(LETTER_READ_ATTRIBUTE, true);
-    player.getPacketSender().sendVarbit(VARBIT_LETTER_READ, 1);
-    player.sendMessage("You read the unsealed letter.");
-    player.sendMessage("For years we have waited and at last, our time to rise has come. Soon, we will bring terror to the Fremennik Province.");
-    player.sendMessage("Go forth brothers and sisters. Go forth and wreak havoc amongst their people. Once they are distracted, we will tear down the walls that hold our king.");
-    player.sendMessage("We will finally free the Jormungand! The time is ours. They will be unprepared. Their ban on magic shall be their downfall.");
-    player.sendMessage("They have no champion to defend them this time. No V.");
-    player.sendMessage("- Bakuna");
-    return true;
   }
 
   function interactPetRock(event) {
@@ -2658,8 +3054,10 @@ module.exports = function registerTheFremennikExilesQuest(api) {
     if (stageOf(player) === STAGE_TYPHOR_DEAD) {
       // A fight begun before the cutscene finished: Vritra and Bakuna are gone by then (startTyphorAftermath).
       TYPHOR_AFTERMATH.delete(player);
+      releaseTyphorAftermath(player);
       setStage(player, STAGE_JORMUNGAND_PHASE);
     }
+    jormungand.begin(player, tracked(player, "jormungand"));
   }
 
   /**
@@ -2694,12 +3092,25 @@ module.exports = function registerTheFremennikExilesQuest(api) {
 
   /**
    * The recording counts the cutscene from Typhor's death animation (tick 4196), which plays before the death hook
-   * (NPCDeathTask: the death follows the animation by the NPC's death ticks), so its timers start here.
+   * (NPCDeathTask: the death follows the animation by the NPC's death ticks), so its timers start here. It is also
+   * where the market battle hears of its own dead: the death hook fires only for a player's kill, and the allies
+   * and basilisks kill each other.
    */
   function handleNpcDeathAnimation({ npc, npcId }) {
-    if (!TYPHOR_NPC_IDS.has(npcId)) return;
     const player = npc?.getOwner?.();
-    if (!player?.isPlayer?.() || tracked(player, "typhor") !== npc || stageOf(player) < STAGE_PRISON) return;
+    if (!player?.isPlayer?.()) return;
+    if (marketBattle.died(player, npc)) return;
+    if (stageOf(player) < STAGE_PRISON) return;
+    if (JORMUNGAND_NPC_IDS.has(npcId) && tracked(player, "jormungand") === npc) {
+      // Tick 4378 (lines 74997-75008): his death animation stops the specials; silence and the
+      // "Jormungand defeated" jingle, and the fight's track queued back the next tick.
+      jormungand.end(player);
+      player.getPacketSender().sendSong?.(SILENCE_TRACK, SONG_NO_FADES);
+      player.getPacketSender().sendJingle(JORMUNGAND_DEFEATED_JINGLE);
+      Scenes.later(player, 1, () => player.getPacketSender().sendSong?.(REIGN_OF_THE_BASILISK, SONG_NO_FADES));
+      return;
+    }
+    if (!TYPHOR_NPC_IDS.has(npcId) || tracked(player, "typhor") !== npc) return;
     TYPHOR_AFTERMATH.add(player);
     startTyphorAftermath(player);
   }
@@ -2736,12 +3147,8 @@ module.exports = function registerTheFremennikExilesQuest(api) {
       const points = MARKET_MONSTROUS_IDS.has(npcId) ? MONSTROUS_POINTS : BASILISK_POINTS;
       const total = setKillPercent(player, killPercent(player) + points);
       player.sendMessage(`You have defeated ${Math.min(100, Math.floor((total * 100) / BASILISK_TARGET))}% of the basilisks.`);
-      const fight = marketFightOf(player);
-      fight?.foes.delete(event.npc);
       if (total >= BASILISK_TARGET) {
         finishMarketFight(player);
-      } else if (fight && !fight.finished) {
-        Scenes.later(fight.scene, MARKET_REINFORCE_TICKS, () => spawnMarketReinforcement(player));
       }
       return;
     }
@@ -2752,6 +3159,7 @@ module.exports = function registerTheFremennikExilesQuest(api) {
       player.setAttribute(TYPHOR_DEAD_ATTRIBUTE, true);
       setStage(player, STAGE_TYPHOR_DEAD);
       ensureJormungand(player);
+      stageTyphorAftermath(player);
       playScene(player, THE_JORMUNGAND, "island-of-stone-the-jormungand");
       startTyphorAftermath(player); // no-op when his death animation already started it
       TYPHOR_AFTERMATH_TIMED.delete(player);
@@ -2760,7 +3168,7 @@ module.exports = function registerTheFremennikExilesQuest(api) {
 
     if (JORMUNGAND_NPC_IDS.has(npcId)) {
       if (stageOf(player) < STAGE_PRISON) return;
-      JORM_PHASE_STARTED.delete(player);
+      jormungand.end(player);
       player.setAttribute(JORMUNGAND_DEAD_ATTRIBUTE, true);
       syncTracked(player, "jormungand", null);
       setStage(player, STAGE_JORMUNGAND_DEAD);
@@ -2772,6 +3180,7 @@ module.exports = function registerTheFremennikExilesQuest(api) {
   function handleJormungandFinish(player) {
     setStage(player, STAGE_CELEBRATION);
     player.moveTo(LONGHALL_LANDING);
+    playSong(player, BALLAD_OF_THE_BASILISK, SONG_NO_FADES);
   }
 
   /** Captured 73799-73878: frame the longhall while Olaf sings the ballad. */
@@ -2975,11 +3384,7 @@ module.exports = function registerTheFremennikExilesQuest(api) {
       { skillId: Skill.RUNECRAFTING.getIndex(), amount: 30000, label: "Runecraft" },
     ],
     scrollItemId: VS_SHIELD_ITEM,
-    rewardItemLabel: "V's shield",
-    otherRewards: [
-      "Access to the Island of Stone",
-      "Basilisk Knights as a Slayer task",
-    ],
+    rewardItemLabel: "V's Shield", // rsprox 227/1768 tick 4431 (leagues-v): XP, then only the shield
     buildJournal,
     onReward: grantReward,
   });
@@ -3000,10 +3405,24 @@ module.exports = function registerTheFremennikExilesQuest(api) {
   api.onCustomEvent("npc-dialogue:menu", sealMenu);
   api.onCustomEvent("npc-dialogue:choice", handleChoice);
   api.onCustomEvent("npc-dialogue:line", handleLine);
+  // The exile report, prison entry and Typhor aftermath go on only from their lines, so no
+  // click may close one mid-scene. A death drops every staging record, as the logouts do, and
+  // for the prison entry lets go of the fade, camera and controls as well.
+  holdSceneClicks(api, (player) => EXILE_SCENE_PLAYERS.has(player) || PRISON_ENTRY_STAGED.has(player) || TYPHOR_AFTERMATH_STAGED.has(player), (player) => {
+    EXILE_SCENE_PLAYERS.delete(player);
+    cancelPrisonEntry(player);
+    TYPHOR_AFTERMATH_STAGED.delete(player);
+  });
+  // A teleport that lands mid-entry ends it wherever it lands, including after the last step
+  // that checks the place (Brundt's talk at the entry's end), so no camera or click hold is left.
+  api.onCustomEvent("teleport:landed", ({ player } = {}) => { if (player) cancelPrisonEntry(player); });
   api.onObjectInteraction(handleObjectInteraction);
   api.onItemOnObject(handleItemOnObject, { noted: false });
   api.onItemOnItem(handleItemOnItem);
-  api.onItemAction("Unsealed letter", { Read: readLetter });
+  letter = createLetter(api, readLetter);
+  api.onItemAction("Unsealed letter", { Read: (event) => letter.readItem(event) });
+  // Before-phase: an exile's Talk-to is this quest's, ahead of the townsfolk's after-quest talks.
+  api.onBeforeNpcInteraction(talksToTownsfolk);
   api.onItemAction("Pet rock", { Interact: interactPetRock });
   api.onInterfaceActionButton([
     ...LOCK_SLOT_BUTTONS.map((child) => (LOCK_GROUP << 16) | child),
@@ -3013,6 +3432,10 @@ module.exports = function registerTheFremennikExilesQuest(api) {
   api.onNpcDeath(handleNpcDeath);
   api.onNpcDeathAnimation(handleNpcDeathAnimation);
   api.onNpcHitModify(handleJormungandHit);
+  api.onCustomEvent("combat:attack-started", marketBattle.swung);
+  api.onCustomEvent("player:world-input", jormungand.struggleInStone);
+  api.onCanAttack(jormungand.refuseAttackInStone);
+  api.onPlayerDeath(({ player }) => jormungand.end(player));
   api.onPlayerLogin(handleLogin);
   retrieval = require("./Retrieval.TheFremennikExiles")(api, {
     fighting: fightingInPrison,

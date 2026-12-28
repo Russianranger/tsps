@@ -3,6 +3,8 @@ const common = require('./Common.Charting');
 const Stats = require('./DrinkStats.Charting');
 const Travel = require('./DrinkTravel.Charting');
 const Camera = require('../../../interface/CameraShake.plugin');
+const { settleAtShutdown } = require('../../../quests/QuestShutdown');
+const { stopSong } = require('../../../quests/QuestScenes');
 const COOKED_FISH = require('../../data/cooking.json').cookables.filter(row => row.fish).map(row => row.cooked);
 const states = new Map();
 let nextToken = 1;
@@ -11,7 +13,6 @@ const ATMOSPHERE_COMPONENT = 1;
 const FADE_UID = (GAMEFRAME_GROUP << 16) | ATMOSPHERE_COMPONENT;
 const SCRIPT_FADE = 948;
 const LEVEL_99_GRAPHIC = 1388; // level-up celebration spotanim
-const ALONE_AT_SEA_TRACK = 147; // recording 940, tick 8602
 const FADE_GROUP = 174;
 const UNMORPH_UID = 136 << 16;
 const TOXIC_SPEECH_ATTRIBUTE = 'charting:fishtongue-active';
@@ -38,6 +39,9 @@ function end(s) {
 }
 function cleanup({ player }) { for (const s of [...entries(player).values()])
     end(s); }
+/** At a server stop: what the player's scenes still owe for a drink that is gone (`owed`, which pays once). */
+function settle(player) { for (const s of entries(player).values())
+    s.owed?.(); }
 function later(s, ticks, fn) {
     const { TaskManager, CountdownTask } = common.core();
     TaskManager.submit(new CountdownTask(s, ticks, () => { if (!alive(s))
@@ -100,13 +104,14 @@ function morph(s, name) {
     const npc = C.getNpcId(name);
     if (npc === null)
         throw Error('Missing drink transform ' + name);
-    const before = p.getNpcTransformationId(), origin = p.getLocation().clone();
+    const origin = p.getLocation().clone();
     p.setNpcTransformationId(npc);
     p.getUpdateFlag().flag(Flag.APPEARANCE);
     p.getPacketSender().withChatboxOwner(s, () => p.getPacketSender().sendChatboxInterface(136));
     s.cleanup.push(() => {
         if (p.getNpcTransformationId() === npc) {
-            p.setNpcTransformationId(before);
+            // Human: the form there before was another drink's or a ring's, over once this one took its place.
+            p.setNpcTransformationId(-1);
             p.getUpdateFlag().flag(Flag.APPEARANCE);
         }
         p.getPacketSender().closeChatboxFor(s);
@@ -255,9 +260,13 @@ function alcoSol(s) {
     });
     later(s, 23, () => end(s));
 }
+// The night is over with the wake-up lines at +3, or when the scene is cut short before them: the bottle is gone either way.
 function endlessNight(s) {
+    let remembered;
+    s.owed = () => (remembered ??= Stats.night(s.player));
     lock(s);
     fade(s, false, 50);
+    s.cleanup.push(s.owed);
     later(s, 3, () => fadeIn(s, 50));
     later(s, 5, () => end(s));
 }
@@ -276,6 +285,7 @@ function headyBeer(s) {
     fade(s, false, 50);
     s.cleanup.push(() => { if (minimapOff)
         out.sendVarbit(minimap, 0); });
+    s.owed = give;
     s.cleanup.push(give);
     later(s, 1, () => { minimapOff = true; out.sendVarbit(minimap, 2); });
     later(s, 3, give);
@@ -295,7 +305,8 @@ function alone(s) {
     lock(s);
     s.cleanup.push(() => s.player.getPacketSender().closeChatboxFor(s));
     statement(s, 'You close your eyes and sip the drink.');
-    later(s, 11, () => { fade(s, false, 50); s.player.getPacketSender().sendSong(ALONE_AT_SEA_TRACK, { fadeOutDelay: 0, fadeOutSpeed: 50, fadeInDelay: 0, fadeInSpeed: 0 }); });
+    // The silence lasts past the scene, as recorded in Area mode (rsprox 235/00940 ticks 8602 to 9843).
+    later(s, 11, () => { fade(s, false, 50); stopSong(common.api(), s.player, { fadeOutDelay: 0, fadeOutSpeed: 50, fadeInDelay: 0, fadeInSpeed: 0 }); });
     const lines = [[13, 'This moment is just for you.'], [26, 'Enjoy it.'], [41, 'Savour it.'], [58, 'Cast your worries aside.'], [77, 'Take a deep breath.'], [98, 'Take another deep breath.'], [121, 'Just relax, you have nowhere to be.']];
     for (const [at, line] of lines)
         later(s, at, () => statement(s, line));
@@ -365,15 +376,10 @@ function apply(player, spot) {
         // These old recorded loss lines contradict the preserved-cargo safe-docking route.
         if (['slug_balm', 'sea_shandy'].includes(key) && line.startsWith('You abandon your boat')) continue;
         later(s, delay, () => {
-            if (key === 'endless_night' && line.startsWith('You remember spending')) {
-                const request = { player, key: 'throne_of_miscellania', complete: null };
-                common.api().emitCustomEvent('quest:is-complete', request);
-                if (request.complete !== true) {
-                    player.sendMessage("Try as you might, you can't remember what you did. You just know it was bad.");
-                    return;
-                }
-            }
-            player.sendMessage(line);
+            if (key === 'endless_night' && line.startsWith('You remember spending') && !s.owed())
+                player.sendMessage("Try as you might, you can't remember what you did. You just know it was bad.");
+            else
+                player.sendMessage(line);
         });
     }
     if (TRAVEL_KEYS.has(key)) {
@@ -419,6 +425,7 @@ function attach(api) {
     api.onInterfaceActionClick(holdInteraction);
     api.onPlayerLogout(cleanup);
     api.onPlayerBeforeDeath(cleanup);
+    settleAtShutdown(api, settle);
     api.onCustomEvent('sailing:left', leftBoat);
     api.onCustomEvent('sailing:guest-left', leftBoat);
     api.onCustomEvent('sailing:can-order-crew', canOrder);

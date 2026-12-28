@@ -107,6 +107,13 @@ function spellFor(player) {
 function useCharge(player) {
   const { Flag } = core;
   const tome = weaponOf(player);
+  // Content may spare the charge or give some back on top, as for every powered staff (PoweredStaff.js).
+  const consume = { player, itemId: tome.getId(), skip: false, extra: 0, magic: true };
+  api.emitCustomEvent("combat:consume-charge", consume);
+  if (consume.skip) {
+    if (consume.extra > 0) tome.setMetaValue(CHARGES_META_KEY, Math.min(MAX_CHARGES, chargesOf(tome) + consume.extra));
+    return;
+  }
   const left = chargesOf(tome) - 1;
   tome.setMetaValue(CHARGES_META_KEY, Math.max(0, left));
   if (left > 0) return;
@@ -141,13 +148,12 @@ function tomeMethod() {
         player.getCombat().reset();
         return false;
       }
-      // Before the special's energy, a buffed attack or a charge is spent.
       if (refusesPlayer(api, player, target, "Zorya's tome")) {
         player.getCombat().reset();
         return false;
       }
+      // The special's energy or a buffed attack is spent here; the charge goes in finished(), once the hit is rolled.
       // Its built-in spell is the only one it casts, whatever is selected or autocast.
-      useCharge(player);
       startCast(player);
       player.getCombat().setCastSpell(spellFor(player));
       return true;
@@ -175,8 +181,12 @@ function tomeMethod() {
       return ATTACK_RANGE + (character.getFightType?.()?.getStyle?.() === FightStyle.DEFENSIVE ? LONGRANGE_EXTRA : 0);
     }
 
-    /** Keeps attacking: the tome casts on its own, unlike a single manual cast. */
+    /**
+     * The charge goes once the hit is rolled: the last one turns the tome into the uncharged one, which has no special.
+     * Keeps attacking: the tome casts on its own, unlike a single manual cast.
+     */
     finished(character) {
+      useCharge(character.getAsPlayer());
       const combat = character.getCombat();
       combat.setPreviousCast(spellFor(character.getAsPlayer()));
       combat.setCastSpell(null);

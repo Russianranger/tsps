@@ -161,7 +161,7 @@ test("given the recorded player's stuns, bites and damage, the boss attacks on t
 
   // The rumble and the rocks start with the loop's end where there is one, and the damage comes with the roar.
   const heard = (id) => seen.sounds.filter((sound) => sound[1] === id).map(([at]) => at + 8366);
-  assert.deepEqual(heard(7043), [8387, 8412, 8437, 8460, 8494, 8516, 8556, 8569]);
+  assert.deepEqual(heard(7043), [8387, 8412, 8437, 8460, 8494, 8516, 8556, 8569, 8569], "twice as it enrages");
   assert.deepEqual(heard(1678), [8387, 8412, 8437, 8460, 8494, 8515, 8555, 8569]);
   const staying = seen.tiles.filter(({ at, id }) => id >= 2477 && id <= 2480 && at <= ENRAGE - 8366).map(({ at }) => at + 8366);
   assert.deepEqual([...new Set(staying)], heard(1678));
@@ -260,6 +260,18 @@ test("every roar drops a rock on the player's tile that stays, and the rocks tha
   v.hurt = 0;
   v.ticks(1);
   assert.ok(v.hurt >= Data.damage.debris, `hurt ${v.hurt}`);
+});
+
+test("the roar's rock falls on a player at the arena's north and south edges too", async (t) => {
+  const v = await lair(t);
+  v.enter();
+  v.climb();
+  // The recorded fight's shattering rocks reach this north row (rsprox 1703, ticks 8460 and 8569: 2075,6382); no recorded player stood there.
+  for (const [spot, roar] of [[[2075, 6382], 8387], [[2080, 6362], 8412]]) {
+    v.stand(v.at(spot));
+    while (v.now() < roar - 8366 + 7) v.tick();
+    assert.ok(v.rubble().some((tile) => `${tile}` === `${spot}`), `at ${spot}`);
+  }
 });
 
 test("shadow spells always land and stun, melee can't reach, and the pathfinder helps only who stands by it", async (t) => {

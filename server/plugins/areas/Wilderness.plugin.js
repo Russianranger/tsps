@@ -94,8 +94,8 @@ let pluginApi = null;
 
 /**
  * The world flags the client caches in map_flags_cached: this world's PvP bit, plus whatever other
- * plugins add through "world:map-flags" { player, flags } (LeagueMode sets the league-world bit the
- * client's league checks read).
+ * plugins add through "world:map-flags" { player, flags } (LeagueMode and DeadmanMode set the world type
+ * bit the client's league and Deadman checks read).
  */
 function mapFlags(player) {
   const request = { player, flags: hasGlobalWorldTag("pvp") ? MAP_FLAGS_PVP_WORLD : 0 };
@@ -286,14 +286,17 @@ function syncPvpIcons(player, visible) {
 
 // The three overlay bits always move together, so they reconverge together: the block
 // follows PvP ground, the crossed skull follows safe ground, and the level row only exists
-// where a level does.
+// where a level does. "wilderness:overlay" { player, visible, safe, levelRow } lets a world mode whose PvP
+// covers the whole map (Deadman) change them.
 function syncOverlay(player, facts) {
   if (!player) {
     return;
   }
-  syncPvpIcons(player, facts?.pvpOverlay === true);
-  syncSafeBadge(player, facts?.safe === true);
-  syncLevelRow(player, (facts?.level ?? 0) > 0);
+  const shown = { player, visible: facts?.pvpOverlay === true, safe: facts?.safe === true, levelRow: (facts?.level ?? 0) > 0 };
+  pluginApi?.emitCustomEvent("wilderness:overlay", shown);
+  syncPvpIcons(player, shown.visible);
+  syncSafeBadge(player, shown.safe);
+  syncLevelRow(player, shown.levelRow);
 }
 
 // The level text is painted by cache script 388 from the client's own coordinates, so the
@@ -315,6 +318,7 @@ function syncSafeBadge(player, inSafeZone) {
   player.getPacketSender().sendInterfaceDisplayState(PVPW_SAFE_UID, !inSafeZone);
 }
 
+/** Sends inside_wilderness when it changes, then "wilderness:state" { player, inWilderness }, before the overlay is laid out. */
 function syncWildernessState(player, inWilderness) {
   const value = inWilderness ? 1 : 0;
   if (lastWildernessState.get(player) === value) {
@@ -322,6 +326,7 @@ function syncWildernessState(player, inWilderness) {
   }
   lastWildernessState.set(player, value);
   player.getPacketSender().sendVarbit(VARBIT_IN_WILDERNESS, value);
+  pluginApi?.emitCustomEvent("wilderness:state", { player, inWilderness });
 }
 
 function syncPvpLayout(player, facts, force = false) {
@@ -804,6 +809,8 @@ module.exports = {
 
     api.onServerStartup(() => registerWildernessArea(api, state));
     api.onCustomEvent("wilderness:rules", (request) => answerRules(api, state, request));
+    // { player }: what a "wilderness:overlay" listener answers has changed.
+    api.onCustomEvent("wilderness:overlay-changed", ({ player }) => syncOverlay(player, tileFactsOf(player)));
     api.onCustomEvent("item:dropping", markDropGround);
     // A minigame that put its own interface in this slot gives it back.
     api.onCustomEvent("pvp-icons:remount", ({ player }) => mountPvpIcons(player));

@@ -14,7 +14,7 @@ const Choice = require("./Choice.HardcoreWorld");
 
 /** make_over (the character designer) a new account opens with when there's no Tutorial Island. */
 const DESIGNER_INTERFACE = 679;
-/** Ticks after a new account's login to see whether a designer opened (it mounts after the login). */
+/** Ticks after the login to see whether a designer opened (it mounts after the login). */
 const DESIGNER_GRACE_TICKS = 2;
 
 function login({ player, isNewAccount }) {
@@ -29,16 +29,27 @@ function login({ player, isNewAccount }) {
   }
   if (tutorialRuns()) return;
   // Without Tutorial Island the character starts in Death's Office at once (and a relog before it
-  // got there puts it there); a new account designs itself there first, and Death waits for it.
-  if (isNewAccount) {
-    Arrival.holdGreeting(player);
-    Arrival.start(player);
-    Common.later(player, DESIGNER_GRACE_TICKS, () => {
-      if (player.getInterfaceId?.() !== DESIGNER_INTERFACE) Arrival.releaseGreeting(player);
-    });
-    return;
-  }
-  if (Number(player.getAttribute(Common.ARRIVAL_ATTRIBUTE)) === 1) Arrival.start(player);
+  // got there puts it there). A new account designs itself there first, and so does one that logged
+  // out on the display name screen or in its design: Death waits for it.
+  if (!isNewAccount && Number(player.getAttribute(Common.ARRIVAL_ATTRIBUTE)) !== 1) return;
+  Arrival.holdGreeting(player);
+  Arrival.start(player);
+  Common.later(player, DESIGNER_GRACE_TICKS, () => {
+    if (!beingMade(player)) Arrival.releaseGreeting(player);
+  });
+}
+
+/** Still in the character designer, or in what comes before it ("account:creation-pending": the display name screen). */
+function beingMade(player) {
+  if (player.getInterfaceId?.() === DESIGNER_INTERFACE) return true;
+  const creation = { player, pending: false };
+  Common.api().emitCustomEvent("account:creation-pending", creation);
+  return creation.pending;
+}
+
+/** "account:creation-complete": with no designer to follow, Death greets now. */
+function creationComplete({ player }) {
+  if (Common.isHardcore(player) && !beingMade(player)) Arrival.releaseGreeting(player);
 }
 
 /** The new account's character designer closed: Death greets the soul it made. */
@@ -95,6 +106,7 @@ module.exports = function attach(api) {
   api.onCustomEvent("tutorial:completed", tutorialCompleted);
   api.onCustomEvent("welcome-screen:greeting", greeting);
   api.onCustomEvent("interface:closed", designerClosed);
+  api.onCustomEvent("account:creation-complete", creationComplete);
   api.onCustomEvent("ironman:can-open-setup", refuseIronman);
   api.onCustomEvent("ironman:change-mode", refuseIronman);
   api.onCustomEvent("presets:can-use", refusePresets);

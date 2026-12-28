@@ -10,9 +10,9 @@ class Fight {
     this.quest = session.quest === true; // Desert Treasure II's boss (Quest.Leviathan)
     session.awakened = false; // one orb, one attempt (Wiki: Awakener's orb)
     this.stats = Common.data[this.quest ? "questFight" : this.awakened ? "awakened" : "normal"];
-    this.normalKillsAtStart = Common.normalKills(this.player);
     this.tick = 0; this.events = []; this.pendingDamage = new Set(); this.tier = 0; this.shots = 0; this.stuns = 0; this.volleyEpoch = 0;
     this.bites = 0; this.volleyRoars = 0;
+    this.volleyEndsAt = 0; // the last tick of the roar that ends a volley
     this.stunnedUntil = 0; this.special = null; this.nextSpecial = Common.pick(["lightning", "smoke"]);
     this.enraged = false; this.landing = []; this.perfect = true; this.over = false; this.stopped = false;
     this.rewarded = false; this.nextAttack = this.stats.firstAttackTicks ?? Common.data.inferred.firstAttackTicks;
@@ -51,7 +51,7 @@ class Fight {
     if (!this.alive()) return;
     this.hazards.shove();
     Achievements.observe(this);
-    if (!this.enraged && this.boss.getHitpoints() <= this.stats.hitpoints * 0.2) this.enterEnrage();
+    if (this.enrageDue()) this.enterEnrage();
     this.hazards.process();
     if (this.enraged && this.tick >= this.nextEnrageDebris) {
       this.hazards.roar();
@@ -90,17 +90,20 @@ class Fight {
       this.shots = 0;
       const epoch = this.volleyEpoch;
       const current = () => this.alive() && this.volleyEpoch === epoch && !this.enraged && !this.stunnedUntil && !this.special;
+      // On the tick the awakened boss enrages, its one set of rocks is the enrage's (rsprox 1751, tick 13093).
+      const falls = () => current() && !(this.awakened && this.enrageDue());
       // rsprox 227 (00100, 01751, 01703): a looped one-tick volley ends with 10280 the tick after
       // its last orb and roars the tick after that; slower volleys roar one interval after the last.
       // The rocks, shake and rumble start with that 10280 and the damage comes with the roar (the quest's boss,
       // 1703 ticks 8515 and 8555; the awakened, 00100 and 01751, seven of seven; none seen of the ordinary).
+      this.at(pattern.interval, () => { if (current()) this.volleyEndsAt = this.tick + (pattern.looped ? 1 : 0); });
       if (pattern.looped) this.at(pattern.interval, () => {
-        if (!current()) return;
+        if (!falls()) return;
         Common.animate(this.boss, "orbEnd");
         this.quake();
       });
       this.at(pattern.interval + (pattern.looped ? 1 : 0), () => {
-        if (!current()) return;
+        if (!(pattern.looped ? current() : falls())) return;
         this.roar(!pattern.looped); this.tier = Model.nextTier(this.tier, this.quest);
       });
       this.nextAttack += pattern.recoveryTicks;
@@ -181,6 +184,7 @@ class Fight {
     if (!this.canStun()) return false;
     this.stuns++;
     this.volleyEpoch++;
+    if (this.volleyEndsAt > this.tick) this.volleyEndsAt = 0; // its roar is off with the volley
     if (this.quest && this.volley().looped && this.shots) Common.animate(this.boss, "orbEnd"); // rsprox 1703, 8535
     this.stunFace = Model.facing(Common.data.arena.centre, this.hazards.playerTile());
     this.stunHealth = this.boss.getHitpoints();
@@ -219,6 +223,7 @@ class Fight {
     this.special = null;
     this.nextAttack = this.tick + (this.enraged ? this.stats.enrageInterval : this.volley().interval);
   }
+  enrageDue() { return !this.enraged && this.boss.getHitpoints() <= this.stats.hitpoints * 0.2; }
   enterEnrage() {
     this.enraged = true; this.stunnedUntil = 0; this.shots = 0;
     this.endStunPose();
@@ -233,9 +238,22 @@ class Fight {
       this.hazards.spawnPathfinder();
       Common.message(this.player, "@mes_hl_pnk@The Leviathan focuses on you intensely...</col>");
     });
-    this.roar();
+    if (this.awakened) {
+      // The awakened boss roars in the same order as at a volley's end: the hit's roar sound with the loop's end and
+      // the rocks, the roar itself a tick later, the first orb six ticks after the rocks (5 of 5: rsprox 227/01751
+      // ticks 12819 and 13093, 234/00788 23399 and 23663, 234/03285 17983).
+      Common.sound(this.player, "roar", Common.data.sounds.roarDelay);
+      Common.animate(this.boss, "orbEnd");
+      this.quake();
+      this.at(1, () => this.roar(false));
+    } else {
+      // The hit that brings it down to a fifth makes it roar as well, unless a volley is just ending: the sound comes
+      // twice in the ordinary boss's and the quest's (rsprox 226/01703 tick 8569).
+      if (this.tick > this.volleyEndsAt) Common.sound(this.player, "roar", Common.data.sounds.roarDelay);
+      this.roar();
+    }
     this.nextEnrageDebris = this.tick + 8;
-    this.nextAttack = this.tick + 5;
+    this.nextAttack = this.tick + (this.awakened ? 6 : 5);
   }
   afterDamage(taken, rear) {
     if (!this.alive() || !taken || !this.stunnedUntil) return;
@@ -269,7 +287,7 @@ class Fight {
     Common.api.emitCustomEvent("boss-hud:hide", { player: this.player, fade: false, afterTicks: 0 });
   }
   cancelDamage() {
-    for (const hit of this.pendingDamage) hit.setDamage(0);
+    for (const hit of this.pendingDamage) hit.cancel();
     this.pendingDamage.clear();
   }
 }

@@ -51,7 +51,8 @@ before(() => {
     onNpcDialogueCondition: (fn) => { hooks.condition = fn; },
     onItemAction: (name, actions) => { nativeItems.onItemAction(name, actions); for (const [op, fn] of Object.entries(actions)) hooks.items.set(`${name}:${op}`, fn); },
     onItemOnPlayer: (fn) => PluginManager.createApi("SoulWarsBandageNative").onItemOnPlayer(fn),
-    onNpcHitModify: (fn) => { hooks.hit = fn; },
+    onNpcHitModify: (fn) => { const before = hooks.hit; hooks.hit = before ? (event) => { before(event); fn(event); } : fn; },
+    onCombatHitResolved: (fn) => { hooks.resolved = fn; },
     onNpcDeath: (fn) => { (hooks.npcDeath ??= []).push(fn); },
     onItemOnNpc: (fn) => { (hooks.itemOnNpc ??= []).push(fn); },
     onPlayerDeath: (fn) => hooks.death.push(fn),
@@ -169,6 +170,7 @@ function fakePlayer({ combat = 100, total = 1500, at = new Location(2192, 2842, 
         clearHintArrow: () => { p.hint = null; return sender; },
         sendPositionalHint: (tile) => { p.hint = { tile }; return sender; },
         sendEntityHint: (npc) => { p.hint = { npc }; return sender; },
+        sendPlayerOption: (slot, option) => { (p.playerOptions ??= new Map()).set(slot, option); return sender; },
         sendMultiIcon: () => sender, sendInterfaceRemoval: () => sender,
         sendGlobalGraphic: (graphic, tile) => { (p.globalGraphics ??= []).push({ id: graphic.getId(), tile }); return sender; },
       };
@@ -474,6 +476,28 @@ test("a death: no items lost, bones dropped, back in the team's graveyard as a g
   assert.ok(Common.data.graveyards.east.respawn.some(([rx, ry]) => rx === gx && ry === gy), 'the held graveyard');
 });
 
+test("players get \"Attack\" on each other for the length of a game, and lose it while a ghost (rsprox 79, 3277)", () => {
+  const { game, players } = startGame(2);
+  const [a, b] = players;
+  const attack = (p) => [...(p.playerOptions ?? [])].some(([, option]) => option === 'Attack');
+  assert.deepEqual(players.map(attack), [true, true], 'from the start');
+  for (const fn of hooks.death) fn({ player: a, killer: b, handled: false });
+  assert.deepEqual(players.map(attack), [false, true], 'not as a ghost');
+  ticks(17);
+  assert.deepEqual(players.map(attack), [true, true], 'back with the body');
+  for (let i = 0; i < 5; i++) game.scored('red');
+  ticks(2);
+  assert.equal(game.over, true);
+  assert.deepEqual(players.map(attack), [false, false], 'gone with the game');
+});
+
+test('a player moved out of a game loses "Attack"', () => {
+  const { game, players: [a, b] } = startGame(2);
+  const attack = (p) => [...(p.playerOptions ?? [])].some(([, option]) => option === 'Attack');
+  game.left(a);
+  assert.deepEqual([attack(a), attack(b)], [false, true]);
+});
+
 test('a sanctuary lets the living out only; the ghost waits', () => {
   const { game, players } = startGame(2);
   const [a] = players;
@@ -553,6 +577,36 @@ test('the activity bar falls 3 a tick from 18 ticks in; an empty one removes the
   assert.equal(Match.gameOf(a), null);
   assert.equal(a.messages.at(-1), 'You have been removed from the game for inactivity.');
   assert.equal(Supplies.banned(a), true);
+});
+
+test('what refills the activity bar, as recorded: hits by their damage, supplies, a place taken, fragments', () => {
+  const { game, players } = startGame(4);
+  const [a] = players;
+  const enemy = players.find((p) => game.teamOf(p) !== game.teamOf(a)), friend = players.find((p) => p !== a && game.teamOf(p) === game.teamOf(a));
+  const creature = { __soulWars: game };
+  const avatar = [...Avatars.AVATAR_OF].find(([, found]) => found.game === game && found.team === game.teamOf(enemy))[0];
+  avatar.__soulWars = game;
+  const hit = (damage, npc = creature) => hooks.hit({ npc, hit: { getAttacker: () => ({ getAsPlayer: () => a }), getTotalDamage: () => damage, multiplyRolls() {} } });
+  const after = (act) => {
+    game.activity.set(a, 400);
+    act();
+    return game.activity.get(a) - 400; // the drain is the tick's own
+  };
+  for (const [damage, gain] of [[0, 7], [2, 21], [15, 112], [49, 350]]) assert.equal(after(() => hit(damage)), gain, `${damage} on a creature`);
+  for (const [damage, gain] of [[0, 10], [1, 20], [3, 40], [5, 60], [6, 70]]) assert.equal(after(() => hit(damage, avatar)), gain, `${damage} on an avatar`);
+  const onPlayer = (target, damage) => hooks.resolved({ attacker: a, target, hit: { getTotalDamage: () => damage } });
+  assert.equal(after(() => onPlayer(enemy, 4)), 35);
+  assert.equal(after(() => onPlayer(enemy, 0)), 0);
+  assert.equal(after(() => onPlayer(friend, 4)), 0);
+  const sacrifice = () => { a.inventory.add(new core.Item(25201, 2)); hooks.objects.get('Soul Obelisk:Sacrifice-fragments')({ player: a, object: null }); };
+  assert.equal(after(sacrifice), 32);
+  game.control.obelisk.holder = game.teamOf(a);
+  assert.equal(after(sacrifice), 128);
+  assert.equal(after(() => game.active(a, 'supplies')), 75);
+  assert.equal(after(() => game.active(a, 'capture')), 200);
+  hit(7);
+  for (let hits = 0; hits < 40; hits++) hit(7);
+  assert.equal(game.activity.get(a), Common.data.activity.max);
 });
 
 // ------------------------------------------------------------------ the end
@@ -1311,8 +1365,9 @@ test('Soul Wars supplies used on players reach registered handlers', async (t) =
     for (let i = 0; i < 4; i++) {
       World.processCycle++; TaskManager.process(); healer.p.getMovementQueue().process(); TaskManager.processWalkTo(healer.p.getIndex());
     }
-    assert.equal(nativeItemUses.length, before + 1, 'deferred callback reaches the dispatcher');
-    assert.equal(nativeItemUses.at(-1).item, original);
+    // Core drops the use when another item is in the slot by then, even one just like it.
+    assert.equal(nativeItemUses.length, before + (change === 'aid' ? 1 : 0), 'only the selected item reaches the dispatcher');
+    if (change === 'aid') assert.equal(nativeItemUses.at(-1).item, original);
     assert.equal(healer.p.getInventory().getItems()[2], held, 'selected or replacement item survives');
     assert.equal(patient.p.getInventory().getAmount(bones), 0, 'recipient receives nothing');
     patient.p.setAttribute('accept-aid', true);
@@ -1419,7 +1474,7 @@ test('Soul Wars supplies used on players reach registered handlers', async (t) =
   }
   assert.ok(distant, 'a standable distant arena tile exists');
   healer.p.moveTo(distant); healer.p.setNeedsPlacement(false);
-  const original = healer.p.getInventory().getItems()[0], beforeStale = nativeItemUses.length, healerBeforeStale = healer.messages.length;
+  const beforeStale = nativeItemUses.length, healerBeforeStale = healer.messages.length;
   const { TaskType } = require('../dist/game/task/TaskType'); const beforeWalkTasks = new Set(tasks);
   await healer.connection.dispatch([{type:'item_on_player', widgetId:149 << 16, targetIndex:patient.p.getIndex(), itemId:Common.data.items.bandages, slot:0}]);
   World.processCycle++; TaskManager.process(); healer.connection.processTurnPackets();
@@ -1428,14 +1483,12 @@ test('Soul Wars supplies used on players reach registered handlers', async (t) =
     && task.key === healer.p.getIndex() && task.isRunning()), 'native route queued a live walk task');
   const replacement = new core.Item(Common.data.items.bandages, 1);
   healer.p.getInventory().setItem(0, replacement);
-  // Script the arrival; the pending native walk task still invokes its original deferred callback.
+  // Script the arrival; the pending native walk task still runs its callback, which finds another item in the slot.
   healer.p.moveTo(adjacent); healer.p.setNeedsPlacement(false);
   for (let i=0; i<4; i++) {
     World.processCycle++; TaskManager.process(); healer.p.getMovementQueue().process(); TaskManager.processWalkTo(healer.p.getIndex());
   }
-  const stale = nativeItemUses.at(-1);
-  assert.equal(nativeItemUses.length, beforeStale + 1, 'the original deferred interaction reaches the real handler');
-  assert.equal(stale.item, original, 'dispatcher carries its originally selected item');
+  assert.equal(nativeItemUses.length, beforeStale, 'core drops the use of an item that has left its slot');
   assert.equal(healer.p.getInventory().getItems()[0], replacement, 'replacement survives the stale callback');
   assert.equal(patient.p.getHitpoints(), 50, 'stale callback does not heal');
   assert.equal(healer.messages.length, healerBeforeStale, 'stale callback emits no refusal');

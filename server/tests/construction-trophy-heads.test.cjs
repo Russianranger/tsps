@@ -39,7 +39,7 @@ before(async () => {
 after(() => PM.emitServerShutdown({}));
 
 let nextIndex = 1;
-function fixture(t, display = "HEAD_DISPLAY_TEAK", displayId = TEAK_DISPLAY) {
+function fixture(t, display = "HEAD_DISPLAY_TEAK", displayId = TEAK_DISPLAY, level = 99) {
   const channel = { kind: "test", remoteAddress: "127.0.0.1", isOpen: () => true,
     send: () => true, close() {}, onData() {}, onError() {}, onClose() {} };
   const player = new Player(new PlayerSession(channel));
@@ -57,9 +57,9 @@ function fixture(t, display = "HEAD_DISPLAY_TEAK", displayId = TEAK_DISPLAY) {
     }
   });
   player.getSkillManager()
-    .setMaxLevels(core.Skill.CONSTRUCTION, 99, false)
-    .setExperiences(core.Skill.CONSTRUCTION, core.SkillManager.getExperienceForLevel(99), false)
-    .setCurrentLevel(core.Skill.CONSTRUCTION, 99, false)
+    .setMaxLevels(core.Skill.CONSTRUCTION, level, false)
+    .setExperiences(core.Skill.CONSTRUCTION, core.SkillManager.getExperienceForLevel(level), false)
+    .setCurrentLevel(core.Skill.CONSTRUCTION, level, false)
     .setMaxLevels(core.Skill.SLAYER, 99, false)
     .setExperiences(core.Skill.SLAYER, core.SkillManager.getExperienceForLevel(99), false)
     .setCurrentLevel(core.Skill.SLAYER, 99, false);
@@ -144,6 +144,38 @@ test("Mount on a stuffed crawling hand consumes it and shows the head", async (t
   assert.equal(drawn(f), CRAWLING_HAND_TEAK);
   assert.equal(f.player.getSkillManager().getExperience(core.Skill.CONSTRUCTION), construction + 31);
   assert.equal(f.player.getSkillManager().getExperience(core.Skill.SLAYER), slayer + 261);
+});
+
+// Decision approved 2026-11-15: trophy rows are furniture costing planks and nails (a saw-and-hammer build), so the
+// crystal saw's +3 counts for mounting too, and a charge goes only when the boost was needed.
+test("the crystal saw's +3 mounts a stuffed head, spending a charge only when the boost was needed", async (t) => {
+  const I = core.ItemIdentifiers;
+  const { chargesLeft } = require("../plugins/items/CrystalSaw.plugin")._test;
+  const { level } = require("../plugins/skills/construction/Trophies.Construction")._test.byKey.get(0);
+  const mountAt = async (constructionLevel, saw) => {
+    const f = fixture(t, undefined, undefined, constructionLevel);
+    for (const id of [I.HAMMER, saw, STUFFED_CRAWLING_HAND]) f.player.getInventory().add(new core.Item(id), false);
+    await clickTrophies(f);
+    await send(f, { type: "widget_action", widgetId: SIDE_ITEMS, groupId: 911, childId: 0,
+      buttonNum: 1, slot: 2, itemId: STUFFED_CRAWLING_HAND });
+    return { ...f, mounted: drawn(f) === CRAWLING_HAND_TEAK, kept: f.player.getInventory().contains(STUFFED_CRAWLING_HAND) };
+  };
+  const refusal = [`You need a Construction level of ${level} to mount that.`];
+
+  const plain = await mountAt(level - 3, I.SAW);
+  assert.deepEqual([plain.mounted, plain.kept, plain.messages], [false, true, refusal]);
+
+  const boosted = await mountAt(level - 3, I.CRYSTAL_SAW);
+  assert.deepEqual([boosted.mounted, boosted.kept], [true, false], "mounted with the boost");
+  assert.equal(chargesLeft(boosted.player), 27, "the boost was needed: one charge");
+
+  const enough = await mountAt(level, I.CRYSTAL_SAW);
+  assert.deepEqual([enough.mounted, enough.kept], [true, false]);
+  assert.equal(chargesLeft(enough.player), 28, "the level already met it: no charge");
+
+  const short = await mountAt(level - 4, I.CRYSTAL_SAW);
+  assert.deepEqual([short.mounted, short.kept, short.messages], [false, true, refusal], "+3 only");
+  assert.equal(chargesLeft(short.player), 28);
 });
 
 test("an unstuffed head asks for the taxidermist, and another item cannot be mounted (rsprox.net 2626)", async (t) => {
@@ -328,4 +360,131 @@ test("a guest talking to the mounted crawling hand hears the owner's name", asyn
   continueDialogue(guest);
   continueDialogue(guest);
   assert.equal(guest.getDialogueManager().getCurrent()?.getText(), `${f.player.getDisplayName()} must be pretty handy to have slayed that!`);
+});
+
+async function clickRemove(f) {
+  const id = drawn(f);
+  const clickType = core.ObjectDefinition.forId(id).getInteractions().indexOf("Remove") + 1;
+  assert.ok(clickType > 0, `Remove on loc ${id}`);
+  await send(f, { type: "object_option", id, x: f.location.x, y: f.location.y, clickType });
+}
+
+async function choose(f, label) {
+  const pending = core.MultiChatboxPrompt.getPending(f.player);
+  assert.ok(pending, `a menu is pending for ${label}`);
+  const index = pending.options.indexOf(label);
+  assert.notEqual(index, -1, `${label} in ${pending.options.join("|")}`);
+  await f.connection.dispatch([{ type: "dialogue_continue", widgetId: core.MultiChatboxPrompt.OPTIONS_WIDGET_ID, childIndex: index + 1 }]);
+  f.connection.processTurnPackets();
+}
+
+const UPGRADE_BOX = "You could upgrade that display rather than removing it.<br>Alternatively, view the Trophies menu to browse your mounted<br>trophies, and to mount more items.";
+const TOP_TIER_BOX = "Rather than removing the display, you could view the Trophies menu<br>to browse your mounted trophies, and to mount more items.";
+const CONFIRM_BOX = "Your trophy collection will remain safe when you remove the display,<br>but you won't be able to see it again until you build another display.";
+
+test("Remove in building mode: box, the upgradable menu, then Cancel keeps the display (rsprox 2622 tick 344)", async (t) => {
+  const f = fixture(t);
+  f.house.buildingMode = true;
+  await clickRemove(f);
+  assert.equal(f.player.getDialogueManager().getCurrent()?.getText(), UPGRADE_BOX);
+  continueDialogue(f.player);
+  assert.deepEqual(core.MultiChatboxPrompt.getPending(f.player)?.options,
+    ["Remove the display", "Upgrade the display", "View trophies", "Cancel"]);
+  await choose(f, "Cancel");
+  assert.equal(drawn(f), TEAK_DISPLAY, "the display stays");
+});
+
+test("Remove in building mode: the top-tier menu has no Upgrade (rsprox 2622 tick 18)", async (t) => {
+  const f = fixture(t, "HEAD_DISPLAY_GILDED", 56112);
+  f.house.buildingMode = true;
+  await clickRemove(f);
+  assert.equal(f.player.getDialogueManager().getCurrent()?.getText(), TOP_TIER_BOX);
+  continueDialogue(f.player);
+  assert.deepEqual(core.MultiChatboxPrompt.getPending(f.player)?.options,
+    ["Remove the display", "View trophies", "Cancel"]);
+  await choose(f, "Cancel");
+  assert.equal(drawn(f), 56112, "the display stays");
+});
+
+test("Remove, then View trophies opens the Trophies menu", async (t) => {
+  const f = fixture(t);
+  f.house.buildingMode = true;
+  await clickRemove(f);
+  continueDialogue(f.player);
+  await choose(f, "View trophies");
+  assert.equal(f.player.getInterfaceId(), MENU);
+});
+
+test("Remove the display, Proceed takes it out and the mounted trophy stays collected (rsprox 2622 ticks 52-61)", async (t) => {
+  const f = fixture(t);
+  f.player.getInventory().add(new core.Item(STUFFED_CRAWLING_HAND), false);
+  await clickTrophies(f);
+  await send(f, { type: "widget_action", widgetId: SIDE_ITEMS, groupId: 911, childId: 0,
+    buttonNum: 1, slot: 0, itemId: STUFFED_CRAWLING_HAND });
+  assert.equal(drawn(f), CRAWLING_HAND_TEAK);
+  assert.deepEqual(f.player.getAttribute("construction:trophies"), [0]);
+  f.house.buildingMode = true;
+  const animations = [];
+  t.mock.method(f.player, "performAnimation", (animation) => { animations.push(animation.getId()); });
+  await clickRemove(f);
+  continueDialogue(f.player);
+  await choose(f, "Remove the display");
+  assert.equal(f.player.getDialogueManager().getCurrent()?.getText(), CONFIRM_BOX);
+  continueDialogue(f.player);
+  assert.deepEqual(core.MultiChatboxPrompt.getPending(f.player)?.options, ["Proceed", "Cancel"]);
+  await choose(f, "Proceed");
+  assert.ok(animations.includes(3685), `human_throw_away played: ${animations}`);
+  assert.equal(f.house.getFurnitureAt(f.location, CRAWLING_HAND_TEAK, 10), null, "the hotspot is empty");
+  assert.notEqual(drawn(f), CRAWLING_HAND_TEAK, "the mounted head is gone from the display");
+  assert.deepEqual(f.player.getAttribute("construction:trophies"), [0], "the trophy stays collected");
+});
+
+test("Remove the display, Cancel at Proceed keeps the display", async (t) => {
+  const f = fixture(t);
+  f.house.buildingMode = true;
+  await clickRemove(f);
+  continueDialogue(f.player);
+  await choose(f, "Remove the display");
+  continueDialogue(f.player);
+  await choose(f, "Cancel");
+  assert.equal(drawn(f), TEAK_DISPLAY, "the display stays");
+});
+
+test("Remove outside building mode is unchanged from main: nothing opens", async (t) => {
+  const f = fixture(t);
+  f.house.buildingMode = false;
+  await clickRemove(f);
+  assert.equal(f.player.getDialogueManager().getCurrent(), undefined);
+  assert.equal(core.MultiChatboxPrompt.getPending(f.player), null);
+  assert.equal(drawn(f), TEAK_DISPLAY, "the display stays");
+});
+
+test("Remove by a guest is unchanged from main: nothing opens", async (t) => {
+  const f = fixture(t);
+  f.house.buildingMode = true;
+  const channel = { kind: "test", remoteAddress: "127.0.0.1", isOpen: () => true,
+    send: () => true, close() {}, onData() {}, onError() {}, onClose() {} };
+  const { PlayerSession } = require("../dist/net/PlayerSession");
+  const guest = new Player(new PlayerSession(channel));
+  guest.getSession().setPlayer?.(guest);
+  guest.setUsername("trophyguest2");
+  guest.setAttribute("bot-skip-persistence", true);
+  assert.equal(core.World.getPlayers().add(guest), true);
+  guest.setRegistered(true);
+  guest.setNeedsPlacement(false);
+  guest.moveTo(new core.Location(f.location.x, f.location.y + 1, f.location.z));
+  t.after(() => {
+    core.TaskManager.cancelTasks(guest);
+    core.World.getPlayers().remove(guest);
+  });
+  const id = drawn(f);
+  const clickType = core.ObjectDefinition.forId(id).getInteractions().indexOf("Remove") + 1;
+  const object = f.house.furnitureObjects.find((candidate) => candidate.getId() === id);
+  const handled = PM.emitObjectInteraction({ player: guest, object, objectId: id,
+    definition: core.ObjectDefinition.forId(id), clickType,
+    location: { x: f.location.x, y: f.location.y, z: f.location.z }, handled: false });
+  assert.equal(handled, false, "a guest's Remove is not taken over");
+  assert.equal(guest.getDialogueManager().getCurrent(), undefined);
+  assert.equal(core.MultiChatboxPrompt.getPending(guest), null);
+  assert.equal(drawn(f), TEAK_DISPLAY, "the display stays");
 });

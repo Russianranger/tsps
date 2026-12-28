@@ -5,6 +5,7 @@
 // - the Falador guards scene: the trolley used on the statue at capture tick 6513 (= 0), to the trolley loaded at 6672;
 // - the finale: the continue on King Roald's last line at capture tick 7831 (= 0), to the Queen's lines at 8020;
 // - a logout inside either scene puts the player at the scene's exit.
+const { MODES, ownSong } = require('./helpers/own-song.cjs');
 const assert = require('node:assert/strict');
 const { test, before } = require('node:test');
 const path = require('node:path');
@@ -88,7 +89,7 @@ function login(t, [x, y, z]) {
   wrap('sendCameraReset', () => log.push([clock.now, 'camera-reset']));
   wrap('sendSong', (id) => log.push([clock.now, 'song', id]));
   // With the track the jingle goes out after (sendJingle sends the current track first).
-  wrap('sendJingle', (id) => log.push([clock.now, 'jingle', id, p.getSession().getCurrentMusicTrack()]));
+  wrap('sendJingle', (id, lengthMs) => log.push([clock.now, 'jingle', id, lengthMs, p.getSession().getCurrentMusicTrack()]));
   wrap('closeSubInterfaceMount', () => log.push([clock.now, 'fade-close']));
   wrap('sendSoundEffect', (id) => log.push([clock.now, 'sound', id]));
   wrap('sendTypedMessage', (type, text) => log.push([clock.now, 'history', text]));
@@ -262,7 +263,7 @@ test('the Falador guards scene plays on the capture timeline (6513-6657)', (t) =
   assert.equal(p.getPacketSender().getVarbit(varbit('draw_distance_max_override')), 1);
   assert.equal(p.getPacketSender().getVarp(varp('option_areasounds_override')), 56);
   assert.equal(p.getPacketSender().getVarp(varp('areasounds_override')), 1);
-  assert.deepEqual(of(log, 'jingle'), [[3, 26, 147]], 'tranquility cutscene, after silence');
+  assert.deepEqual(of(log, 'jingle'), [[3, 26, 112363, 147]], 'tranquility cutscene, after silence');
   assert.deepEqual(of(log, 'song'), [], 'silence goes out once, with the jingle');
   const guards = cast().map((npc) => [npc.getId(), ...npcAt(npc)]).sort((a, b) => a[0] - b[0]);
   assert.deepEqual(guards, [[BILLY, 2964, 3396], [BOB, 2967, 3396]], 'Billy and Bob at the north gate');
@@ -473,7 +474,7 @@ test('the finale plays in a copy of the garden on the capture timeline (7831-803
   assert.ok(p.getArea() instanceof core.TemplatedInstanceArea, '7834: the copy');
   assert.equal(p.getPacketSender().getVarbit(542), 1);
   assert.equal(p.getPacketSender().getVarbit(6719), 2);
-  assert.deepEqual(of(log, 'jingle'), [[3, 8, 147]], 'farming final cutscene, after silence');
+  assert.deepEqual(of(log, 'jingle'), [[3, 8, 110097, 147]], 'farming final cutscene, after silence');
   assert.deepEqual(of(log, 'song'), []);
   const paths = { player: [[3, ...where().slice(0, 2)]], [KING]: [], [QUEEN]: [] };
   for (const npc of cast()) paths[npc.getId()].push([3, ...npcAt(npc)]);
@@ -583,3 +584,14 @@ test('a logout inside the finale saves the player in the garden and reports the 
   assert.deepEqual(calls.aborted.filter(([who]) => who === p).map(([, logout]) => logout), [true]);
   assert.equal(done.length, 0);
 });
+
+for (const mode of MODES) {
+  test(`both scenes leave the player's own song on in ${mode} mode`, (t) => {
+    for (const [play, jingle] of [[playFalador, 26], [playFinale, 8]]) {
+      const { p, tick } = play(t);
+      const check = ownSong(p, mode);
+      tick(5);
+      check(jingle);
+    }
+  });
+}

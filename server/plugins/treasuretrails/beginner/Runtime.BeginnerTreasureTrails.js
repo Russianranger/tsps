@@ -2,7 +2,7 @@
 
 const { randomUUID } = require("node:crypto");
 const Data = require("./Data.BeginnerTreasureTrails");
-const { playDig } = require("../trails/Dig.TreasureTrails");
+const { attachDig, isDig, playDig } = require("../trails/Dig.TreasureTrails");
 const Dialogue = require("../trails/Dialogue.TreasureTrails");
 const League = require("../trails/LeagueAreas.TreasureTrails");
 const { TIERS, completedAttribute, sharedCompletedCount, trailStarted, stepDone, stepsLine } = require("../trails/Tiers.TreasureTrails");
@@ -236,10 +236,8 @@ function talk(event) {
 }
 
 function dig(event) {
-  if (event.allow === false || !/\bdig\b/i.test(String(event.option)) ||
-      ![core.ItemIdentifiers.SPADE, core.ItemIdentifiers.EASTFLOOR_SPADE].includes(event.itemId)) return;
   const { player } = event;
-  if (!held(player, event.itemId)) return;
+  if (!isDig(core, event, itemId => held(player, itemId))) return;
   const trail = trails(player, true).find(trail => {
     if (trail.step.kind === "map") return distance(location(player), trail.step.location) === 0;
     if (trail.step.kind !== "hotcold") return false;
@@ -248,7 +246,7 @@ function dig(event) {
   });
   if (!trail) return;
   event.allow = false;
-  playDig(core, player);
+  playDig(core, event);
   advance(player, trail);
 }
 
@@ -312,6 +310,25 @@ function playFeelSound(core, player, current) {
   core.Sounds.sendSound(player, new core.Sound(feelSound(current), 1, 0, 0));
 }
 
+// Each Feel gives the client's clue helper what narrows its list of dig spots: here, the last Feel's tile (null, -1, before
+// the first; it outlives its clue), the distance now and at the last Feel of this clue, 0 at its first (rsprox 235/1043
+// ticks 1934-1979, 236/3931 ticks 3736-4010).
+const LAST_FEEL_ATTRIBUTE = "treasure-trails:last-feel";
+const CLUEHELPER_HOTCOLD_UPDATE = 6473;
+const lastFeel = player => player.getAttribute(LAST_FEEL_ATTRIBUTE) ?? -1;
+function sendLastFeel(core, player) {
+  const varp = core.CacheDefinitions.getVarpId("trail_hotcold_last_check_coord");
+  if (varp != null) player.getPacketSender().sendConfig(varp, lastFeel(player));
+}
+function helpHotCold(core, player, current, previous) {
+  const { x, y, z } = location(player);
+  const before = lastFeel(player), here = (z << 28) | (x << 14) | y;
+  player.setAttribute(LAST_FEEL_ATTRIBUTE, here);
+  sendLastFeel(core, player);
+  // On another floor than the dig spot there is no distance to tell.
+  if (Number.isFinite(current)) player.getPacketSender().sendClientScript(CLUEHELPER_HOTCOLD_UPDATE, here, before, current, previous ?? 0);
+}
+
 function feel(event) {
   if (event.itemId !== data().device || !clicked(event, data().device)) return false;
   const trail = trails(event.player, true).find(trail => trail.step.kind === "hotcold");
@@ -321,6 +338,7 @@ function feel(event) {
   const current = distance(location(event.player), target.location);
   event.player.sendMessage(reading(current, trail.state.previous));
   playFeelSound(core, event.player, current);
+  helpHotCold(core, event.player, current, trail.state.previous);
   trail.item.setMetaValue(TRAIL_META, { ...trail.state, previous: current });
   return true;
 }
@@ -331,6 +349,7 @@ function restore({ player }) {
   if (varbit != null) player.getPacketSender().sendVarbit(varbit, count);
   const explore = core.CacheDefinitions.getVarbitId("emote_explore");
   if (explore != null) player.getPacketSender().sendVarbit(explore, count >= 600 ? 1 : 0);
+  sendLastFeel(core, player);
 }
 
 function categoryCount(request) {
@@ -361,13 +380,14 @@ module.exports = function attachBeginnerTreasureTrails(pluginApi) {
   // Beginner trails also run on free worlds, where TreasureTrails never attaches the transcripts.
   Dialogue.attach(api);
   api.persistAttribute(COMPLETED_ATTRIBUTE, 0);
+  api.persistAttribute(LAST_FEEL_ATTRIBUTE, -1);
   for (const tier of TIERS) api.persistAttribute(completedAttribute(tier), 0);
   api.onItemAction("Clue scroll (beginner)", { Read: read, "Check steps": checkSteps });
   api.onCustomEvent("treasure-trails:box-check", canOpenBox);
   api.onCustomEvent("treasure-trails:clue-gained", ({ player }) => { trails(player, true); });
   api.onItemAction("Strange device", { Feel: feel });
   api.onBeforeNpcInteraction(talk);
-  api.onCanUseItem(dig);
+  attachDig(api, dig);
   api.onCustomEvent("player:emote", emote);
   api.onCustomEvent("player:can-emote", canEmote);
   api.onCustomEvent("collection-log:category-count", categoryCount);
@@ -377,4 +397,4 @@ module.exports = function attachBeginnerTreasureTrails(pluginApi) {
   api.onInterfaceActionButton((203 << 16) | 1, close);
 };
 
-Object.assign(module.exports, { TRAIL_META, COMPLETED_ATTRIBUTE, NO_OPEN_STEPS, data, trailLength: length, stateOf, trails, read, checkSteps, advance, canOpenBox, talk, dig, emote, feel, temperature, reading, feelSound, playFeelSound, emoteReady, restore, categoryCount, canEmote });
+Object.assign(module.exports, { TRAIL_META, COMPLETED_ATTRIBUTE, NO_OPEN_STEPS, data, trailLength: length, stateOf, trails, read, checkSteps, advance, canOpenBox, talk, dig, emote, feel, temperature, reading, feelSound, playFeelSound, helpHotCold, emoteReady, restore, categoryCount, canEmote });

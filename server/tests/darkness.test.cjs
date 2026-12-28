@@ -12,6 +12,8 @@ function screen(varbits = new Map()) {
   const sender = {
     varbits,
     sent: [],
+    sounds: [],
+    sendSoundEffect(id, ...rest) { sender.sounds.push([id, ...rest]); return sender; },
     getVarbit: (id) => varbits.get(id) ?? 0,
     sendVarbit(id, value) { varbits.set(id, value); sender.sent.push(["varbit", id, value]); return sender; },
     getSubInterfaceAt: (uid) => mounts.get(uid),
@@ -74,8 +76,10 @@ test("light sources and the darkness timer follow the OSRS Wiki", () => {
     assert.equal(hasLightSource(fakePlayer({ equipment: [id] })), true);
   }
 
-  // Worn lamps only work while equipped.
-  assert.equal(hasLightSource(fakePlayer({ inventory: [I.MINING_HELMET] })), false);
+  // The lit mining helmet lights a dark area carried or worn (Wiki); an abyssal lantern only while held.
+  assert.equal(hasLightSource(fakePlayer({ inventory: [I.MINING_HELMET] })), true);
+  assert.equal(hasLightSource(fakePlayer({ inventory: [I.MINING_HELMET_2] })), false);
+  assert.equal(hasLightSource(fakePlayer({ inventory: [I.ABYSSAL_LANTERN_NORMAL_LOGS_] })), false);
   assert.equal(hasLightSource(fakePlayer({ equipment: [I.MINING_HELMET] })), true);
 
   // Every Kandarin headgear tier lights a dark area worn or carried (issue 8214).
@@ -85,7 +89,7 @@ test("light sources and the darkness timer follow the OSRS Wiki", () => {
   }
   assert.equal(hasLightSource(fakePlayer()), false);
 
-  // 9s warning, 18s swarm, then 1 damage per tick.
+  // 9s warning, 18s swarm, two ticks later 1 damage per tick.
   assert.equal(darknessTickMessage(DARKNESS_WARNING_TICKS - 1), null);
   assert.equal(
     darknessTickMessage(DARKNESS_WARNING_TICKS),
@@ -93,8 +97,8 @@ test("light sources and the darkness timer follow the OSRS Wiki", () => {
   );
   assert.equal(darknessTickMessage(DARKNESS_SWARM_TICKS), "Tiny biting insects swarm all over you!");
   assert.equal(takesDarknessDamage(DARKNESS_WARNING_TICKS), false);
-  assert.equal(takesDarknessDamage(DARKNESS_SWARM_TICKS - 1), false);
-  assert.equal(takesDarknessDamage(DARKNESS_SWARM_TICKS), true);
+  assert.equal(takesDarknessDamage(DARKNESS_SWARM_TICKS + 1), false);
+  assert.equal(takesDarknessDamage(DARKNESS_SWARM_TICKS + 2), true);
 });
 
 test("the caves warn, swarm and damage an unlit player until a light is lit", async () => {
@@ -140,25 +144,37 @@ test("the caves warn, swarm and damage an unlit player until a light is lit", as
   assert.equal(messages.length, 0, "silent for the first 9 seconds");
   assert.equal(damage.length, 0);
 
+  assert.deepEqual(display.sounds, []);
+
   area.process(player); // tick 15
   assert.deepEqual(messages, ["You hear tiny insects skittering over the ground..."]);
+  // insect_swarm (1582) with each line, insect_bites (1581) each tick after the second (rsprox 3199 t10404-10422).
+  const swarm = [1582, 1, 0, 0], bites = [1581, 1, 0, 0];
+  assert.deepEqual(display.sounds, [swarm]);
 
   for (let tick = 15; tick < 29; tick++) area.process(player);
   assert.equal(damage.length, 0, "no damage before 18 seconds");
 
   area.process(player); // tick 30
   assert.equal(messages[1], "Tiny biting insects swarm all over you!");
-  assert.equal(damage.length, 1, "one damage on the swarm tick");
+  assert.deepEqual(display.sounds, [swarm, swarm]);
+  area.process(player);
+  assert.equal(damage.length, 0, "no bite with the line nor a tick after it");
+  assert.deepEqual(display.sounds, [swarm, swarm, bites], "heard a tick before the first bite");
+  area.process(player);
+  assert.equal(damage.length, 1, "the first two ticks after it (rsprox 3199 t10419-10421)");
   area.process(player);
   assert.equal(damage.length, 2, "one damage per tick after");
+  assert.deepEqual(display.sounds, [swarm, swarm, bites, bites, bites]);
 
   inventory.push(I.LIT_CANDLE);
   area.process(player);
   assert.equal(damage.length, 2, "lighting a source stops the damage");
+  assert.equal(display.sounds.length, 5, "and the sounds");
   assert.equal(attributes.get("darkness:no-light-ticks"), undefined);
 
   inventory.length = 0;
-  for (let tick = 0; tick < 30; tick++) area.process(player);
+  for (let tick = 0; tick < 32; tick++) area.process(player);
   assert.ok(damage.length > 2, "timer restarts when the light goes away");
 
   area.postLeave(player);
@@ -285,6 +301,9 @@ test("Mos Le'Harmless Cave requires light unless its own eternal fire is built",
   assert.equal(damage.length,0);
   cave.process(player);
   assert.equal(messages.at(-1),"Tiny biting insects swarm all over you!");
+  cave.process(player);
+  assert.equal(damage.length,0,"the first bite is two ticks after the line");
+  cave.process(player);
   assert.equal(damage.length,1);
   const candle = new core.Item(core.ItemIdentifiers.LIT_CANDLE);
   inventory.push(candle);
@@ -402,8 +421,8 @@ test("the Dorgesh-Kaan South Dungeon bites a real player without a light, not on
   const messages = new Map([[unlit, []], [lit, []]]), damage = new Map([[unlit, []], [lit, []]]);
   for (const player of [unlit, lit]) {
     player.sendMessage = text => messages.get(player).push(text);
-    // No client here to draw the darkness: neither its level nor its overlay is sent.
-    Object.assign(player.getPacketSender(), { sendVarbit() {}, getSubInterfaceAt: undefined });
+    // No client here to draw the darkness or play the insects: no level, overlay or sound is sent.
+    Object.assign(player.getPacketSender(), { sendVarbit() {}, sendSoundEffect() {}, getSubInterfaceAt: undefined });
     const queue = player.getCombat().getHitQueue();
     const add = queue.addPendingDamage.bind(queue);
     queue.addPendingDamage = hits => { damage.get(player).push(...hits); return add(hits); };
@@ -413,10 +432,45 @@ test("the Dorgesh-Kaan South Dungeon bites a real player without a light, not on
 
   assert.equal(attack(unlit), false, "no attacking without a light");
   assert.equal(attack(lit), null);
-  for (let tick = 0; tick < 31; tick++) { dungeon.process(unlit); dungeon.process(lit); }
+  for (let tick = 0; tick < 33; tick++) { dungeon.process(unlit); dungeon.process(lit); }
   assert.deepEqual(messages.get(unlit), ["You hear tiny insects skittering over the ground...", "Tiny biting insects swarm all over you!"]);
-  assert.equal(damage.get(unlit).length, 2, "one damage on the swarm tick and each tick after");
+  assert.equal(damage.get(unlit).length, 2, "one damage two ticks after the swarm line and each tick after");
   assert.deepEqual(messages.get(lit), []);
   assert.equal(damage.get(lit).length, 0, "a lit candle keeps the insects away");
   assert.equal(lit.getAttribute("darkness:no-light-ticks"), undefined);
+});
+
+test("the Sophanem Dungeon is dark (rsprox 3015/3016), and the bank above it is not", async () => {
+  const { CachePipeline } = require("../dist/game/cache/CachePipeline");
+  await CachePipeline.initialize(path.resolve(__dirname, ".."));
+  const { PluginManager } = require("../dist/plugins/PluginManager");
+  const Darkness = require("../plugins/world/Darkness.plugin");
+  const core = PluginManager.getCoreApi(), areas = [];
+  Darkness.register({ core, registerArea: (area) => areas.push(area), onItemDropPolicy() {}, onCanAttack() {}, log() {}, emitCustomEvent() {} });
+  const dungeon = areas.find((area) => area.getName() === "Sophanem Dungeon");
+  assert.ok(dungeon, "the dungeon is registered as dark");
+  // The maze the bank's ladder lands in (2166,4409), the giant scarab's cavern it links to, and the level below.
+  for (const [x, y, z] of [[2112, 4352, 2], [2175, 4415, 2], [2166, 4409, 2], [2297, 4298, 0], [2240, 4351, 0], [2403, 4233, 0], [2431, 4224, 0]]) {
+    assert.equal(Darkness.darkAreaAt(new core.Location(x, y, z))?.name, "Sophanem Dungeon", `${x},${y},${z} is in the dungeon`);
+  }
+  // The bank (2799,5160) and the cellar landing send darkness_level back to 0 in 3015: neither is dark.
+  for (const [x, y, z] of [[2799, 5160, 0], [2765, 5131, 0], [3315, 2796, 0], [2148, 4385, 0], [2176, 4409, 2]]) {
+    assert.equal(Darkness.darkAreaAt(new core.Location(x, y, z)), null, `${x},${y},${z} is outside it`);
+  }
+  const display = screen(), attributes = new Map(), inventory = [], equipment = [];
+  const player = {
+    isPlayer: () => true, getAsPlayer: () => player,
+    getAttribute: (key) => attributes.get(key), setAttribute: (key, value) => attributes.set(key, value),
+    getInventory: () => ({ getItems: () => inventory }), getEquipment: () => ({ getItems: () => equipment }),
+    getPacketSender: () => display, sendMessage() {},
+    getCombat: () => ({ getHitQueue: () => ({ addPendingDamage() {} }) }),
+  };
+  dungeon.process(player);
+  assert.equal(display.getVarbit(278), 3, "no light: darkness_level 3");
+  assert.equal(display.getVarbit(6719), 2, "and the minimap hidden");
+  assert.equal(display.overlay(), 96, "darkness_dark");
+  inventory.push(new core.Item(core.ItemIdentifiers.SAPPHIRE_LANTERN_3));
+  dungeon.process(player);
+  assert.equal(display.getVarbit(278), 1, "a lit sapphire lantern (2), as 3015 keeps it");
+  assert.equal(display.getVarbit(6719), 0, "the minimap back");
 });

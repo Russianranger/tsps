@@ -30,6 +30,7 @@ function setup(pluginPath) {
   };
   const ground = new Map();
   const groundManager = {
+    ownedBy: () => [...ground.values()],
     getGroundItem(username, id, tile) {
       return ground.get(`${username}:${id}:${tile.getX()}:${tile.getY()}`) ?? null;
     },
@@ -49,6 +50,7 @@ function setup(pluginPath) {
   };
   const originalRangedStart = core.RangedCombatMethod.prototype.start;
   core.RangedCombatMethod.prototype.start = function(player) { player.__rangedShots = (player.__rangedShots ?? 0) + 1; };
+  core.RangedCombatMethod.prototype.finished = () => {};
   const world = { getNpcs: () => [], getPlayers: () => [player] };
   const api = new Proxy({
     core,
@@ -122,9 +124,13 @@ function setup(pluginPath) {
     getAutocastSpell: () => null,
     reset() {} };
   const sender = new Proxy({
+    getChatboxGroupId: () => -1,
+    withChatboxOwner: (_owner, present) => present(),
     sendVarbit(id, value) { varbits.set(id, value); return sender; },
     sendConfig(id, value) { configs.set(id, value); return sender; },
     getVarp: (id) => configs.get(id) ?? 0,
+    getChatboxGroupId: () => -1, // no chatbox is ever up here
+    getChatboxOwner: () => undefined,
     closeSubInterface() { return sender; },
     sendInterfaceRemoval() { return sender; },
     sendInterface() { return sender; },
@@ -149,6 +155,7 @@ function setup(pluginPath) {
   const player = {
     getUsername: () => 'rituals-test',
     getIndex: () => 266,
+    getHitpoints: () => 99,
     getAttribute: (key) => attrs.get(key),
     setAttribute(key, value) { attrs.set(key, value); },
     getPacketSender: () => sender,
@@ -164,7 +171,9 @@ function setup(pluginPath) {
       getFreeSlots: () => 28,
       isFull: () => false,
     }),
+    getBanks: () => [],
     getEquipment: () => ({
+      getAmount: (id) => Object.values(equipment).filter((worn) => worn === id).length,
       get: (slot) => {
         const id = slot === core.Equipment.BODY_SLOT ? equipment.body
           : slot === core.Equipment.LEG_SLOT ? equipment.leg
@@ -192,7 +201,8 @@ function setup(pluginPath) {
     getArea: () => area,
     getMovementQueue: () => movement,
     setUntargetable() {},
-    getDialogueManager: () => ({ startDialogues() {}, reset() {}, isActive: () => false }),
+    setPositionToFace() {},
+    getDialogueManager: () => ({ startDialogues() {}, reset() {}, isActive: () => false, getCurrent: () => undefined, getOwner: () => undefined }),
     getFightType: () => ({ getBonusType: () => 0 }),
     getWeapon: () => null,
     getCombat: () => combat,
@@ -205,13 +215,17 @@ function setup(pluginPath) {
     performAnimation() {},
   };
   require('./side-tabs-stand-in.cjs')(player);
+  let talkTile = null;
   const emit = (name, event = {}) => {
-    const payload = { player, pages: quest.key === "tai_bwo_wannai_trio" ? [{ page: quest.name }] : [], ...event };
+    // A talk's events carry its page and the tile it began on, one object for them all, as NpcDialogues sends them.
+    if (!talkTile?.equals(location)) talkTile = location.clone();
+    const talk = name.startsWith('npc-dialogue:') ? { startedOn: talkTile, playing: { page: quest.name } } : {};
+    const payload = { player, ...talk, pages: quest.key === "tai_bwo_wannai_trio" ? [{ page: quest.name }] : [], ...event };
     api.emitCustomEvent(name, payload);
     return payload;
   };
-  const action = (npcId, stepId) => emit('npc-dialogue:action', { npcId, stepId });
-  const line = (npcId, text) => emit('npc-dialogue:line', { npcId, text });
+  const action = (npcId, stepId) => emit('npc-dialogue:action', { npcId, stepId, step: { id: stepId } });
+  const line = (npcId, text) => emit('npc-dialogue:line', { npcId, text, step: { npc: text } });
   const object = (objectId, clickType = 1) => {
     const event = { player, objectId, clickType, location, definition: { getActions: () => ['Clear'] } };
     for (const fn of hooks.objects) fn(event);
@@ -269,6 +283,9 @@ function setup(pluginPath) {
   };
 }
 
+/** The quest's saved bits: Shiratti, then the black, white and grey golems, then the three channels. */
+const SPIRITS_BITS = 'quest.spirits_of_the_elid.bits';
+
 test('Spirits of the Elid follows native varbit stages, spawns/telegrabs its key and clears real channels', () => {
   const h = setup('../plugins/quests/quests/SpiritsOfTheElid.Quest');
   const N = h.core.NpcIdentifiers, O = h.core.ObjectIdentifiers, I = h.core.ItemIdentifiers;
@@ -279,16 +296,7 @@ test('Spirits of the Elid follows native varbit stages, spawns/telegrabs its key
   h.action(N.GHASLOR_THE_ELDER, '4JXIDh');
   assert.equal(h.quest.getStage(h.player), 20);
   assert.equal(h.inventory.get(I.BALLAD), 1);
-  assert.ok(h.ground.has('rituals-test:6792:3432:2928'), 'ancestral key must be on the shrine table');
-  const cupboard = h.hooks.namedNpcs.find((entry) => entry.name === 'Cupboard').actions;
-  const cupboardObject = {
-    getLocation: () => new h.core.Location(3420, 2930, 0), getType: () => 10, getFace: () => 0,
-    getPrivateArea: () => null,
-  };
-  cupboard.Open({ player: h.player, objectId: 10384, object: cupboardObject, handled: false });
-  cupboard.Search({ player: h.player, objectId: 10385, object: cupboardObject, location: new h.core.Location(3420, 2930, 0), handled: false });
-  assert.equal(h.inventory.get(I.TORN_ROBE), 1);
-  assert.equal(h.inventory.get(I.TORN_ROBE_2), 1);
+  // The cupboard, the key and the shoes are in spirits-elid-capture.test.cjs.
   for (const fn of h.hooks.custom.get('magic:telekinetic-grab') ?? []) fn({ player: h.player, itemId: 6792 });
   // The grab leaves 20; live advances to 25 at the rope descent's fade (227/01788 tick 5036), as the lasso-step test checks.
   assert.equal(h.quest.getStage(h.player), 20);
@@ -298,23 +306,25 @@ test('Spirits of the Elid follows native varbit stages, spawns/telegrabs its key
   h.equipment.leg = I.ROBE_OF_ELIDINIS_2;
   h.give(I.ANCESTRAL_KEY, 1);
   h.give(I.BALLAD, 1);
-  h.setLocation(3353, 9543); // the room before the doors: from anywhere else they lead back to the entrance
-  h.emit('door:toggle', { objectId: O.DOOR_250 });
+  h.setLocation(3353, 9543); // the room before the doors
+  const ancestral = h.emit('door:toggle', { objectId: O.DOOR_250 });
   assert.equal(h.quest.getStage(h.player), 27);
-  assert.equal(h.player.getLocation().getX(), 3365, 'through to the golem corridor');
+  assert.ok(!ancestral.handled, 'the Doors plugin opens it and walks the player through');
 
-  for (const golem of [N.WHITE_GOLEM, N.GREY_GOLEM, N.BLACK_GOLEM]) {
-    for (const fn of h.hooks.npcDeaths) fn({ killer: h.player, npcId: golem });
-  }
+  // The fights are in spirits-elid-capture.test.cjs: here all three golems are beaten (black, white and grey).
+  h.attrs.set(SPIRITS_BITS, 0b1110);
   h.give(PICKAXE_ID, 1);
   h.setLocation(3365, 9538);
   h.object(10399);
+  h.runTasks();
   h.setLocation(3378, 9547);
   h.object(10396);
+  h.runTasks();
   h.equipment.weapon = I.MAGIC_SHORTBOW;
   h.equipment.ammo = I.RUNE_ARROW;
   h.setLocation(3375, 9556);
   h.npcInteraction(4763, { npc: h.makeTarget(), clickType: 2 });
+  h.runTasks();
   assert.equal(h.varbits.get(1450), 1);
   assert.equal(h.varbits.get(1449), 1);
   assert.equal(h.varbits.get(1451), 1);
@@ -322,11 +332,10 @@ test('Spirits of the Elid follows native varbit stages, spawns/telegrabs its key
 
   h.emit('door:toggle', { objectId: O.DOOR_248 });
   assert.equal(h.quest.getStage(h.player), 30);
-  h.line(N.NIRRIE, 'throw away a statuette of Elidinis');
+  h.line(N.NIRRIE, "Well that's all very interesting, I wonder what the people of Nardah will think of this.").before();
   assert.equal(h.quest.getStage(h.player), 35);
-  h.line(N.AWUSAH_THE_MAYOR, 'deep crevice in the desert to the west');
+  h.line(N.AWUSAH_THE_MAYOR, 'deep crevice in the desert to the west').before();
   assert.equal(h.quest.getStage(h.player), 40);
-  assert.ok(h.ground.has('rituals-test:6790:3442:2917'), 'Awusah places his shoes');
 
   h.emit('npc-dialogue:choice', { npcId: N.GENIE_3, option: 'Ok I agree to the deal.' });
   assert.equal(h.quest.getStage(h.player), 50);
@@ -380,31 +389,18 @@ test('Spirits of the Elid rejects wrong attack styles and premature statuette us
   assert.equal(h.quest.isComplete(h.player), false);
 });
 
-test('Spirits of the Elid migrates old stages and recovers lost key, robes and shoes', () => {
+test('Spirits of the Elid migrates old stages', () => {
   const legacy = setup('../plugins/quests/quests/SpiritsOfTheElid.Quest');
   legacy.attrs.set('quest.spirits_of_the_elid.stage', 8);
   legacy.login();
   assert.equal(legacy.quest.getStage(legacy.player), 60);
   assert.equal(legacy.quest.isComplete(legacy.player), true);
   assert.equal(legacy.xp.length, 0, 'migration must not replay rewards');
-
-  const h = setup('../plugins/quests/quests/SpiritsOfTheElid.Quest');
-  const I = h.core.ItemIdentifiers;
-  h.login();
-  assert.equal(h.ground.size, 0, 'nothing quest-specific is placed before the quest');
-  h.quest.setStage(h.player, 25);
-  h.login();
-  assert.ok(h.ground.has('rituals-test:6792:3432:2928'), 'lost key is restored on relog');
-  h.quest.setStage(h.player, 40);
-  h.login();
-  assert.ok(h.ground.has('rituals-test:6790:3442:2917'), 'lost shoes are restored on relog');
-  h.give(I.TORN_ROBE, 1);
-  h.inventory.delete(I.TORN_ROBE);
-  const cupboard = h.hooks.namedNpcs.find((entry) => entry.name === 'Cupboard').actions;
-  cupboard.Search({ player: h.player, objectId: 10385,
-    object: { getLocation: () => new h.core.Location(3420, 2930, 0), getType: () => 10, getFace: () => 0, getPrivateArea: () => null },
-    location: new h.core.Location(3420, 2930, 0), handled: false });
-  assert.equal(h.inventory.get(I.TORN_ROBE), 1, 'lost torn robes can be recovered');
+  for (const stage of [0, 25, 40]) {
+    legacy.quest.setStage(legacy.player, stage);
+    legacy.login();
+    assert.equal(legacy.ground.size, 0, "the key and the shoes are the world's, not placed for the player");
+  }
 });
 
 /** The Flamtaer status is sent its numbers every 4 ticks (rsprox ea271680 t21-t125): the player stands in the temple and those ticks pass. */
@@ -418,9 +414,9 @@ function refreshFlamtaer(h) {
   for (let i = 0; i < 5; i++) temple.execute();
 }
 
-/** Runs the building until its first build: the first attempt comes 3 ticks after the click. */
-function firstBuild(h) {
-  for (let i = 0; i < 10 && !h.xp.length; i++) h.tasks.splice(h.tasks.findIndex((task) => task.run), 1)[0].run();
+/** Runs the building until its first build, or its first `builds`: the first attempt comes 3 ticks after the click. */
+function firstBuild(h, builds = 1) {
+  for (let i = 0; i < 10 * builds && h.xp.length < builds; i++) h.tasks.splice(h.tasks.findIndex((task) => task.run), 1)[0].run();
 }
 
 test("Shades of Mort'ton repairs to native 100/20, sanctifies serum and completes once at 85", () => {
@@ -438,8 +434,8 @@ test("Shades of Mort'ton repairs to native 100/20, sanctifies serum and complete
   h.give(I.SWAMP_PASTE, 100);
   h.equipment.hands = I.FLAMTAER_BRACELET;
   const random = Math.random;
-  Math.random = () => 0; // every build roll succeeds
-  const builds = () => h.xp.filter((entry) => entry.skill === h.core.Skill.CRAFTING && entry.amount === 76).length;
+  Math.random = () => 0.7; // every build roll succeeds, and the bracelet helps
+  const builds = () => h.xp.filter((entry) => entry.skill === h.core.Skill.CRAFTING).length;
   try {
     h.object(O.BROKEN_WALL);
     h.object(O.BROKEN_WALL);
@@ -448,7 +444,7 @@ test("Shades of Mort'ton repairs to native 100/20, sanctifies serum and complete
     h.runTasks();
     assert.equal(builds(), 25, 'one build attempt per interval, not one per click');
     assert.equal(h.quest.getStage(h.player), 55);
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 5; i++) {
       h.object(O.BROKEN_WALL);
       h.runTasks();
     }
@@ -456,9 +452,9 @@ test("Shades of Mort'ton repairs to native 100/20, sanctifies serum and complete
     Math.random = random;
   }
   refreshFlamtaer(h);
-  assert.equal(builds(), 100);
-  assert.equal(h.configs.get(343), 100);
-  assert.equal(h.configs.get(344), 6, '20 sets of 800 units less 100 builds of 150');
+  assert.equal(builds(), 150);
+  assert.equal(h.configs.get(343), 100, '5250 units, at 50 for 1%');
+  assert.equal(h.configs.get(344), 71, '20 sets of 800 units less 150 builds of 35');
   assert.equal(h.inventory.get(I.LIMESTONE_BRICK), 0);
   assert.ok(h.configs.get(345) >= 20);
   assert.equal(h.quest.getStage(h.player), 60);
@@ -466,19 +462,22 @@ test("Shades of Mort'ton repairs to native 100/20, sanctifies serum and complete
   h.give(I.TINDERBOX, 1);
   h.itemOnObject(I.TINDERBOX, O.FIRE_ALTAR);
   h.runTasks(3); // the flame takes 3 ticks after the click
-  h.give(I.OLIVE_OIL_4_, 1);
-  h.itemOnObject(I.OLIVE_OIL_4_, O.FLAMING_FIRE_ALTAR);
-  assert.equal(h.quest.getStage(h.player), 65);
-  assert.equal(h.inventory.get(I.SACRED_OIL_4_), 1);
-
-  h.give(I.SERUM_207_4_, 1);
-  h.itemOnObject(I.SERUM_207_4_, O.FLAMING_FIRE_ALTAR);
-  assert.equal(h.inventory.get(I.SERUM_208_4_), 1);
-  assert.ok((h.configs.get(340) & 128) !== 0, 'sanctifying 207 sets made_perm_serum bit 7');
-
   const inventory = new Inventory(h.player);
   h.player.getInventory = () => inventory;
-  const oilSlot = 8, logSlot = 22;
+  const oilSlot = 8, serumSlot = 20, logSlot = 22;
+  inventory.setItem(oilSlot, new h.core.Item(I.OLIVE_OIL_4_, 1));
+  h.itemOnObject(I.OLIVE_OIL_4_, O.FLAMING_FIRE_ALTAR);
+  assert.equal(h.quest.getStage(h.player), 65);
+  assert.equal(inventory.getAmount(I.SACRED_OIL_4_), 1);
+  assert.equal(inventory.forSlot(oilSlot).getId(), I.SACRED_OIL_4_);
+
+  inventory.setItem(serumSlot, new h.core.Item(I.SERUM_207_4_, 1));
+  h.core.World.processCycle += 4; // the flame takes 4 ticks a vial
+  h.itemOnObject(I.SERUM_207_4_, O.FLAMING_FIRE_ALTAR);
+  assert.equal(inventory.getAmount(I.SERUM_208_4_), 1);
+  assert.equal(inventory.forSlot(serumSlot).getId(), I.SERUM_208_4_);
+  assert.ok((h.configs.get(340) & 128) !== 0, 'sanctifying 207 sets made_perm_serum bit 7');
+
   function preparePyreLogs(logId, oilFirst) {
     const oil = new h.core.Item(I.SACRED_OIL_4_, 1);
     const log = new h.core.Item(logId, 1);
@@ -492,6 +491,7 @@ test("Shades of Mort'ton repairs to native 100/20, sanctifies serum and complete
     });
   }
   const xpBefore = h.xp.length;
+  h.core.World.processCycle += 4;
   preparePyreLogs(I.MAGIC_LOGS, true);
   assert.equal(h.quest.getStage(h.player), 70);
   assert.equal(inventory.forSlot(0).getId(), I.MAGIC_PYRE_LOGS, 'output occupies the first free slot');
@@ -506,6 +506,7 @@ test("Shades of Mort'ton repairs to native 100/20, sanctifies serum and complete
     [I.REDWOOD_LOGS, I.REDWOOD_PYRE_LOGS, 4], [I.ROSEWOOD_LOGS, I.ROSEWOOD_PYRE_LOGS, 4],
   ]) {
     const xpAt = h.xp.length;
+    h.core.World.processCycle += 4; // the next pyre logs wait out the last ones' 4 ticks
     preparePyreLogs(logs, false);
     assert.equal(inventory.getAmount(logs), 0, `log ${logs} is used`);
     assert.equal(inventory.getAmount(product), 1, `pyre logs ${product} are made`);
@@ -643,7 +644,7 @@ test("Shades of Mort'ton migrates old saves and restores varp 340", () => {
   assert.equal(restored & 0b1111, 0, 'login does not invent a partial 207 mask');
 });
 
-test("Shades of Mort'ton first repair gives 1% repair and 3% sanctity at once", () => {
+test("Shades of Mort'ton builds give 1% repair for 50 units, and sanctity for what each spends, at once", () => {
   const h = setup('../plugins/quests/quests/ShadesOfMortton.Quest');
   const I = h.core.ItemIdentifiers, O = h.core.ObjectIdentifiers;
   openFlamtaer(h);
@@ -653,22 +654,25 @@ test("Shades of Mort'ton first repair gives 1% repair and 3% sanctity at once", 
   h.give(I.PLANK, 1);
   h.give(I.SWAMP_PASTE, 5);
   const random = Math.random;
-  Math.random = () => 0;
+  Math.random = () => 0.7;
   try {
     h.object(O.BROKEN_WALL);
     firstBuild(h);
+    refreshFlamtaer(h);
+    assert.deepEqual([343, 344, 345].map((varp) => h.configs.get(varp)), [0, 5, 1], 'one set is 800 of the pool, 5.3%, and the build spent 35');
+    firstBuild(h, 2);
   } finally {
     Math.random = random;
   }
   refreshFlamtaer(h);
   assert.equal(h.configs.get(343), 1);
-  assert.equal(h.configs.get(344), 4, 'one set is 800 of the pool, 5.3%, and the build spent 1%');
-  assert.equal(h.configs.get(345), 3);
+  assert.equal(h.configs.get(344), 4);
+  assert.equal(h.configs.get(345), 2);
   h.setLocation(3505, 3314); // stepping away ends the building
   h.runTasks();
   refreshFlamtaer(h);
   assert.equal(h.configs.get(343), 1);
-  assert.equal(h.configs.get(345), 3);
+  assert.equal(h.configs.get(345), 2);
 });
 
 test("Flamtaer bracelet: capture 1846's build lines, then Check and Break (issue 8081)", () => {
@@ -677,10 +681,7 @@ test("Flamtaer bracelet: capture 1846's build lines, then Check and Break (issue
   const CHARGES = 'shades-of-mortton:flamtaer-bracelet-charges';
   h.quest.setStage(h.player, 55);
   h.give(I.HAMMER, 1);
-  // One material set is five builds.
-  h.give(I.LIMESTONE_BRICK, 1);
-  h.give(I.PLANK, 1);
-  h.give(I.SWAMP_PASTE, 5);
+  h.attrs.set('shades-of-mortton:temple-resources', 35 / 150); // five builds of the least, 7 units
   h.equipment.hands = I.FLAMTAER_BRACELET;
   h.attrs.set(CHARGES, 3);
   const spam = [];
@@ -804,15 +805,18 @@ test('Tai Bwo Wannai Trio plays the captured Shaikahan hunt and delays progress 
   assert.equal(h.movement.blocked, true);
   assert.ok(h.spawned.some((npc) => npc.getId() === 4705));
   assert.ok(h.spawned.some((npc) => npc.getId() === 4709));
-  assert.equal(h.spawned.length,2,'only Tamayu and his quarry appear at first');
+  // The arena's birds are there with them (rsprox.com fbeb42e0 t7097: a pelican beside the two hunters), the winning pair is not.
+  assert.deepEqual(h.spawned.map((npc) => npc.getId()).sort((a, b) => a - b), [282, 283, 283, 4705, 4709]);
   h.runTasks(1);
   assert.deepEqual(h.cameras[0], ['move', 2518, 4571, 350, { rate: 232, rate2: 232 }]);
   h.runTasks(24);
   assert.equal(h.attrs.get('quest.tai_bwo_wannai_trio.tamayu'), 2);
   h.runTasks(25);
   assert.equal(h.attrs.get('quest.tai_bwo_wannai_trio.tamayu'), 3);
-  assert.equal(h.player.getLocation().getX(), 2845);
-  assert.equal(h.player.getLocation().getY(), 3046);
+  // Beside the mine, not where the player set off (2845,3046): on one of the five recorded tiles (rsprox.com fbeb42e0 t7122,
+  // ec55f06b t1913, f4b5faa8 t1918, 8c29c761 t17868, ad3d17b3 t21206).
+  const tile = () => [h.player.getLocation().getX(), h.player.getLocation().getY()];
+  assert.ok(['2845,3040', '2842,3042', '2846,3041', '2841,3040', '2843,3048'].includes(tile().join()), tile().join());
   assert.ok(h.cameras.some(([kind]) => kind === 'reset'));
 
   h.attrs.set('quest.tai_bwo_wannai_trio.agility',4);
@@ -826,8 +830,7 @@ test('Tai Bwo Wannai Trio plays the captured Shaikahan hunt and delays progress 
   h.runTasks(31);
   assert.ok(h.songs.includes(190));
   assert.equal(h.attrs.get('quest.tai_bwo_wannai_trio.tamayu'), 4);
-  assert.equal(h.player.getLocation().getX(), 2845);
-  assert.equal(h.player.getLocation().getY(), 3046);
+  assert.deepEqual(tile(), [2848, 3040], 'every recorded win ends here (fbeb42e0 t7253, ec55f06b t2033, f4b5faa8 t2045)');
 });
 
 test('Tai Bwo Wannai Trio hunt interruption cancels the scene without granting progress', () => {
@@ -862,7 +865,7 @@ test('Spirits ranged target validates the real Shoot option and generic ranged a
   assert.equal(NpcDefinition.forId(4763).getActions()[1], 'Shoot');
   const prepare = (h) => {
     h.quest.setStage(h.player, 27);
-    for (const fn of h.hooks.npcDeaths) fn({ killer: h.player, npcId: h.core.NpcIdentifiers.BLACK_GOLEM });
+    h.attrs.set(SPIRITS_BITS, 0b10); // the black golem beaten
     h.setLocation(3375, 9556);
   };
   const shoot = (h, clickType = 2) => h.npcInteraction(4763, { npc: h.makeTarget(), clickType });
@@ -900,15 +903,17 @@ test('Spirits ranged target validates the real Shoot option and generic ranged a
   h.equipment.weapon = h.core.ItemIdentifiers.MAGIC_SHORTBOW;
   h.equipment.ammo = h.core.ItemIdentifiers.RUNE_ARROW;
   event = shoot(h);
+  h.runTasks();
   assert.equal(event.handled, true);
   assert.equal(h.varbits.get(1451), 1);
   assert.equal(h.player.__rangedShots, 1);
-  assert.notEqual(h.player.getLocation().getX(), 3375);
+  assert.equal(h.player.getLocation().getX(), 3375, 'the player stays in the room');
 
   h = setup('../plugins/quests/quests/SpiritsOfTheElid.Quest');
   prepare(h);
   h.equipment.weapon = h.core.ItemIdentifiers.RUNE_KNIFE;
   event = shoot(h);
+  h.runTasks();
   assert.equal(event.handled, true, 'self-ammo thrown weapons use the weapon slot');
   assert.equal(h.varbits.get(1451), 1);
   assert.equal(h.player.__rangedShots, 1);
@@ -947,7 +952,7 @@ test('Spirits lost statuette reaches the recorded Genie recovery and re-trades i
   const raw = require('../data/definitions/npc-dialogues.json')['Spirits of the Elid']
     .variants[variant];
   assert.match(JSON.stringify(raw), /UDr1XL/);
-  h.emit('npc-dialogue:action', { npcId: N.GENIE_3, stepId: 'UDr1XL' });
+  h.action(N.GENIE_3, 'UDr1XL');
   assert.equal(inventory.getAmount(I.SOLE), 0);
   assert.equal(inventory.getAmount(I.STATUETTE_2), 1);
   assert.equal(h.quest.getStage(h.player), 55);
@@ -1020,7 +1025,7 @@ test("Shades: sanctity reaching 100% is reported once, and a build at 100% repor
     a.attrs.set("shades-of-mortton:sanctity-tenths", tenths);
     for (const [id, count] of [[I.HAMMER, 1], [I.LIMESTONE_BRICK, 1], [I.PLANK, 1], [I.SWAMP_PASTE, 5]]) a.give(id, count);
     const random = Math.random;
-    Math.random = () => 0; // the build roll succeeds
+    Math.random = () => 0.7; // the build roll succeeds
     try {
       a.object(O.BROKEN_WALL);
       firstBuild(a);
@@ -1030,8 +1035,8 @@ test("Shades: sanctity reaching 100% is reported once, and a build at 100% repor
     return { sanctity: a.attrs.get("shades-of-mortton:sanctity-tenths"), full, player: a.player };
   };
   const short = build(960);
-  assert.equal(short.sanctity, 990, "a build adds 3%");
-  assert.deepEqual(short.full, [], "99% is not full");
+  assert.equal(short.sanctity, 972.5, "35 units add 1.25%");
+  assert.deepEqual(short.full, [], "97% is not full");
   const crossing = build(990);
   assert.equal(crossing.sanctity, 1000);
   assert.deepEqual(crossing.full, [crossing.player], "reaching 100% reports it once");
@@ -1050,10 +1055,10 @@ test("Shades repair registrations do not seed a new world from player saves", ()
   a.quest.setStage(a.player, 55);
   for (const [id, count] of [[I.HAMMER, 1], [I.LIMESTONE_BRICK, 1], [I.PLANK, 1], [I.SWAMP_PASTE, 5]]) a.give(id, count);
   const random = Math.random;
-  Math.random = () => 0; // the build roll succeeds
+  Math.random = () => 0; // every build roll succeeds, for the least units
   try {
     a.object(O.BROKEN_WALL);
-    firstBuild(a);
+    firstBuild(a, 8);
   } finally {
     Math.random = random;
   }
@@ -1117,9 +1122,9 @@ test("Shades repair fans out between real world players and preserves personal s
     player.setAttribute('bot-skip-persistence', true);
     player.setLocation(new core.Location(3506, 3315, 0));
     const skills = player.getSkillManager();
-    skills.setMaxLevels(core.Skill.CRAFTING, 20, false);
-    skills.setExperience(core.Skill.CRAFTING, core.SkillManager.getExperienceForLevel(20));
-    skills.setCurrentLevel(core.Skill.CRAFTING, 20, false);
+    skills.setMaxLevels(core.Skill.CRAFTING, 84, false);
+    skills.setExperience(core.Skill.CRAFTING, core.SkillManager.getExperienceForLevel(84));
+    skills.setCurrentLevel(core.Skill.CRAFTING, 84, false);
     actors.push(player); // cleanup is installed before the actual onAdd/login
     assert.equal(World.getPlayers().add(player), true);
     assert.equal(World.getPlayers().get(player.getIndex()), player);
@@ -1128,7 +1133,7 @@ test("Shades repair fans out between real world players and preserves personal s
   }
   const a = actor('shadesrepaira'), b = actor('shadesrepairb');
   const random = Math.random;
-  Math.random = () => 0; // every build roll succeeds
+  Math.random = () => 0.82; // every build roll succeeds, and spends 51 units
   t.after(() => { Math.random = random; });
   const atWall = new core.Location(3506, 3315, 0), aside = new core.Location(3506, 3313, 0);
   quest.setStage(a.player, 55);
@@ -1139,7 +1144,7 @@ test("Shades repair fans out between real world players and preserves personal s
   assert.equal(b.configs.get(343), 0, 'both online players start in the same unbuilt world');
   assert.equal(b.configs.get(345), 0, 'sanctity is lost on logout (Wiki), so an old saved value is not restored');
   const inventory = a.player.getInventory();
-  for (const [id, count] of [[I.HAMMER, 1], [I.LIMESTONE_BRICK, 1], [I.PLANK, 1], [I.SWAMP_PASTE, 5]]) {
+  for (const [id, count] of [[I.FLAMTAER_HAMMER, 1], [I.LIMESTONE_BRICK, 1], [I.PLANK, 1], [I.SWAMP_PASTE, 5]]) {
     inventory.add(new core.Item(id, count), true);
     assert.equal(inventory.getAmount(id), count);
   }
@@ -1152,39 +1157,39 @@ test("Shades repair fans out between real world players and preserves personal s
   /** Long enough for the status of everyone at the temple to be sent (every 4 ticks). */
   const refresh = () => { for (let i = 0; i < 5; i++) World.process(); };
   const firstAttempt = () => { for (let i = 0; i < 3; i++) World.process(); };
-  // The first attempt comes 3 ticks after the click: its build takes the set (800 units, 5.3%) and spends 1%.
+  // The first attempt comes 3 ticks after the click: its build takes the set (800 units, 5.3%) and spends a part of it.
   assert.equal(repair(), true, 'registered object handler receives the repair action');
   firstAttempt();
   for (const id of [I.LIMESTONE_BRICK, I.PLANK, I.SWAMP_PASTE]) assert.equal(inventory.getAmount(id), 0);
-  assert.equal(inventory.getAmount(I.HAMMER), 1);
-  assert.equal(resources(a), 4, 'the set became 5.3% resources, 1% of it built');
-  assert.equal(sanctity(a), 3);
+  assert.equal(inventory.getAmount(I.FLAMTAER_HAMMER), 1);
+  assert.equal(resources(a), 4, 'the set became 5.3% resources');
+  assert.equal(sanctity(a), 1);
   assert.equal(b.configs.get(345), 0, 'observer sanctity is not the contributor sanctity');
   assert.equal(quest.getStage(b.player), 55, 'observation grants no quest progress');
   a.player.setLocation(aside); // stepping away ends the build loop
   refresh();
   assert.equal(a.configs.get(344), 4);
   assert.equal(b.configs.get(343), 1, 'online observer receives the shared percentage');
-  assert.equal(a.configs.get(345), 3, 'only the contributor gains sanctity');
+  assert.equal(a.configs.get(345), 1, 'only the contributor gains sanctity');
   assert.equal(a.configs.get(343), 1, 'nobody is building any more');
   assert.equal(b.configs.get(345), 0);
 
   const peerInventory = b.player.getInventory();
-  for (const [id, count] of [[I.HAMMER, 1], [I.LIMESTONE_BRICK, 1], [I.PLANK, 1], [I.SWAMP_PASTE, 5]]) {
+  for (const [id, count] of [[I.FLAMTAER_HAMMER, 1], [I.LIMESTONE_BRICK, 1], [I.PLANK, 1], [I.SWAMP_PASTE, 5]]) {
     peerInventory.add(new core.Item(id, count), true);
     assert.equal(peerInventory.getAmount(id), count);
   }
   assert.equal(repair(b.player), true, 'the peer contributes through the same registered handler');
   firstAttempt();
   for (const id of [I.LIMESTONE_BRICK, I.PLANK, I.SWAMP_PASTE]) assert.equal(peerInventory.getAmount(id), 0);
-  assert.equal(peerInventory.getAmount(I.HAMMER), 1);
+  assert.equal(peerInventory.getAmount(I.FLAMTAER_HAMMER), 1);
   b.player.setLocation(aside);
-  assert.equal(sanctity(b), 3);
+  assert.equal(sanctity(b), 1);
   refresh();
   assert.equal(a.configs.get(343), 2);
   assert.equal(b.configs.get(343), 2, 'both contributions accumulate in the same world');
-  assert.equal(a.configs.get(345), 3);
-  assert.equal(b.configs.get(345), 3);
+  assert.equal(a.configs.get(345), 1);
+  assert.equal(b.configs.get(345), 1);
 
   assert.equal(World.getPlayers().removes(b.player), true);
   a.player.setLocation(atWall);
@@ -1193,7 +1198,7 @@ test("Shades repair fans out between real world players and preserves personal s
   a.player.setLocation(aside);
   refresh();
   assert.equal(a.configs.get(343), 3);
-  assert.equal(a.configs.get(344), 3);
+  assert.equal(a.configs.get(344), 4);
   assert.equal(b.configs.get(343), 2, 'offline observers do not receive fan-out');
   assert.equal(World.getPlayers().add(b.player), true);
   b.player.needsPlacement = false;
@@ -1228,27 +1233,24 @@ test('Spirits dungeon doors and cleared channels leave a route back outside', ()
   const O = h.core.ObjectIdentifiers, I = h.core.ItemIdentifiers;
   const at = () => [h.player.getLocation().getX(), h.player.getLocation().getY(), h.player.getLocation().getZ()];
   h.quest.setStage(h.player, 27);
-  h.setLocation(3370, 9553);
-  h.emit('door:toggle', { objectId: O.DOOR_245 });
-  const black = h.spawned.find((npc) => npc.getId() === h.core.NpcIdentifiers.BLACK_GOLEM);
-  assert.ok(black, 'the north-eastern door creates its guardian');
-  assert.deepEqual([black.def.x, black.def.y, black.def.z], [3371, 9553, 0], 'the guardian stays on the reachable corridor side');
   h.equipment.body = I.ROBE_OF_ELIDINIS;
   h.equipment.leg = I.ROBE_OF_ELIDINIS_2;
   h.give(I.ANCESTRAL_KEY, 1);
   h.give(I.BALLAD, 1);
 
-  h.setLocation(3349, 9536);
-  h.emit('door:toggle', { objectId: O.DOOR_250 });
-  assert.deepEqual(at(), [3365, 9544, 0], 'enter the corridor through the ancestral doors');
-  h.emit('door:toggle', { objectId: O.DOOR_250 });
-  assert.deepEqual(at(), [3349, 9536, 0], 'the inner side returns to the entrance');
+  // The Doors plugin walks the player through (spirits-elid-capture.test.cjs); the quest only says who may pass.
+  for (const from of [[3353, 9543], [3353, 9545]]) {
+    h.setLocation(...from);
+    assert.ok(!h.emit('door:toggle', { objectId: O.DOOR_250 }).handled, `the ancestral doors open from ${from}`);
+  }
 
-  for (const fn of h.hooks.npcDeaths) fn({ killer: h.player, npcId: h.core.NpcIdentifiers.WHITE_GOLEM });
+  h.attrs.set(SPIRITS_BITS, 0b100); // the white golem beaten
   h.setLocation(3365, 9538);
   h.object(10399);
+  h.runTasks();
   assert.equal(h.varbits.get(1450), 1);
-  assert.deepEqual(at(), [3365, 9544, 0], 'clearing the southern channel returns outside its own door');
+  assert.deepEqual(at(), [3365, 9538, 0], 'clearing the southern channel leaves the player in its room');
+  assert.ok(!h.emit('door:toggle', { objectId: O.DOOR_246 }).handled, 'whose door opens from inside');
   for (const fn of h.hooks.objects) fn({
     player: h.player, objectId: O.CAVE_EXIT_18, clickType: 1,
     definition: { getActions: () => ['Leave'] }, location: h.player.getLocation(),

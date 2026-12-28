@@ -4,11 +4,12 @@
 // Topic: Scene
 
 const { DEFAULT_RADIUS, MAX_SCAN_RADIUS, chunk, clientWorld, hasOption, pickByName, templateTile, track, unpackChunk } = require("../../runtime/Sdk.PlayerSdk").shared;
+const { sceneObjects } = require("../mirror/ClientWorld.PlayerSdk");
 const { ClientQueries, handles, players } = require("../../runtime/Queries.PlayerSdk").shared;
 
 // Installed on PlayerSDK by Sdk.PlayerSdk.js, which holds the class, its state and its shared helpers.
 class SdkReadScene {
-  /** NPCs the player can see within `radius` tiles: index, id, shownId (the form a multi-NPC is drawn in), name, position, options, health. */
+  /** NPCs the player can see within `radius` tiles: index, id, shownId (the form a multi-NPC is drawn in), name, position, options, health, the bars over it (`bars`: id, percent; a boss's countdown is one). */
   getNearbyNpcs({ radius = DEFAULT_RADIUS } = {}) {
     const p = this.player();
     return this._withDistance(p, clientWorld(this.core, p, radius).npcs);
@@ -43,7 +44,8 @@ class SdkReadScene {
 
   /** The map object with this id on this tile, or null. */
   getNearbyLoc(x, y, id) {
-    return this.getNearbyLocs({ radius: MAX_SCAN_RADIUS }).find((loc) => loc.x === x && loc.y === y && (id === undefined || loc.id === id)) ?? null;
+    const p = this.player();
+    return this._withDistance(p, sceneObjects(this.core, p, MAX_SCAN_RADIUS, { x, y })).find((loc) => id === undefined || loc.id === id) ?? null;
   }
 
   /** A loc by name; `withOption` (rs-sdk's name) or `option` keeps only locs offering it. */
@@ -113,7 +115,7 @@ class SdkReadScene {
     return track(this.player(), this.core.World).hint;
   }
 
-  /** Projectiles sent to this client, newest last; `sinceTick` keeps the recent ones. */
+  /** Projectiles sent to this client, newest last: id, from, to, `speed` (the client cycles, 30 a tick, from `tick` to its landing) and `target`, who it flies at (`index`, `player`: a player or an NPC), or null for a tile. `sinceTick` keeps the recent ones. */
   getProjectiles({ sinceTick = this.tick() - 10 } = {}) {
     return track(this.player(), this.core.World).projectiles.filter((entry) => entry.tick >= sinceTick);
   }

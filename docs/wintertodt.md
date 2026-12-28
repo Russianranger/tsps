@@ -202,6 +202,7 @@ Lighting, fixing and feeding all take 3 ticks. A player who stands there starts 
 **Kindling** (knife on a root):
 - One every 4 ticks with anim 1248, 0.6x Fletching level XP, and "You carefully fletch the root into a bundle of kindling." on the spam channel (capture).
 - Refused in the safe area: "Your hands are too cold to fletch here - move closer to the braziers.".
+- Raging Echoes' Echo axe, set to fletch, makes the kindling as each root is chopped, without a knife ([leagues.md](https://github.com/RSPSApp/tsps/blob/main/server/docs/leagues.md), Lumberjack).
 
 **Sprouting Roots** (29315, Pick):
 - A bruma herb every 3 ticks with anim 2282, synth 2581 and "You pick a bruma herb." on the spam channel (rsprox captures, recordings 3254 and 3262).
@@ -253,13 +254,13 @@ The hitsplat (75 to yourself, 76 to others) displays `max(1, floor((warmthLoss +
 
 **Below 10%:** a worn ring of life activates, as it does at 10% Hitpoints (Wiki,
 [Wintertodt](https://oldschool.runescape.wiki/w/Wintertodt): "A ring of life will activate if warmth drops
-below 10%."). `Warmth.hurt` asks the RingOfLife plugin through `ring-of-life:activate`; it destroys the ring,
-teleports the wearer to their respawn point (leaving the prison, so the round's points are lost) and sends
+below 10%."). `Warmth.hurt` asks the RingOfLife plugin through `ring-of-life:activate`; it teleports the wearer to
+their respawn point (leaving the prison, so the round's points are lost), and as they land destroys the ring and sends
 "Your ring of life saves you and is destroyed in the process." Tele Block still stops it. Exactly 10% does not
 activate it, and a hit that takes warmth to 0 is the death below. The Wiki does not say whether warmth is
 restored on activation; the meter resets on leaving the prison. No capture shows it at the Wintertodt, so the message
-and teleport are the ring's ordinary ones; the message's wording is recorded (an ordinary save,
-`rsprox_transcripts/224/01503.txt:11757`). A worn Defence cape takes the same path as in combat; the Wiki's Wintertodt page does not mention it. The phoenix necklace's warmth restore is not implemented here.
+and teleport are the ring's ordinary ones, both recorded (a locator orb's damage,
+`rsprox_transcripts/224/01503.txt:11757`, a normal world). A worn Defence cape takes the same path as in combat; the Wiki's Wintertodt page does not mention it. The phoenix necklace's warmth restore is not implemented here.
 
 **At 0:** "<col=ef1020>The cold of the Wintertodt has overcome you!" and a hit for all your hitpoints (capture). It is an ordinary, unsafe death.
 

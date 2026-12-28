@@ -53,7 +53,7 @@ function player(t, name, stage, at = { x: 3483, y: 9832, z: 0 }) {
   p.setAttribute(STAGE_KEY, stage);
   p.setAttribute(VARS_ATTRIBUTE, impliedVarbits(stage));
   p.setAttribute(SAVE_VERSION_ATTRIBUTE, 2);
-  const seen = { messages: [], texts: [], boxText: null, chatbox: [], items: [], varbits: [], anims: [], gfx: [], sounds: [], interfaces: [] };
+  const seen = { messages: [], texts: [], boxText: null, chatbox: [], items: [], varbits: [], anims: [], gfx: [], sounds: [], interfaces: [], models: [], positions: [] };
   const sender = p.getPacketSender();
   for (const [varbit, value] of Object.entries(impliedVarbits(stage))) sender.sendVarbit(Number(varbit), value);
   const send = p.sendMessage.bind(p);
@@ -65,7 +65,8 @@ function player(t, name, stage, at = { x: 3483, y: 9832, z: 0 }) {
   for (const [method, record] of [
     ["sendString", (text, id) => { seen.texts.push(String(text)); if (id === BOX_TEXT) seen.boxText = String(text); }],
     ["sendChatboxInterface", (group) => seen.chatbox.push(group)],
-    ["sendItemOnInterfaces", (id, item) => seen.items.push(item)],
+    ["sendItemOnInterfaces", (id, item, zoom) => { seen.items.push(item); seen.models.push([id, item, zoom]); }],
+    ["sendInterfacePosition", (...args) => seen.positions.push(args)],
     ["sendVarbit", (id, value) => seen.varbits.push([id, value])],
     ["sendSoundEffect", (id) => seen.sounds.push(id)],
     ["sendInterface", (id) => seen.interfaces.push(id)],
@@ -159,6 +160,15 @@ test("a hammer on the tomb boards: three ticks of building, then varbit 1983 and
   assert.equal(seen.boxText, "You manage to break up the boards using a hammer.");
   assert.equal(stageOf(p), STAGE.BOOK_READ, "varbit 1990 does not change");
   assert.equal(ObjectDefinition.forPlayer(12772, p), null, "the boards are gone for this player");
+});
+
+test("an Imcando hammer breaks the boards too", (t) => {
+  const { p, seen } = player(t, "rodimcando", STAGE.BOOK_READ);
+  p.getInventory().setItem(5, new core.Item(I().IMCANDO_HAMMER, 1));
+  assert.equal(itemOnObject(p, I().IMCANDO_HAMMER, 12772, [3483, 9832, 0]), true);
+  ticks(3);
+  assert.equal(quests(p)[VARBIT.TOMB_BOARDS], 1);
+  assert.deepEqual(seen.items, [I().IMCANDO_HAMMER], "the box shows the hammer used");
 });
 
 test("the boards stay before the book is read", (t) => {
@@ -285,7 +295,7 @@ test("Veliaf at 400 sees an unenchanted rod", (t) => {
   assert.ok(seen.texts.some((text) => text.startsWith("Hmm, well it certainly looks very authentic. But there doesn't")), seen.texts.join(" | "));
 });
 
-test("the hand-in: the rod and 430 at its box, the rewards on the continue after 'Well...', then Darkness of Hallowvale", (t) => {
+test("the hand-in: the rod and 430 at its box, the rewards on the continue after 'Well...'", (t) => {
   const { p, seen } = player(t, "rodhandin", STAGE.ROD_BLESSED, { x: 3494, y: 9630, z: 0 });
   p.getInventory().setItem(7, new core.Item(I().ROD_OF_IVANDIS_10_, 1));
   const points = Number(p.getAttribute("quest.points")) || 0;
@@ -316,9 +326,10 @@ test("the hand-in: the rod and 430 at its box, the rewards on the continue after
   assert.ok(seen.messages.some((text) => text.startsWith("Congratulations, you've completed a quest")));
   ticks(2);
   assert.ok(seen.interfaces.includes(153), "the scroll");
-  const before = seen.texts.length;
-  PM.emitInterfaceActionClick({ player: p, buttonId: (153 << 16) | 16, action: 1, handled: false });
-  assert.ok(seen.texts.slice(before).includes("So what now?"), seen.texts.slice(before).join(" | "));
+  const model = (153 << 16) | 5; // rsprox.com f46dc501 t8400
+  assert.deepEqual(seen.models.findLast(([id]) => id === model), [model, I().ROD_OF_IVANDIS_10_, 400]);
+  assert.deepEqual(seen.positions.at(-1), [model, 78, 128]);
+  // What follows its close is in-aid-of-the-myreque-edges.test.cjs, with the client's packets.
 });
 
 test("a wielded rod is not taken", (t) => {

@@ -115,6 +115,10 @@ module.exports = function registerSeaSlugQuest(api) {
   };
   const SWAMP_PASTE_GIVEN_STEP_ID = "rSdV8b"; // "You give Holgart the swamp paste."
   const BOAT_REPAIR_ACTION_ID = "YlJKOo"; // "Cutscene starts, focusing on Holgart fixing the boat."
+  // The same step in the talk of a player who comes back ("Did you manage to make some swamp paste?"). That talk has no
+  // hand-over message, and its two conditions say swamp tar where he asks for the paste.
+  const RETURN_REPAIR_ACTION_ID = "9PPZhe";
+  const RETURN_WITHOUT_PASTE = "3Vzp8j", RETURN_WITH_PASTE = "OtijM_";
   const UNLIT_TORCH_RECEIVE_IDS = new Set(["G6lOss", "o9pnQL"]);
   const UNLIT_TORCH_DROP_ACTION_ID = "ab-u4V"; // full bag: "The unlit torch is dropped to the ground."
   // "Bailey gives you a torch.": an item box with the unlit torch, the torch after it (capture tick 248).
@@ -231,9 +235,7 @@ module.exports = function registerSeaSlugQuest(api) {
       return "talking-to-holgart";
     }
     if (stage === STAGE_NEEDS_SWAMP_PASTE) {
-      return held(player, SWAMP_PASTE_ITEM_ID)
-        ? "talking-to-holgart"
-        : "talking-to-holgart-talking-to-holgart-again";
+      return "talking-to-holgart-talking-to-holgart-again";
     }
     // From the repair on, his words follow where he is, as the transcript's sections do
     // (Witchaven, the Fishing Platform, the shipwreck island): each one rows from there.
@@ -316,7 +318,9 @@ module.exports = function registerSeaSlugQuest(api) {
     return null;
   }
 
-  function answerCondition({ player, text }) {
+  function answerCondition({ player, text, stepId }) {
+    if (stepId === RETURN_WITHOUT_PASTE) return !held(player, SWAMP_PASTE_ITEM_ID);
+    if (stepId === RETURN_WITH_PASTE) return held(player, SWAMP_PASTE_ITEM_ID);
     const value = String(text).toLowerCase();
     const inventory = player.getInventory();
     const firemaking = player.getSkillManager().getCurrentLevel(Skill.FIREMAKING);
@@ -562,7 +566,8 @@ module.exports = function registerSeaSlugQuest(api) {
       handSwampPaste(player);
       return;
     }
-    if (stepId === BOAT_REPAIR_ACTION_ID && HOLGART_NPC_IDS.has(npcId)) {
+    if ((stepId === BOAT_REPAIR_ACTION_ID || stepId === RETURN_REPAIR_ACTION_ID) && HOLGART_NPC_IDS.has(npcId)) {
+      if (stepId === RETURN_REPAIR_ACTION_ID) handSwampPaste(player);
       // The overhead lines after it belong to the cutscene; the conversation ends here.
       event.handled = true;
       event.end = true;
@@ -587,7 +592,7 @@ module.exports = function registerSeaSlugQuest(api) {
     }
   }
 
-  /** "You give Holgart the swamp paste.": the paste goes and the boat is mended (1 or 2 -> 3). */
+  /** "You give Holgart the swamp paste.", or the repair in the return talk: the paste goes and the boat is mended (1 or 2 -> 3). */
   function handSwampPaste(player) {
     if (quest.getStage(player) >= STAGE_BOAT_REPAIRED || !held(player, SWAMP_PASTE_ITEM_ID)) return;
     player.getInventory().deleteNumber(SWAMP_PASTE_ITEM_ID, 1);
@@ -643,8 +648,9 @@ module.exports = function registerSeaSlugQuest(api) {
   function handleGlassOnSticks(event) {
     const { player } = event;
     const inventory = player.getInventory();
-    inventory.deleteNumber(ItemIdentifiers.DAMP_STICKS, 1);
-    inventory.adds(DRY_STICKS_ITEM_ID, 1);
+    const slot = event.usedItemId === ItemIdentifiers.DAMP_STICKS ? event.usedItemSlot : event.usedWithItemSlot;
+    if (inventory.get(slot)?.getId() !== ItemIdentifiers.DAMP_STICKS) return;
+    inventory.setItem(slot, new api.core.Item(DRY_STICKS_ITEM_ID, 1)).refreshItems();
     player.performAnimation?.(new Animation(DRYING_SEQ, DRYING_DELAY));
     player.performGraphic?.(Graphic.delayed(DRYING_GRAPHIC, DRYING_DELAY));
     player.getPacketSender().sendSound(DRYING_SOUND, 1, DRYING_DELAY);
@@ -677,7 +683,8 @@ module.exports = function registerSeaSlugQuest(api) {
       return;
     }
     player.sendMessage("You rub together the dry sticks and the sticks catch alight.");
-    if (!held(player, UNLIT_TORCH_ITEM_ID)) {
+    const torchSlot = inventory.getSlotForItemId(UNLIT_TORCH_ITEM_ID);
+    if (torchSlot < 0) {
       // The transcript's no-torch branch dies out; keep the sticks so the player
       // can still light the torch after Bailey replaces it.
       player.sendMessage("The sticks smoke momentarily then die out.");
@@ -687,8 +694,7 @@ module.exports = function registerSeaSlugQuest(api) {
     // The dry sticks stay in the pack: only the torch changes (capture tick 297).
     player.sendMessage("You place the smoulding twigs to your torch.");
     player.sendMessage("Your torch lights.");
-    inventory.deleteNumber(UNLIT_TORCH_ITEM_ID, 1);
-    inventory.adds(LIT_TORCH_ITEM_ID, 1);
+    inventory.setItem(torchSlot, new api.core.Item(LIT_TORCH_ITEM_ID, 1)).refreshItems();
     player.getPacketSender().sendSound(TORCH_LIT_SOUND, 1, 0);
     advance(player, STAGE_SPOKEN_TO_KENT, STAGE_LIT_TORCH);
     event.handled = true;
@@ -786,6 +792,7 @@ module.exports = function registerSeaSlugQuest(api) {
     scrollItemZoom: SCROLL_ITEM_ZOOM,
     scrollItemPosition: SCROLL_ITEM_POSITION,
     completionJingleId: COMPLETION_JINGLE,
+    completionJingleLengthMs: 5869,
     buildJournal,
     onReward: grantReward,
   });

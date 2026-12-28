@@ -157,7 +157,7 @@ for (const [choice, name] of [[1, 'Golovanova'], [2, 'Bologano'], [3, 'Logavano'
   test(`native Seed table -> ${name} -> a typed amount gives the selected seeds`, async t => {
     const f = actor(t);
     await input(f, { type: 'object_option', id: core.ObjectIdentifiers.SEED_TABLE, x: 1802, y: 3503, action: 'Search' });
-    assert.equal(options(f).length, 3, JSON.stringify({ id: core.ObjectIdentifiers.SEED_TABLE,
+    assert.equal(options(f).length, 4, JSON.stringify({ id: core.ObjectIdentifiers.SEED_TABLE,
       busy: f.p.busy(), placement: f.p.isNeedsPlacement(), messages: f.messages, location: f.p.getLocation() }));
     await resume(f, choice);
     // Issue 6474: the table asks how many instead of offering 100, 1000 and 10000.
@@ -175,7 +175,7 @@ test('full inventory and walking away prevent native seed collection', async t =
     const f = actor(t);
     if (full) while (f.p.getInventory().getFreeSlots()) f.p.getInventory().add(new core.Item(Data.itemId('Rake'), 1), false);
     await input(f, { type: 'object_option', id: core.ObjectIdentifiers.SEED_TABLE, x: 1802, y: 3503, action: 'Search' });
-    assert.equal(options(f).length, 3);
+    assert.equal(options(f).length, 4);
     await resume(f, 3);
     assert.ok(f.p.getEnteredAmountAction(), 'an amount prompt is waiting');
     if (!full) f.p.setLocation(new core.Location(1815, 3502, 0));
@@ -335,21 +335,32 @@ test(`a quest ${name} look-after choice reaches native Farming payment and prote
   Object.assign(state, { crop: 'MAGIC', stage: 0, status: 'growing', checked: false, protected: false, nextAt: Date.now() + 3600000 });
   const coconutNote = core.ItemDefinition.forId(Data.itemId('Coconut')).getNoteId();
   f.p.getInventory().add(new core.Item(coconutNote, 25), false);
-  await f.talk();
-  await gardenerChoice(f, 'Would you look after my crops for me?');
-  assert.equal(f.p.getDialogueManager().getCurrent()?.getTitle(), 'Pay 25 coconuts?');
+  // The talk's own question and answers, as after the quest; its deal menu is the one with "Okay, it's a deal.".
+  const quote = async () => {
+    await f.talk();
+    await gardenerChoice(f, 'Would you look after my crops for me?');
+    const said = [];
+    for (let n = 0; n < 10 && !MultiChatboxPrompt.getPending(f.p); n++) {
+      said.push(f.p.getDialogueManager().getCurrent()?.getText());
+      await gardenerContinue(f);
+    }
+    assert.ok(said.includes('If you like, but I want 25 coconuts for that.'), JSON.stringify(said));
+  };
+  await quote();
   assert.equal(state.protected, false);
   assert.deepEqual(f.asked(), []);
+  const deal = MultiChatboxPrompt.getPending(f.p).options.indexOf("Okay, it's a deal.") + 1;
+  const pick = () => input(f, { type: 'dialogue_continue', widgetId: MultiChatboxPrompt.OPTIONS_WIDGET_ID, childIndex: deal });
   f.p.closeInterruptibleInterfaces();
-  await resume(f, 1);
+  await pick();
   assert.equal(state.protected, false, 'cancelled payment cannot be resumed');
   assert.equal(f.p.getInventory().getAmount(coconutNote), 25);
-  await f.talk();
-  await gardenerChoice(f, 'Would you look after my crops for me?');
-  await resume(f, 1);
+  await quote();
+  await gardenerChoice(f, "Okay, it's a deal.");
+  for (let n = 0; n < 5 && !state.protected; n++) await gardenerContinue(f);
   assert.equal(state.protected, true);
   assert.equal(f.p.getInventory().getAmount(coconutNote), 0);
-  await resume(f, 1);
+  await pick();
   assert.equal(f.p.getInventory().getAmount(coconutNote), 0);
   assert.deepEqual(f.asked(), [], 'ordinary Farming never counts a quest answer');
 });

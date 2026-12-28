@@ -13,6 +13,7 @@ const { Sound } = require("../../src/main/typescript/elvarg/game/Sound");
 const { Sounds } = require("../../src/main/typescript/elvarg/game/Sounds");
 const { Skill } = require("../../src/main/typescript/elvarg/game/model/Skill");
 const { Bank } = require("../../src/main/typescript/elvarg/game/model/container/impl/Bank");
+const { PlayerDeathTask } = require("../../src/main/typescript/elvarg/game/task/impl/PlayerDeath");
 const { Misc } = require("../../src/main/typescript/elvarg/util/Misc");
 const { NpcIdentifiers } = require("../../src/main/typescript/elvarg/util/NpcIdentifiers");
 const { ItemIdentifiers } = require("../../src/main/typescript/elvarg/util/ItemIdentifiers");
@@ -35,6 +36,10 @@ const Chase = require("./pets/Chase.Pets");
 const { chaseVermin } = Chase;
 
 const CURRENT_PET_ATTRIBUTE = "pets:current";
+// dog_update_dig_small, the dig live's adult dogs play; the Bloodhound's frames fit it.
+const DOG_DIG = 14499;
+// As far as an NPC can be clicked (NPCOptionPacketListener).
+const DIG_REACH_TILES = 24;
 /** The item of the follower the player logged out with; re-summoned on login. */
 const LAST_PET_ATTRIBUTE = "pets:last";
 /** Durable active follower, independent of physical inventory/bank item copies. */
@@ -162,8 +167,9 @@ const PETS = [
   { enumName: "SNAKELING", petId: NpcIdentifiers.SNAKELING_7, morphId: NpcIdentifiers.SNAKELING_8, itemId: ItemIdentifiers.PET_SNAKELING, familyItemId: ItemIdentifiers.PET_SNAKELING, dialogue: 162 },
   { enumName: "MAGMA_SNAKELING", petId: NpcIdentifiers.SNAKELING_8, morphId: NpcIdentifiers.SNAKELING_9, itemId: ItemIdentifiers.PET_SNAKELING_2, familyItemId: ItemIdentifiers.PET_SNAKELING, dialogue: 169 },
   { enumName: "TANZANITE_SNAKELING", petId: NpcIdentifiers.SNAKELING_9, morphId: NpcIdentifiers.SNAKELING_7, itemId: ItemIdentifiers.PET_SNAKELING_3, familyItemId: ItemIdentifiers.PET_SNAKELING, dialogue: 176 },
-  { enumName: "VETION_JR", petId: 5536, morphId: 5537, itemId: 13179, dialogue: 183 },
-  { enumName: "VETION_JR_REBORN", petId: 5537, morphId: 5536, itemId: 13179, dialogue: 189 },
+  // Cache vetionpet and vetionpet_2 follow (Metamorphosis); 5536 and 5537 are the menagerie's poh_ NPCs.
+  { enumName: "VETION_JR", petId: 5559, houseNpcId: 5536, morphId: 5560, itemId: 13179, dialogue: 183 },
+  { enumName: "VETION_JR_REBORN", petId: 5560, houseNpcId: 5537, morphId: 5559, itemId: 13179, dialogue: 189 },
   { enumName: "SCORPIAS_OFFSPRING", petId: 5561, morphId: 0, itemId: 13181, dialogue: 195 },
   {
     enumName: "TZREK_JAD",
@@ -199,8 +205,9 @@ const PETS = [
     morphUnlock: { items: [ItemIdentifiers.MOLE_CLAW, ItemIdentifiers.MOLE_SKIN], consume: true, name: "a mole claw and mole skin" } },
   { enumName: "PRINCE_BLACK_DRAGON", petId: 6636, morphId: 0, itemId: 12653, dialogue: 267 },
   // The cache's Kalphite princess item is 12647; 12654 is the duplicate id drops never use.
-  { enumName: "KALPHITE_PRINCESS", petId: 6637, morphId: 6638, itemId: 12647, dialogue: 271 },
-  { enumName: "MORPHED_KALPHITE_PRINCESS", petId: 6638, morphId: 6637, itemId: 12647, dialogue: 279 },
+  // The item shows the walking form (cache kqpet_walking; Wiki, Kalphite Princess), so that is the one never changed.
+  { enumName: "KALPHITE_PRINCESS", petId: 6638, morphId: 6637, itemId: 12647, dialogue: 279 },
+  { enumName: "MORPHED_KALPHITE_PRINCESS", petId: 6637, morphId: 6638, itemId: 12647, dialogue: 271 },
   { enumName: "SMOKE_DEVIL", petId: NpcIdentifiers.SMOKE_DEVIL_2, morphId: NpcIdentifiers.SMOKE_DEVIL_5, itemId: ItemIdentifiers.PET_SMOKE_DEVIL, familyItemId: ItemIdentifiers.PET_SMOKE_DEVIL, dialogue: 288 },
   { enumName: "SMOKE_DEVIL_NORMAL", petId: NpcIdentifiers.SMOKE_DEVIL_5, morphId: NpcIdentifiers.SMOKE_DEVIL_2, itemId: ItemIdentifiers.PET_SMOKE_DEVIL_2, familyItemId: ItemIdentifiers.PET_SMOKE_DEVIL, dialogue: 288 },
   { enumName: "KRAKEN", petId: 6640, morphId: 0, itemId: 12655, dialogue: 291 },
@@ -571,6 +578,8 @@ const PETS = [
     chance: 8000,
   },
   { enumName: "WRATH_RIFT_GUARDIAN", petId: NpcIdentifiers.RIFT_GUARDIAN_30, houseNpcId: NpcIdentifiers.RIFT_GUARDIAN_29, morphId: 0, itemId: ItemIdentifiers.RIFT_GUARDIAN_15, familyItemId: ItemIdentifiers.RIFT_GUARDIAN, dialogue: -1, skill: Skill.RUNECRAFTING, chance: 8000 },
+  // The Greatish guardian: no altar gives it, only the Guardian's eye (pets/RiftGuardian.Pets.js).
+  { enumName: "GOTR_RIFT_GUARDIAN", petId: NpcIdentifiers.GREATISH_GUARDIAN_2, houseNpcId: NpcIdentifiers.GREATISH_GUARDIAN, morphId: 0, itemId: ItemIdentifiers.GREATISH_GUARDIAN, familyItemId: ItemIdentifiers.RIFT_GUARDIAN, dialogue: -1, skill: Skill.RUNECRAFTING, chance: 8000 },
 ];
 
 // Cache puppy followers and their inventory forms have the same colour order;
@@ -850,6 +859,14 @@ function answerOwnsPet(request) {
 function answerPetDefinitions(request) {
   request.pets = PETS;
 }
+/** The menagerie's NPC for a pet whose forms share one item: the chosen one, as a drop would show it. */
+function answerHouseNpc(request) {
+  const pet = PET_BY_ITEM_ID.get(request.itemId);
+  if (!pet || pet.familyItemId) return;
+  const form = PET_BY_ID.get(getStoredVariant(request.player, pet)) ?? pet;
+  request.npcId = form.houseNpcId ?? form.petId;
+}
+
 function answerPetEligibility(request) {
   request.eligible = Acquisition.eligible(request.player, getPetForItemId(request.itemId));
 }
@@ -1821,7 +1838,7 @@ function onCatOwnerDeath({ player }) {
   const npc = player?.getAttribute?.(CURRENT_PET_ATTRIBUTE);
   if (!npc) return;
   const pet = getPetByNpcId(npc.getId?.());
-  if (!pet || pet.reclaimable !== false) return;
+  if (!pet || pet.reclaimable !== false || PlayerDeathTask.costsNothing(player)) return;
   despawnPetNpc(npc);
   player.setAttribute?.(CURRENT_PET_ATTRIBUTE, null);
   player.setAttribute?.(LAST_PET_ATTRIBUTE, null);
@@ -2283,6 +2300,68 @@ function handlePetEmote(player, npc, pet) {
   return true;
 }
 
+/** The follower's "Dig" option, on the player's own following pet: the Bloodhound's (no other pet in the game has one). */
+function isDigOption(player, npc, definition, clickType) {
+  return player?.getAttribute(CURRENT_PET_ATTRIBUTE) === npc && npc.getOwner?.() === player
+    && String(definition?.getActions?.()?.[clickType - 1] ?? "").toLowerCase() === "dig";
+}
+
+/**
+ * The dig is on the player's own tile wherever the dog is (Transcript:Bloodhound), so the click takes no
+ * walk: it reaches as far as the client shows the pet, over walls and through a freeze.
+ */
+function reachForDig(event) {
+  if (!isDigOption(event.player, event.npc, event.definition, event.clickType)) return;
+  event.range = DIG_REACH_TILES;
+  event.ignoreProjectileClip = true;
+}
+
+/** Whether a clue scroll's step is dug up here: the pet stands in for the spade. */
+function digUpStep(player) {
+  const dig = { player, pet: true, allow: true };
+  pluginApi.emitCustomEvent("treasure-trails:pet-dig", dig);
+  return !dig.allow;
+}
+
+/**
+ * The dog at work, as live's dogs are recorded (rsprox 241/911415 t1319, 241/900102 t607, 242/920303
+ * t9684): put on its owner's tile, the dig and "Ruff ruff!" on the same tick. It follows again from there.
+ */
+function showPetDig(player, npc) {
+  const here = player.getLocation();
+  const elsewhere = npc.getPrivateArea() !== player.getPrivateArea() || npc.getLocation().getZ() !== here.getZ();
+  if (elsewhere) {
+    // Left behind on another floor or in another instance: it comes over as a recalled follower does.
+    replaceFollowerNpc(player, npc, npc.getId(), getPetByNpcId(npc.getId()).itemId, here.clone());
+    npc = player.getAttribute(CURRENT_PET_ATTRIBUTE);
+  } else if (!npc.getLocation().equals(here)) {
+    // A telejump keeps it in view: a moveTo drops it from every client for the tick, dig and line unseen.
+    npc.telejump(here.clone());
+    npc.setMobileInteraction(player);
+  }
+  npc.performAnimation(new Animation(pluginApi.core.CacheDefinitions.getSeqId("dog_update_dig_small") ?? DOG_DIG));
+  npc.forceChat("Ruff ruff!");
+}
+
+/** The Dig option: the dog digs whether or not anything is buried (Transcript:Bloodhound). */
+function digForClue(player, npc) {
+  showPetDig(player, npc);
+  if (!digUpStep(player)) player.sendMessage("Your dog can only dig loose soil, often found on the trail of treasure.");
+  return true;
+}
+
+/**
+ * Call follower digs too where a step is buried (Wiki "Call follower"), and says whether it did. A
+ * player with something open digs nothing, as their spade could not be clicked either.
+ */
+function digOnCall(player, npc) {
+  const definition = npc.getCurrentDefinition(player);
+  const clickType = (definition?.getActions?.() ?? []).indexOf("Dig") + 1;
+  if (!clickType || player.busy() || !digUpStep(player)) return false;
+  showPetDig(player, npc);
+  return true;
+}
+
 /** Which pet action a click maps to, from the NPC's cached options, then the click index. */
 function handlePetClick(event) {
   if (!event?.player || !event.npc || !getPetByNpcId(event.npcId)) {
@@ -2309,6 +2388,7 @@ function handlePetClick(event) {
   if (lower === "emote") {
     return handlePetEmote(event.player, event.npc, getPetByNpcId(event.npcId));
   }
+  if (isDigOption(event.player, event.npc, event.definition, event.clickType)) return digForClue(event.player, event.npc);
   if (action) return false;
   // The client injects Talk-to/Metamorphosis/Pick-up on pet definitions that predate them.
   if (event.clickType === 1) return interact(event.player, event.npc);
@@ -2513,7 +2593,7 @@ const HOUSE_NPC_ALIASES = {
   venenatispet_legacy: "poh_venenatis_pet_legacy",
   callistopet_legacy: "poh_callisto_pet_legacy",
   core_pet: "poh_corepet",
-  corppet: "poh_corppet",
+  corp_pet: "poh_corppet",
   venenatispet: "poh_venenatis_pet",
   callistopet: "poh_callisto_pet",
   scorpiapet: "poh_scorpia_pet",
@@ -2588,7 +2668,7 @@ module.exports = {
     Recovery.attach(api, {pets: PETS, getOwnedPetItems, getPetForItemId, petFamily, getPetDisplayName, syncCollectionLog});
     Acquisition.attach(api);
     Dust.attach(api, {getPetByNpcId, petFamily, getMorphUnlocks, unlockMorphFamily});
-    Call.attach(api, {currentAttribute: CURRENT_PET_ATTRIBUTE, getPetByNpcId, canSummonPetHere, replaceFollowerNpc});
+    Call.attach(api, {currentAttribute: CURRENT_PET_ATTRIBUTE, getPetByNpcId, canSummonPetHere, replaceFollowerNpc, digOnCall});
     CatchUp.attach(api, {currentAttribute: CURRENT_PET_ATTRIBUTE, getPetByNpcId, canSummonPetHere});
     Dialogue.attach(api, {currentAttribute: CURRENT_PET_ATTRIBUTE, catInfoOf, getPetByNpcId});
     CatInteract.attach(api, {currentAttribute: CURRENT_PET_ATTRIBUTE, catInfoOf, getPetByNpcId, getCatState, strokeCat, chaseVermin, shooCat, removing: isBeingRemoved, kittenGrowth: CAT_KITTEN_GROWTH});
@@ -2631,6 +2711,7 @@ module.exports = {
     api.onCustomEvent("pets:rat-pits-cat-died", killRatPitsCat);
     api.onCustomEvent("pets:owns", answerOwnsPet);
     api.onCustomEvent("pets:definitions", answerPetDefinitions);
+    api.onCustomEvent("pets:house-npc", answerHouseNpc);
     api.onCustomEvent("pets:eligible", answerPetEligibility);
     api.onCustomEvent("pets:release", releasePet);
     api.onCustomEvent("pets:award", awardPetRequest);
@@ -2641,6 +2722,7 @@ module.exports = {
     api.onItemDropPolicy(onPetItemDropPolicy);
     api.onItemOnNpc(handleItemOnCat);
     api.onItemOnNpc(handleGullFeed);
+    api.onNpcRoute(reachForDig);
 
     const petNpcIds = Array.from(PET_BY_ID.keys());
     for (let clickType = 1; clickType <= 5; clickType++) {

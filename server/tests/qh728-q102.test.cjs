@@ -69,6 +69,15 @@ function makePlayer(username = 'sea-slug-test') {
     getFreeSlots: () => (full ? 0 : 28 - [...items.values()].filter(amount => amount > 0).length),
     isFull: () => full || inventory.getFreeSlots() <= 0,
     full: () => messages.push('Not enough space in your inventory.'),
+    // The count-only fixture uses each item id as its slot.
+    getSlotForItemId: id => inventory.contains(id) ? id : -1,
+    get: id => inventory.contains(id) ? new core.Item(id, 1) : null,
+    setItem(id, item) {
+      inventory.deleteNumber(id);
+      inventory.adds(item.getId(), item.getAmount());
+      return inventory;
+    },
+    refreshItems: noop,
     getItems: () => [],
   };
   const sender = new Proxy({}, { get: (_target, prop) => (...args) => { log.push([String(prop), ...args]); return sender; } });
@@ -276,15 +285,6 @@ function takeDampSticks(h, player) {
   return entry;
 }
 
-function findDialogueStep(steps, id) {
-  for (const step of steps || []) {
-    if (step?.id === id) return step;
-    const nested = findDialogueStep(step?.steps, id);
-    if (nested) return nested;
-  }
-  return null;
-}
-
 // The transcript runner: the id index picks the pages, the plugin's variant selector picks
 // the variant, and the runner's own flatten/chooseCondition picks the branch.
 function resolveTranscript(h, player, npcId) {
@@ -421,7 +421,7 @@ test('fresh stage 0 reaches completion through the mandatory Quest Helper legs',
 
   p.items.set(I.BROKEN_GLASS_2, 1);
   p.items.set(I.DAMP_STICKS, 1);
-  const glass = { player: p, usedItemId: I.BROKEN_GLASS_2, usedWithItemId: I.DAMP_STICKS, handled: false };
+  const glass = { player: p, usedItemId: I.BROKEN_GLASS_2, usedWithItemId: I.DAMP_STICKS, usedWithItemSlot: I.DAMP_STICKS, handled: false };
   h.itemOnItem.forEach(handler => handler(glass));
   assert.equal(glass.handled, true);
   assert.equal(p.items.get(I.BROKEN_GLASS_2), 1, 'the broken glass is kept (capture tick 276)');
@@ -799,7 +799,7 @@ test('natural torch route uses the damp sticks at the canonical tile and never c
 
   takeDampSticks(h, p);
   p.items.set(I.BROKEN_GLASS_2, 1);
-  const glass = { player: p, usedItemId: I.BROKEN_GLASS_2, usedWithItemId: I.DAMP_STICKS, handled: false };
+  const glass = { player: p, usedItemId: I.BROKEN_GLASS_2, usedWithItemId: I.DAMP_STICKS, usedWithItemSlot: I.DAMP_STICKS, handled: false };
   h.itemOnItem.forEach(handler => handler(glass));
   assert.equal(p.items.get(I.DRY_STICKS), 1, 'glass turns the player-owned sticks into dry sticks');
 
@@ -871,7 +871,7 @@ test('Bailey full-bag action ab-u4V drops one recoverable torch and retry hands 
   assert.equal(p.items.get(I.UNLIT_TORCH), 1, 'freeing a slot lets the retry deliver a torch');
 });
 
-test('Holgart swamp tar keeps the canonical unavailable marker and cannot repair the boat', () => {
+test('back at Holgart: swamp tar alone does not mend the boat, the paste does', () => {
   const h = harness();
   const p = makePlayer('sea-slug-tar');
   p.items.set(I.SWAMP_TAR, 1);
@@ -880,13 +880,16 @@ test('Holgart swamp tar keeps the canonical unavailable marker and cannot repair
   assert.equal(variant(h, p, N.HOLGART), 'talking-to-holgart');
   assert.equal(h.quest.getStage(p), 2);
   assert.equal(variant(h, p, N.HOLGART), 'talking-to-holgart-talking-to-holgart-again');
-  assert.equal(condition(h, p, 'If the player has swamp tar:', N.HOLGART), true);
+  const asked = () => ['3Vzp8j', 'OtijM_'].map(stepId => h.conditions.at(-1)({ player: p, npcId: N.HOLGART, text: 'If the player has swamp tar:', stepId }));
+  assert.deepEqual(asked(), [true, false], "I'm afraid not.");
+  action(h, p, N.HOLGART, '9PPZhe');
+  assert.equal(h.quest.getStage(p), 2, 'nothing to mend it with');
 
-  const unavailable = findDialogueStep(
-    dialogues['Sea Slug'].variants['talking-to-holgart-talking-to-holgart-again'],
-    'Gq26Ow'
-  );
-  assert.equal(unavailable?.type, 'unavailable', 'the generated branch still carries Gq26Ow');
-  action(h, p, N.HOLGART, 'Gq26Ow');
-  assert.equal(h.quest.getStage(p), 2, 'the unavailable marker does not repair the boat');
+  p.items.set(I.SWAMP_PASTE, 1);
+  assert.equal(variant(h, p, N.HOLGART), 'talking-to-holgart-talking-to-holgart-again');
+  assert.deepEqual(asked(), [false, true], 'Yes, I have some here.');
+  const repair = action(h, p, N.HOLGART, '9PPZhe');
+  assert.deepEqual([repair.handled, repair.end], [true, true], 'the conversation ends for the cutscene');
+  assert.deepEqual([p.items.get(I.SWAMP_PASTE) ?? 0, p.items.get(I.SWAMP_TAR), h.quest.getStage(p)], [0, 1, 3]);
+  assert.deepEqual(h.sceneCalls.at(-1), ['boatRepair', p]);
 });

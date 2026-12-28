@@ -12,6 +12,10 @@ module.exports = function registerANightAtTheTheatre(api) {
   const { registerQuest, startTranscript } = require("../QuestRuntime");
   const { createQuestScenes } = require("../QuestScenes");
   const Scenes = createQuestScenes(api, {});
+  // Ranis' memories and the final Verzik memory, staged in their Theatre rooms (101/1695 captures);
+  // the closing steps below still advance the stages they always did, so an interrupted memory
+  // leaves the stage where a closed conversation did and replays from the hand-in.
+  const Memories = require("./Scenes.ANightAtTheTheatre")(api);
   const PAGE = "A Night at the Theatre";
   // RSProx 1695 (rev 226.1) and 101 (rev 227): the native stage steps this plugin now also holds.
   const STAGE_GATE_UNLOCKED = 12, STAGE_NOTE_FOUND = 24, STAGE_NOTE_READ = 26, STAGE_ACID_GIVEN = 28, STAGE_BARK_CHOPPED = 46;
@@ -40,6 +44,23 @@ module.exports = function registerANightAtTheTheatre(api) {
     "DqxBs2": I.STRANGE_SPIDER_EGGS, "iMEbae": I.HESPORI_BARK,
   };
   const FINAL_MEMORY_VARIANT = "the-final-memory-talking-to-the-mysterious-stranger-after-completing-the-theatre-of-blood";
+  const BARK_MEMORY_VARIANT = "talking-to-the-mysterious-stranger-after-killing-the-hespori";
+  /**
+   * The bark conversation's steps from just after `stepId`, for a memory interrupted after
+   * that step already ran (stage 48: after the bark hand-in; stage 50: after the fourth
+   * memory's closing step). The variants named for those stages jump above with no target
+   * step, so talking again there loops the menu and never reaches a memory; replaying the
+   * tail of the bark conversation plays the matching memory (and the one after it) instead.
+   * The stage actions on those steps are guarded by stage, so nothing is handed in twice.
+   */
+  function barkMemoryTail(afterStepId) {
+    return (raw) => {
+      const choice = raw.find(step => step?.type === "choice");
+      const steps = choice?.options?.[0]?.steps ?? raw;
+      const at = steps.findIndex(step => step.id === afterStepId);
+      return at >= 0 ? steps.slice(at + 1) : steps;
+    };
+  }
   const FINAL_MEMORY_WIRE = {
     "The rule of the vampyres is over... The rule of the nylocas has begun...": 82,
     "No. For now, we must wait. But once again, you have my thanks. My disciple will ensure you are suitably rewarded. Know that you are now a friend of Sugadinti.": 84,
@@ -56,6 +77,9 @@ module.exports = function registerANightAtTheTheatre(api) {
   const HEAD_ATTRIBUTE = "night-at-the-theatre:head-removed";
   const GATE_ATTRIBUTE = "night-at-the-theatre:crypt-unlocked";
   const EGGS_OPENED_ATTRIBUTE = "night-at-the-theatre:egg-sac-opened";
+  // The native stage (82 or 84) the final memory's talk got to while the durable one waits at 78 or 79; 0 before 82.
+  const FINAL_MEMORY_ATTRIBUTE = "night-at-the-theatre:final-memory";
+  const FINAL_MEMORY_SEEN_VARIANT = "the-final-memory-talking-to-the-mysterious-stranger-after-finishing-the-first-memory-cutscene";
   const LAMP = I.ANTIQUE_LAMP_23;
   // Sibling varbits on varp 3055. Capture 101 (fresh) sets given_acid when Daer
   // Krand hands over the acid (tick 24272) and done_tob when the Theatre run
@@ -132,6 +156,12 @@ module.exports = function registerANightAtTheTheatre(api) {
     }
     if (claimed < 4) player.sendMessage("Make room and speak to the Mysterious Stranger to collect your remaining lamps.");
   }
+  /** Nothing reads where the final memory's talk got to once the quest is done, and a reset starts the memory over. */
+  function clearFinalMemory(player) { player.setAttribute(FINAL_MEMORY_ATTRIBUTE, 0); }
+  function reward(player) {
+    clearFinalMemory(player);
+    claimLamps(player);
+  }
   const quest = registerQuest(api, {
     key: "a_night_at_the_theatre", name: PAGE, varpId: 3055, varbitId: 12276,
     startedValue: 1, completionValue: 80, questPoints: 2,
@@ -139,17 +169,21 @@ module.exports = function registerANightAtTheTheatre(api) {
     // durable completion stage is 80; send every completed save as the native
     // threshold so existing stage-80 saves stay complete after this mapping.
     // The client stores this quest's progress on the native even grid
-    // (0, 2, ..., 86); the durable mid-conversation stages 31, 33, 35 and 41 are
-    // values OSRS never sends, so they round up to the next native value.
+    // (0, 2, ..., 86); an odd durable stage is a value OSRS never sends, so it rounds up to the next native one.
+    // Between the eggs and the bark the durable stages lag the native ones (1695): the eggs handed over are 32, the second
+    // memory's end 34 (durable 32), the third's 36 (33), and 38 is being told to get the bark (35).
     // Native 14 is the head taken off and 16 the head handed over (1695). The latter is the durable 14; the former goes by the attribute.
     varbitValue(stage, player) {
       if (stage >= 80) return 86;
+      if (stage >= 78 && value(player, FINAL_MEMORY_ATTRIBUTE)) return value(player, FINAL_MEMORY_ATTRIBUTE);
       if (stage >= 10 && stage < 14 && value(player, HEAD_ATTRIBUTE)) return 14;
       if (stage === 14) return 16;
+      if (stage >= 32 && stage < 40) return stage === 32 ? 34 : stage < 35 ? 36 : 38;
       return stage % 2 ? stage + 1 : stage;
     },
-    rewardLines: ["Four antique lamps (20,000 combat XP each, level 50+)", "A friend of Sugadinti"],
-    onReward: claimLamps,
+    otherRewards: ["4 Antique Lamps"], // rsprox 226/1695 tick 11112; leagues-v rsprox 227/101 tick 27498 shows the same
+    onReward: reward,
+    onReset: clearFinalMemory,
     buildJournal(player) {
       const s = stage(player);
       if (!s) return ["Speak to the Mysterious Stranger at Ver Sinhaza.", "I must complete A Taste of Hope."];
@@ -161,6 +195,7 @@ module.exports = function registerANightAtTheTheatre(api) {
       if (s < 48) return ["Chop the defeated hespori and bring its bark to the Mysterious Stranger."];
       if (s < 56) return ["Finish viewing Ranis' final memories with the Mysterious Stranger."];
       if (s < 78) return ["Complete the Theatre of Blood with the Mysterious Stranger.", "Enter the Theatre at Ver Sinhaza. Leaving the raid resets its challenges."];
+      if (s < 80 && value(player, FINAL_MEMORY_ATTRIBUTE)) return ["I have seen the memory from Verzik's lair.", "Speak to the Mysterious Stranger about what happened to her."];
       if (s < 80) return ["Return to the Mysterious Stranger to view Verzik's memory."];
       return ["I have completed A Night at the Theatre.", "The Mysterious Stranger can replace my unused antique lamps."];
     },
@@ -171,6 +206,8 @@ module.exports = function registerANightAtTheTheatre(api) {
     const loc = npc?.getLocation();
     if (loc && (loc.getX() < 3650 || loc.getX() > 3690 || loc.getY() < 3190 || loc.getY() > 3240)) return false;
     const s = stage(player);
+    // Its Wiki heading says "first memory cutscene", but it stands under the final memory and starts from its end.
+    if (s >= 78 && s < 80 && value(player, FINAL_MEMORY_ATTRIBUTE)) { play(player, npcId, FINAL_MEMORY_SEEN_VARIANT); return true; }
     if (s >= 80) {
       claimLamps(player);
       // Keep the post-quest Stranger conversation available: it includes the
@@ -181,7 +218,7 @@ module.exports = function registerANightAtTheTheatre(api) {
       return true;
     }
     if (!s && !requirement(player)) { startTranscript(api, player, npcId, STRANGER_PAGE, "initial-dialogue"); return true; }
-    let variant;
+    let variant, select;
     if (!s) variant = hasRaidCompletion(player) ? "starting-off-if-the-player-has-cleared-the-theatre-at-least-once" : "starting-off-if-the-player-hasn-t-cleared-the-theatre-before";
     else if (s < 14) variant = held(player, I.RANIS_HEAD) ? "talking-to-the-mysterious-stranger-after-getting-ranis-head" : "starting-off-talking-to-the-mysterious-stranger-after-being-told-to-get-ranis-head";
     else if (s < 20) variant = "talking-to-the-mysterious-stranger-after-getting-ranis-head-after-giving-the-mysterious-stranger-ranis-head";
@@ -190,13 +227,14 @@ module.exports = function registerANightAtTheTheatre(api) {
     else if (s < 32) variant = "talking-to-the-mysterious-stranger-after-getting-the-eggs-after-giving-the-mysterious-stranger-the-eggs";
     else if (s < 33) variant = "talking-to-the-mysterious-stranger-after-getting-the-eggs-after-the-second-memory-cutscene";
     else if (s < 35) variant = "talking-to-the-mysterious-stranger-after-getting-the-eggs-after-the-third-memory-cutscene";
-    else if (s < 48) variant = held(player, I.HESPORI_BARK) ? "talking-to-the-mysterious-stranger-after-killing-the-hespori" : "talking-to-the-mysterious-stranger-after-getting-the-eggs-after-being-told-to-retrieve-hespori-bark";
-    else if (s < 50) variant = "talking-to-the-mysterious-stranger-after-killing-the-hespori-after-giving-the-mysterious-stranger-the-bark";
-    else if (s < 52) variant = "talking-to-the-mysterious-stranger-after-killing-the-hespori-after-the-fourth-memory-cutscene";
+    else if (s < 48) variant = held(player, I.HESPORI_BARK) ? BARK_MEMORY_VARIANT : "talking-to-the-mysterious-stranger-after-getting-the-eggs-after-being-told-to-retrieve-hespori-bark";
+    else if (s < 50) { variant = BARK_MEMORY_VARIANT; select = barkMemoryTail("iMEbae"); }
+    else if (s < 52) { variant = BARK_MEMORY_VARIANT; select = barkMemoryTail("MyJYx0"); }
     else if (s < 56) variant = "talking-to-the-mysterious-stranger-after-killing-the-hespori-after-the-fifth-memory-cutscene";
     else if (s < 78) variant = "talking-to-the-mysterious-stranger-after-killing-the-hespori-after-being-told-to-complete-the-theatre-of-blood";
     else variant = "the-final-memory-talking-to-the-mysterious-stranger-after-completing-the-theatre-of-blood";
-    play(player, npcId, variant);
+    if (select) startTranscript(api, player, npcId, PAGE, variant, select);
+    else play(player, npcId, variant);
     return true;
   }
   function talkNature({ player, npcId }) {
@@ -219,6 +257,7 @@ module.exports = function registerANightAtTheTheatre(api) {
   }
   function line(event) {
     const { player, text, npcId } = event;
+    Memories.onLine(player, text);
     const name = api.core.NpcDefinition.forId(npcId)?.getName?.();
     if (name !== "Mysterious Stranger" && name !== "Nature Spirit") return;
     const s = stage(player);
@@ -233,9 +272,12 @@ module.exports = function registerANightAtTheTheatre(api) {
     // notice board..." line belongs to the stage-56+ variant and is never heard here.
     if (s >= 52 && s < 56 && text === "You can still take other people in as well of course. Just use the notice board to set up a party and find suitable allies. Once you're ready, I will join you in the Theatre.") event.after = () => advance(player, 56);
     // 1695 ticks 11048-11049 and 11105-11106: continuing past the memory's last line sends tobquest 82, and
-    // past the Master's thanks 84 (86 follows on completion, tick 11112). The client only sees them: the
-    // durable stage stays 78/79 until completion, so a relog mid-conversation replays the whole memory.
-    if (s >= 78 && s < 80 && FINAL_MEMORY_WIRE[text]) event.after = () => player.getPacketSender().sendVarbit(12276, FINAL_MEMORY_WIRE[text]);
+    // past the Master's thanks 84 (86 follows on completion, tick 11112). The durable stage stays 78/79 until
+    // completion; the attribute keeps where the talk got to, so the next one starts after the memory.
+    if (s >= 78 && s < 80 && FINAL_MEMORY_WIRE[text]) event.after = () => {
+      player.setAttribute(FINAL_MEMORY_ATTRIBUTE, FINAL_MEMORY_WIRE[text]);
+      quest.setStage(player, s); // sends it
+    };
   }
   function questVariant(event) {
     const entry = (event.pages ?? []).find(page => String(page?.page ?? "").replace(/^Transcript:/, "") === PAGE);
@@ -246,7 +288,9 @@ module.exports = function registerANightAtTheTheatre(api) {
     const name = api.core.NpcDefinition.forId(npcId)?.getName?.();
     if (name !== "Mysterious Stranger" && name !== "Daer Krand") return;
     const s = stage(player);
-    // 1695 ticks 9630, 9791, 10168, 10262 and 10798: these hand-outs and hand-overs are item boxes.
+    Memories.start(event);
+    Memories.mid(event);
+    Memories.end(event);
     if (event.kind === "message" && MESSAGE_BOX_ITEMS[stepId]) event.box = { items: [MESSAGE_BOX_ITEMS[stepId]] };
     if (stepId === "T6VA-h" && s < 14 && held(player, I.RANIS_HEAD)) { player.getInventory().deleteNumber(I.RANIS_HEAD, 1); advance(player, 14); }
     if (stepId === "evA_XO" && s === 14) advance(player, 20);
@@ -389,6 +433,12 @@ module.exports = function registerANightAtTheTheatre(api) {
   class QuestHesporiArea extends PrivateArea {
     constructor() { super([new Boundary(3499, 3520, 3345, 3370, 0)]); }
     isMulti() { return true; }
+    /** The fight's own track while it lasts (Hespori.Farming.js), the swamp's otherwise. */
+    getMusicTrack(player) {
+      const event = { player, trackId: null };
+      api.emitCustomEvent("hespori:quest-music", event);
+      return event.trackId;
+    }
     process(mobile) { if (mobile.isPlayer?.()) api.emitCustomEvent("hespori:quest-process", { player: mobile.getAsPlayer() }); }
     postLeave(mobile, logout) {
       if (mobile.isPlayer?.()) api.emitCustomEvent("hespori:quest-leave", { player: mobile.getAsPlayer() });
@@ -474,11 +524,11 @@ module.exports = function registerANightAtTheTheatre(api) {
     return true;
   }
   function hesporiDefeated({ player }) { if (stage(player) === 41) advance(player, 44); }
-  function npcDeath({ killer: player, npcId, location }) {
+  function npcDeath({ killer: player, npc, npcId, location }) {
     if (!player || stage(player) < 10 || stage(player) >= 14 || location.x < 3660 || location.x > 3700 || location.y < 9600 || location.y > 9660) return;
     // 1695 tick 9718: the key is an untradeable drop on the vyrewatch's tile, picked up at 9720.
     if (!CRYPT_VYRES.includes(npcId) || held(player, I.CRYPT_KEY) || value(player, GATE_ATTRIBUTE)) return;
-    api.core.ItemOnGroundManager.registerLocation(player, new api.core.Item(I.CRYPT_KEY, 1), new Location(location.x, location.y, location.z ?? 0));
+    api.core.ItemOnGroundManager.registerLocation(player, new api.core.Item(I.CRYPT_KEY, 1), new Location(location.x, location.y, location.z ?? 0), npc?.getPrivateArea?.());
     // Its "<col=ef1020>Untradeable drop: Crypt key</col>" follows on the same tick: the loot
     // notification (ValueWarnings), which the drop table never hears for this scripted drop.
     api.emitCustomEvent("drops:received", { player, source: PAGE, drops: [{ itemId: I.CRYPT_KEY, amount: 1 }] });
@@ -560,6 +610,7 @@ module.exports = function registerANightAtTheTheatre(api) {
     if (player.getLocation().getX() >= 3501 && player.getLocation().getX() <= 3513 && player.getLocation().getY() >= 3350 && player.getLocation().getY() <= 3364) player.moveTo(new Location(3497, 3355, 0));
   }
   for (const key of [LAMPS_ATTRIBUTE, NOTE_ATTRIBUTE, ACID_ATTRIBUTE, HEAD_ATTRIBUTE, GATE_ATTRIBUTE, EGGS_OPENED_ATTRIBUTE]) api.persistAttribute(key);
+  api.persistAttribute(FINAL_MEMORY_ATTRIBUTE, 0);
   api.onNpcInteraction("Mysterious Stranger", { "Talk-to": talkStranger });
   api.onNpcInteraction("Nature Spirit", { "Talk-to": talkNature });
   api.onNpcInteraction("Daer Krand", { "Talk-to": talkDaer });

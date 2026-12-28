@@ -109,6 +109,21 @@ Counted from the tick the toad appears:
 "You're hit by bits of exploding toad!" is a spam message, with a hit of 1 or 2, for the player on the next tile
 (`60044141` 2098, `4fe63981` 5162, 5308, 5460 and 5631). Ours: a player who can't step west takes the east, south or north side.
 
+### Where a toad goes
+
+Drop keeps the toad and says why (the words are the Wiki's; no recording shows a refusal):
+
+| When | Where | Message | Source |
+| --- | --- | --- | --- |
+| Any time from 293 = 25 | Outside the ogre area | "You won't attract a chompy bird this far away from the ogre area." | Transcript:Bloated toad |
+| Until Rantz lends the bow (293 under 45) | The ogre area, away from Rantz's ground | "This is too far away for Rantz to shoot the chompy bird." | Transcript:Big Chompy Bird Hunting |
+| After the quest | Rantz's ground | "Rantz doesn't like it when you chompy hunt on his turf. But you can hunt for chompys in the rest of the ogre area." | Chompy bird, Trivia |
+
+Every recorded toad fits: during the quest on 2635-2636,2966-2967 (`f918e129` and the others above), after it in the marsh by Castle
+Wars (rsprox 243/923348, 923350 and 923857). Ours: the edges. Rantz's ground is ten tiles round him and the marked tile, 2620-2646,2956-2991.
+The ogre area is the marsh as the Wiki's Chompy bird map draws it, 2322-2434,3029-3077, and the Feldip Hills, 2435-2680,2875-3050.
+Also ours: with the bow lent and the quest not done, any spot in the ogre area will do.
+
 ### A bird backs away
 
 A bird that comes within two tiles of its hunter mostly backs off before it goes on to its bait. The tick after, also
@@ -167,13 +182,19 @@ fewer in the transcript.
   his fingers. You think he means 30. ~"). Of the transcript's two "What are the hats like?" answers, the one
   live plays (colons) is used.
 
+### Not done
+
+- Rantz takes any six ogre arrows. On the Wiki he refuses ones the player did not make ("Hey, 'dee'se stabbers no good! Did you make dem
+  you's self? ..."; the quest page: "Rantz will not accept the arrows unless you make them yourself"). How live tells is not known: no recording shows the
+  refusal, and no varp or varbit moves as a player makes theirs (`2a829bf8` ticks 9364-9366).
+
 ### Ours (no source)
 
 - The chest lift, inflate, pluck and roast run one at a time (a second click does nothing); the player is not
   otherwise held, though the capture shows them busy.
 - Taking bellows from a chest someone else opened still moves stage 15 to 20.
 - A roast whose seasonings left the pack gives the raw chompy back: into the pack, else on the player's tile, or
-  into the bank if it ends at logout.
+  into the bank if it ends at logout. An Ultimate Ironman, who has no bank, gets it at the next login.
 - A player in combat can't inflate a toad: "You can't inflate a toad while in combat.". The rule is the Wiki's (Ogre bellows and
   Bloated toad, Changes, 25 February 2016: "It is no longer possible to make bloated toads with ogre bellows while in combat.");
   no public recording shows the refusal, so its words are ours.

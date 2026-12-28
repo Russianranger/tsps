@@ -283,6 +283,7 @@ function donateBond(event) {
   if (!item || !BOND_IDS.has(item.getId())) {
     return;
   }
+  event.handled = true;
   // Wiki: an untradeable bond cannot be donated.
   if (item.getId() !== TRADEABLE_BOND) {
     player.sendMessage("You cannot donate an untradeable bond.");
@@ -307,7 +308,6 @@ function donateBond(event) {
   pluginApi.emitCustomEvent("persistence:save", { players: [player, target], reason: "bond-transfer" });
   player.sendMessage(`You give ${target.getDisplayName()} a bond.`);
   target.sendMessage(`${player.getDisplayName()} gives you a bond.`);
-  event.handled = true;
 }
 
 /** Wiki: a traded bond becomes untradeable for whoever receives it. */
@@ -321,6 +321,11 @@ function convertTradedBonds(event) {
   if (received > 0) {
     convertHeldBonds(event.player.getInventory(), received);
   }
+}
+
+/** The same for a bond won in a duel: a stake is a transfer too. */
+function convertWonBonds({ items }) {
+  for (const item of items) if (item.getId() === TRADEABLE_BOND) item.setId(UNTRADEABLE_BOND);
 }
 
 /** Grand Exchange: an untradeable bond cannot be listed for sale. */
@@ -499,6 +504,7 @@ module.exports = {
     api.onShouldKeepItemOnDeath(keepBondOnDeath);
     api.onItemOnPlayer(donateBond);
     api.onTradeCompleted(convertTradedBonds);
+    api.onCustomEvent("duelarena:winnings", convertWonBonds);
     api.onCustomEvent(GE_OFFER_CONFIRMED, vetoUntradeableSale);
     api.onCustomEvent(GE_OFFER_COLLECTED, convertCollectedBond);
   },

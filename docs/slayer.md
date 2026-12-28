@@ -105,7 +105,8 @@ old tasks are gone.
 A master only assigns rows the player qualifies for:
 
 - the task's Slayer level;
-- its combat level, unless combat checks are off (Krystilia never checks);
+- its combat level, unless combat checks are off (Krystilia never checks). `slayer:task-combat` lets content change it
+  and set a highest level, which counts with the checks off too (Demonic Pacts);
 - its stat requirements;
 - its required unlock, and no unlock that removes it;
 - its quests: any one of them complete (Abyssal demons take Priest in Peril or Fairytale II), or
@@ -180,7 +181,7 @@ Krystilia: not the Abyssal Sire or the King Black Dragon).
   task." TzTok-Jad's is ours, the same line for the Fight Cave.
 - **On the task:** every monster of the run, healers included, counts as on task
   (`slayer:on-task-match`, answered by the Fight Caves and the Inferno): the Slayer helmet's bonus for
-  the whole run, and each kill's hitpoints in Slayer XP without taking a kill off the task (Kills,
+  the whole run, and each kill's own Slayer XP without taking a kill off the task (Kills,
   below). TzTok-Jad gives 25,250 Slayer XP and TzKal-Zuk 101,890, each with its recorded line
   ([tzhaar-fight-cave.md](tzhaar-fight-cave.md), [inferno.md](inferno.md)). Losing the run (a death,
   the exit or leaving it any other way) ends the task without using points, and the streak is kept.
@@ -224,7 +225,17 @@ bit and 1 in 200, which a listener may unlock or shorten; the toggle-off always 
 
 - **Counting:** a kill counts when the monster counts for the task. Konar's kills must be in her
   area, and Krystilia's in the Wilderness.
-- **XP:** a monster's hitpoints in Slayer XP.
+- **XP:** the monster's own Slayer XP (`Experience.Slayer.js`), which is often, but not always, its hitpoints: a dark
+  beast has 220 and gives 225.4. It is `monsters-complete.json`'s `slayer_xp`, from the Wiki's infoboxes; the
+  hitpoints stand in where that has none. `slayer-recorded-xp.json` holds the monsters whose recorded kills differ from
+  it. Live tells each kill's worth in varbit 13670 (`xptracker_slayer_lastkillxp`, in tenths): over the 1,021
+  recordings that send it, nearly every monster gives the Wiki's value, such as 107.6 from 1,045 suqahs (105 hitpoints),
+  123 from 2,259 wyrms (120) and 153.6 from 1,498 level 109 fire giants (150).
+  The table's recordings are mostly not from ordinary worlds: rsprox revision 227 is Leagues V, 234 and 235 are Grid
+  Master and 241/911427 is a permanent Deadman world; only 241/911656 and 243/922394 are ordinary ones. The counter is
+  the value before the world's multiplier (the XP drop was 16 times it on most Leagues V kills, 15 times on most Grid
+  Master ones and the same on ordinary worlds), so the mode does not change it. A later update can: the Abyssal Sire
+  gives 450 in the Leagues V recordings and 478 in 237/1156, so an older value can be out of date.
 - **Shared by two players** (Wiki, Slayer/Experience table): half the XP goes to the player who dealt the most
   damage and half to the one who attacked last, each rounded down to one decimal; one who did both gets it all.
   Recordings agree: half the XP and one kill off the task for the last hit without the loot (rsprox 922948 tick 7867)
@@ -236,11 +247,12 @@ bit and 1 in 200, which a listener may unlock or shorten; the toggle-off always 
     and roll for a superior (Wiki, Superior slayer monster: any player with partial credit). A half whose player has no
     task for the monster goes to nobody.
   - **The loot** is still the most damage's alone, and so is the roll for a brimstone or Larran's key or a Slayer's
-    enchantment (ours).
+    enchantment (ours). A Chaos Temple zombie pirate's loot can go to an Ironman group instead (`docs/ironman.md`); then
+    nobody has that roll.
   - **Ironmen** another player helped get half at most, even with the most damage and the last attack: `docs/ironman.md`.
     Content can lower a player's share the same way, on `slayer:kill-share` `{ player, damagers, share }`.
 - **Counted as the task's by an encounter** (`slayer:on-task-match`: the Fight Caves' monsters on a
-  TzTok-Jad task, the Inferno's on a TzKal-Zuk one): the monster's hitpoints in Slayer XP, added to
+  TzTok-Jad task, the Inferno's on a TzKal-Zuk one): the monster's own Slayer XP, added to
   the task's XP for its completion line, and no kill taken off the task (Wiki, Slayer task/TzHaar:
   25,250 from Jad and 11,760 from the waves and healers; rsprox 83 and 198 give each of them XP).
 - **Morytania Diary:** a completed Morytania Diary tier gives 2.5/5/7.5/10% (easy to elite) more Slayer XP for a task kill in the Slayer Tower (a kill the Slayer Master relic counts as on task too), with the legs worn or not: the Wiki lists it as a reward of its own, apart from the legs (it says "completed" on the Slayer changes and "claiming" on the legs page; completion is used, as for the Karamja Tokkul perk). The tower is the floors (Slayer area 9's first box), the basement (`SlayerTower.plugin.js` bounds, inferred to count) and the Grotesque Guardians' roof, so Dusk's 1,350 XP is boosted too. Stacking with Mortimer's XP modifier is not on the Wiki; they multiply. `MorytaniaDiary.Slayer.js`.
@@ -248,7 +260,9 @@ bit and 1 in 200, which a listener may unlock or shorten; the toggle-off always 
   brimstone key, one for a Krystilia task a Larran's key, at a chance set by the monster's combat
   level (1 in 2,060 at level 1 up to 1 in 50 from level 350 for brimstone; 1 in 1,972 to 1 in 50
   for Larran's). Monsters with a Slayer level are 20% likelier, and Larran's keys a further 15%
-  inside the Wilderness Slayer Cave. A superior on such a task always drops its key. The keys are
+  inside the Wilderness Slayer Cave. Ents never drop a Larran's key ([Wiki](https://oldschool.runescape.wiki/w/Ent),
+  from Mod Ash: "they do not drop looting bags or Larran's keys"), though they do drop the enchantment below.
+  A superior on such a task always drops its key. The keys are
   on no monster's drop table: `NpcDrops` strips the Wiki's "Konar task bonus" rows, which dropped
   a brimstone key from every superior kill, on task or not. A key is part of the kill's own loot, first in it, so
   whatever hears of that loot hears of the key: the loot tracker and the chat's loot messages (rsprox 2960 tick 1149,
@@ -260,7 +274,8 @@ bit and 1 in 200, which a listener may unlock or shorten; the toggle-off always 
   it on `slayer:kill-drops` `{ player, npc, npcId, drops }` (the Wilderness bosses, the revenants). A Wilderness boss's
   lair is told of its other drops, not of a key: rsprox 829 tick 2901 (Artio) and 3376 tick 2796 (Venenatis) tell its
   owner alone. Where the loot comes later than the death (the Maggot King's, Araxxor's and the Royal Titans' corpses, a
-  sea creature's harvest), the key still lies where the monster died, and the loot tracker isn't told.
+  sea creature's harvest), the key still lies where the monster died, and the loot tracker isn't told. Only the Maggot
+  King's lies elsewhere, in the player's arena ([maggot-king.md](maggot-king.md)).
 - **Slayer's enchantment ([Wiki](https://oldschool.runescape.wiki/w/Slayer%27s_enchantment), from Mod Ash):** a kill that
   counts for a Krystilia task may also drop one, on a roll of its own beside Larran's key: 1 in 320 - floor(0.8 x
   hitpoints), hitpoints counted to 300 (so 1 in 80 at best), and 1 in 30 from a boss (NPC param 1361, which marks the ten
@@ -295,7 +310,9 @@ Sources: Wiki [Cave horror](https://oldschool.runescape.wiki/w/Cave_horror),
   followed by a 4-tick wait and a scream by a 5-tick one (Wiki). The scream then rolls as a regular
   attack. The kick is the horror's own attack animation (4234/4235 in the captures).
 - **Regular attacks are magical melee:** accuracy rolls against the player's Magic defence, and
-  Protect from Melee blocks them (Wiki: Magical melee).
+  Protect from Melee blocks them (Wiki: Magical melee). Banshees, icefiends, pyrefiends, pyrelords, bloodvelds, jellies
+  and their superiors have it too (`plugins/npcs/MagicalMelee.plugin.js`). Dust devils and choke devils roll theirs
+  against Ranged defence (Wiki: Ranged melee), in the same plugin.
 - **The scream hits everyone beside the horror:** "any players standing next to the cave horror not already in combat
   with it", even in a single-way area (Wiki). It is the same scream for them: a tenth of their base Hitpoints level, a
   regular roll with the icon, 0 with Protect from Melee. Ours: "next to" counts corners, and it starts no fight with
@@ -328,6 +345,8 @@ the molanisk has them, for 8 ticks at most.
 - **Ours:** a ring calls none while one is already out for that player; below 39 Slayer nothing comes
   down; the 8 ticks above; it climbs back 20 ticks after it was last fought, and is on its wall again
   20 ticks after it died or left (Wiki: "relatively quickly").
+- **In a league** the dungeon is Misthalin's (Wiki, `league-areas.json`), so a master gives Molanisks only to a
+  character with that area.
 
 ### Wall beasts
 
@@ -406,7 +425,18 @@ copy of the chamber, with its own gate out (49891, Escape); there is no copy her
   through the prayer without ear protection, so at most 1 (27 of 27 shots did nothing in 2325d95e, and a
   fifth is the least that leaves anything of a 5); the tortoises' attack is silent, as neither recording has
   one fighting back; recoil and Vengeance still hurt them without the chime.
-- **Left out:** the dungeon's gas jets, which hurt whoever stands in one (1694, tick 3989: 19), and its tar.
+- **The tar on the floor** (`areas/PoisonWasteDungeon.plugin.js`): running over it gives "You accidentally step in some
+  sticky tar!" in red and switches run off (Wiki, The Path of Glouphrie, revision 15438957). Both come a tick
+  after the running step, before the next one; that step may end on the tar or only cross it; walking does
+  nothing. Four runs show it: rsprox.net 1694 (revision 226, normal world), ticks 3991 and 4050, and
+  2325d95e (revision 243, normal world 394), ticks 5827 and 5923. The words and the red are the newer recording's
+  (1694 has "accidently", in `e00a19`). The same runs pass a pool's thin edge
+  (5826) and a loose puddle (1694, tick 4044; 5916) with nothing said. **Ours:** which of the edges they don't
+  pass count: those that cover more than half their tile; a Ctrl-click's run ends as well.
+- **The gas jets** (`areas/poisonwastedungeon/GasJets.PoisonWasteDungeon.js`): every 15 ticks they all blow for three
+  ticks, and whoever stood on one as it blew gets "A jet of hot and sulphurous gas blasts into your face!", says
+  "Ouch!" and takes 19 (1694, ticks 3929-4067; the Wiki has them hurting players). **Ours:** 19 every time, the
+  only recorded hit (the Wiki gives no damage); the cycle's phase; somebody teleported onto a jet still blowing (it blocks its tile) is hit too, once a burst.
 - **Leagues:** the dungeon and its creatures are Kandarin's (Wiki), so masters give the task with that area.
   The Poison Waste above, where the entrance is, is Tirannwn's (Wiki): getting there on foot needs both.
 

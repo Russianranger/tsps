@@ -8,11 +8,11 @@
 // row's fight, and digging again once it is beaten gives the next clue. The device is kept.
 const Runtime = require("./Runtime.TreasureTrails");
 const Dialogue = require("./Dialogue.TreasureTrails");
-const { playDig } = require("./Dig.TreasureTrails");
+const { attachDig, isDig, playDig } = require("./Dig.TreasureTrails");
 const League = require("./LeagueAreas.TreasureTrails");
 // The beginner device's bands and Feel lines are the master device's too (Wiki "Treasure Trails/Guide/Hot
 // Cold", rsprox 236/3931).
-const { reading, playFeelSound } = require("../beginner/Runtime.BeginnerTreasureTrails");
+const { reading, playFeelSound, helpHotCold } = require("../beginner/Runtime.BeginnerTreasureTrails");
 const MAKING_HISTORY = "making_history";
 const NO_HISTORY = "treasure-trails-master-when-player-has-not-completed-making-history";
 // Chathead animations and lines of the recorded talks (rsprox 1034 ticks 2338-2352, 2473-2484, 2640-2655, 2770-2772).
@@ -162,8 +162,10 @@ function feel(event, random = Math.random) {
   const current = distance(location(player), target.location);
   player.sendMessage(reading(current, trail.state.previous));
   playFeelSound(core, player, current);
+  helpHotCold(core, player, current, trail.state.previous);
   trail.item.setMetaValue(Runtime.metaKey(trail.tier), { ...trail.state, previous: current });
   player.getInventory().refreshItems();
+  Runtime.sendMasterProgress(player);
   const damage = DAMAGE[0] + Math.floor(random() * (DAMAGE[1] - DAMAGE[0] + 1));
   player.getCombat().getHitQueue().addPendingDamage([new core.HitDamage(damage, core.HitMask.RED)]);
   player.sendMessage(HURTS);
@@ -171,8 +173,7 @@ function feel(event, random = Math.random) {
 }
 
 function dig(event) {
-  const I = core.ItemIdentifiers;
-  if (event.allow === false || !/\bdig\b/i.test(String(event.option)) || ![I.SPADE, I.EASTFLOOR_SPADE].includes(event.itemId)) return;
+  if (!isDig(core, event)) return;
   const { player } = event;
   const trail = masterTrails(player).find(entry => {
     const target = entry.state.hotcold != null && Runtime.data(entry.tier).byRow.get(entry.state.hotcold);
@@ -180,7 +181,7 @@ function dig(event) {
   });
   if (!trail) return;
   event.allow = false;
-  playDig(core, player);
+  playDig(core, event);
   const target = Runtime.data(trail.tier).byRow.get(trail.state.hotcold);
   // Wiki: the dig summons the target's fight; dig again once it is beaten.
   if (target.encounter && trail.state.defeated !== true) {
@@ -197,7 +198,7 @@ module.exports = function attachHotCold(pluginApi) {
   core = api.core;
   api.onBeforeNpcInteraction(talk);
   api.onItemAction("Strange device", { Feel: feel });
-  api.onCanUseItem(dig);
+  attachDig(api, dig);
 };
 
 Object.assign(module.exports, { talk, feel, dig, DIG_SQUARE, INACTIVE, HURTS, COOLS });

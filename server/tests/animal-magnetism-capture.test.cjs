@@ -4,6 +4,7 @@
 const assert = require("node:assert/strict");
 const { test, before, after } = require("node:test");
 const h = require("./quest-capture-harness.cjs");
+const { MODES, ownSong } = require("./helpers/own-song.cjs");
 
 const REQUIRED = ["the_restless_ghost", "ernest_the_chicken", "priest_in_peril"];
 const AT = {
@@ -426,6 +427,19 @@ async function sceneContinue(f) {
   sceneTick(f);
 }
 
+for (const mode of MODES) {
+  test(`the chicken chase leaves the player's own song on in ${mode} mode`, async (t) => {
+    const f = actor(t, "malcolm", 80);
+    await h.talk(f, f.npc);
+    await until(f, "Stand back while I catches 'em, ya city slicker.");
+    const check = ownSong(f.player, mode);
+    for (let i = 0; i < 200 && h.stage(f) < 100; i++) await (h.shown(f) ? sceneContinue(f) : sceneTick(f));
+    for (let i = 0; i < 40; i++) await (h.shown(f) ? sceneContinue(f) : sceneTick(f));
+    assert.equal(f.player.getPacketSender().getVarbit(CUTSCENE_STATUS), 0, "the scene is over");
+    check(235, 236);
+  });
+}
+
 test("Malcolm's chicken chase plays in a copy of the farm and ends clean (1674-1842, issue 3300)", async (t) => {
   const f = actor(t, "malcolm", 80);
   await h.talk(f, f.npc);
@@ -501,7 +515,8 @@ test("Malcolm's chicken chase plays in a copy of the farm and ends clean (1674-1
   assert.deepEqual(tileOf(f), from, "back where the chase began");
   assert.equal(f.player.getPacketSender().getVarbit(CUTSCENE_STATUS), 0);
   assert.equal(f.player.getPacketSender().getVarbit(MINIMAP_STATE), 0);
-  assert.ok(f.sent.some((call) => call.name === "sendJingle" && call.args[0] === 236));
+  // Normal world 6a2e12566b9e46298af1fce846130f3c, ticks 1199 and 1304.
+  assert.deepEqual(f.sent.filter((call) => call.name === "sendJingle").map((call) => call.args), [[235, 104000], [236, 5000]]);
   assert.equal(f.sent.filter((call) => call.name === "sendCameraReset").length >= 1, true);
   assert.equal([...core.World.getNpcs()].some((npc) => npc?.__questSceneOwner === f.player), false, "no actor is left behind");
   assert.equal(f.player.getMovementQueue().isMovementBlocked?.() ?? false, false, "the player can walk again");

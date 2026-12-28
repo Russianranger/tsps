@@ -1,5 +1,6 @@
 const { Area } = require("../../src/main/typescript/elvarg/game/model/areas/Area");
 const Entering = require("../combat/EnteringInCombat");
+const { holdsHammer, holdsImcandoHammer } = require("../items/Hammers");
 const { PrivateArea } = require("../../src/main/typescript/elvarg/game/model/areas/impl/PrivateArea");
 const { Boundary } = require("../../src/main/typescript/elvarg/game/model/Boundary");
 const { Location } = require("../../src/main/typescript/elvarg/game/model/Location");
@@ -94,6 +95,8 @@ const ACTIVITY_DECAY_INTERVAL_TICKS = 3;
 // pest_repair with synth 1728, lifts the barricade or gate one stage and adds 8 to
 // pest_activity_counter; the refusals and a destroyed gate's Open/Close answer with these lines.
 const REPAIR_ANIMATION = 3931;
+// pest_repair_imcando_hammer: rsprox.com 09750be93252494da2f9a660229b5d61 tick 209, another player's repair.
+const IMCANDO_REPAIR_ANIMATION = 8918;
 const REPAIR_SOUND = 1728;
 const REPAIR_ACTIVITY = 8;
 const NO_HAMMER_MESSAGE = "You'll need a hammer to make any repairs!";
@@ -552,6 +555,8 @@ class PestControlMatch {
     this.elapsedTicks = 0;
     this.lastCycle = World.getProcessCycle(); // Match starts on the launch cycle; do not count remaining players processed later on the same tick.
     this.ended = false;
+    /** [won, reason] from the tick the game is decided until `finish` a tick later. */
+    this.ending = null;
     this.shieldOrder = choosePortalOrder();
     this.shieldsDropped = 0;
     this.pendingShieldShouts = [];
@@ -714,19 +719,23 @@ class PestControlMatch {
     const cycle = World.getProcessCycle();
     if (cycle === this.lastCycle) return;
     this.lastCycle = cycle;
+    if (this.ending) {
+      this.finish(...this.ending);
+      return;
+    }
     this.elapsedTicks++;
     this.knightLowest = Math.min(this.knightLowest ?? Infinity, this.knight.getHitpoints());
 
     if (this.knight.getHitpoints() <= 0) {
-      this.finish(false, KNIGHT_KILLED_TEXT);
+      this.end(false, KNIGHT_KILLED_TEXT);
       return;
     }
     if ([...this.portals.values()].every((portal) => portal.dead)) {
-      this.finish(true, "All four portals have been destroyed!");
+      this.end(true, "All four portals have been destroyed!");
       return;
     }
     if (this.elapsedTicks >= GAME_TICKS) {
-      this.finish(true, "The Void Knight completed the ritual!");
+      this.end(true, "The Void Knight completed the ritual!");
       return;
     }
 
@@ -985,7 +994,7 @@ class PestControlMatch {
     }
     if (clickType === 3 && state.damage > 0) {
       const inventory = player.getInventory();
-      if (!inventory.contains(ItemIdentifiers.HAMMER)) {
+      if (!holdsHammer(pluginApi.core, player)) {
         player.sendMessage(NO_HAMMER_MESSAGE);
         return true;
       }
@@ -994,7 +1003,7 @@ class PestControlMatch {
         return true;
       }
       inventory.delete(ItemIdentifiers.LOGS, 1);
-      player.performAnimation(new Animation(REPAIR_ANIMATION));
+      player.performAnimation(new Animation(holdsImcandoHammer(pluginApi.core, player) ? IMCANDO_REPAIR_ANIMATION : REPAIR_ANIMATION));
       player.getPacketSender().sendSoundEffect(REPAIR_SOUND, 1, 0);
       state.damage--;
       this.replaceStructure(state);
@@ -1039,6 +1048,15 @@ class PestControlMatch {
         send(`portal-dead-${portal.index}`, true, () => sender.sendInterfaceDisplayState((GAME_OVERLAY << 16) | (13 + portal.index), false));
       }
     }
+  }
+
+  /**
+   * The game is decided: the jingle plays now, and again as everyone is moved to the jetty a tick later (won: rsprox
+   * 241/911525 t286-287 and t711-712, 237/4006 t284-285; lost: 237/4040 t491-492).
+   */
+  end(won, reason) {
+    this.ending = [won, reason];
+    for (const player of this.players.keys()) player.getPacketSender().sendJingle(won ? WIN_JINGLE : LOSS_JINGLE);
   }
 
   finish(won, reason) {

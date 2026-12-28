@@ -292,6 +292,8 @@ const SCOPED_SOUNDS = new Map([
     [272, [499]], // Thermonuclear smoke devil's attack (bosses/data/thermonuclear-smoke-devil.json, Fight.ThermonuclearSmokeDevil.js); Aberrant & Abhorrent Spectres (2-7, 7402) keep it
     [274, [5867, 5868, 5869]], // Cerberus's summoned souls leaving (bosses/data/cerberus.json); Aberrant & Abhorrent Spectres (2-7, 7402) keep it
     [4085, [8610, 8611, 10398, 10399, 12584, 12585]], // magic-capable Wyrms (npcs/Wyrms.plugin.js sends melee [4085, 0] vs magic [4085, 5] + [1965, 20]); Wyrmlings keep it
+    [276, [7410]], // the greater abyssal demon's every attack (npcs/superiors/GreaterAbyssalDemon.Superiors.js); the other abyssal demons keep it
+    [1075, []], // the Supreme pet in a house's pet arena, an area sound (skills/construction/Menagerie.Construction.js); Dagannoth Rex keeps his attack
     [312, []], // Darkmeyer Frank's petting sound (npcs/DarkmeyerFrank)
     [713, []], // a cat pet's catch of a rat, the same rat_hit synth (npcs/pets/Chase.Pets); the rats' own hit keeps it
     [606, []], [607, []], // the Hunter lizard trap's spook and escape (skills/hunter/Dungeon.Hunter)
@@ -305,6 +307,12 @@ const SCOPED_SOUNDS = new Map([
     [410, []],
     // Ba-Ba's boulder wave and rockfall, area sounds of her room's script (the Wardens' Ba-Ba keeps 6014).
     [428, []], [1471, []], [6435, []], [5960, []], [6014, []],
+    // The Wardens' room (minigames/toa/Wardens.TombsOfAmascut.js) sends each of these once, with the sequence it belongs to:
+    // Tumeken's Warden (11749) is struck only as the second phase wakes, and its attacks are the platforms' specials.
+    ...[6065, 6205, 6249, 6167, 6150, 6091, 6178, 6101, 6037].map((sound) => [sound, [11749]]), // the waking
+    ...[6142, 6085, 6043, 6155, 6226, 6061, 6220, 6261].map((sound) => [sound, [11749]]), // a full platform's special
+    ...[6228, 6109, 6196].map((sound) => [sound, [11755]]), // the second phase's end
+    [233, []], // no sound there: the delay of the waking's 6091 (WAKE_SOUNDS); the abyssal walker keeps its attack
 ]);
 /**
  * Rows read off single recordings (scripts/npc-recorded-sounds.json: npc, kind, sound, delay, the ticks of
@@ -313,6 +321,10 @@ const SCOPED_SOUNDS = new Map([
  * every hobgoblin's attack). Nothing else on the server plays these for the NPC they name.
  */
 const RECORDED_ROWS = JSON.parse(fs.readFileSync(path.join(here, "npc-recorded-sounds.json"), "utf8")).rows;
+// A variant in SOUNDS_AS takes the rows of the monster it sounds as too.
+for (const [variant, id] of SOUNDS_AS) {
+    RECORDED_ROWS.push(...RECORDED_ROWS.filter((row) => row.npc === id).map((row) => ({ ...row, npc: variant })));
+}
 const recordedKeys = new Set(RECORDED_ROWS.map((row) => `${row.npc}|${row.kind}|${row.sound}`));
 /** Fills the kinds `table` has no sound for; one it has stays. */
 function fillRecorded(table) {

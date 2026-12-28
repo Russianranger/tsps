@@ -47,6 +47,15 @@ Those uncaptured alternatives use Wiki transcript wording; the UIM line starts "
 while the captured ordinary-account line starts "You get". No-house travel skips the tablet
 handler and silently falls back to Rimmington.
 
+The endless night also takes 24 off Miscellania's approval (of 127) with its wake-up lines at +3,
+and the days still owed to the kingdom are paid after it, in the same tick (recording 948, rev 235,
+ordinary world 367, tick 9690: 32 to 8, then 12, 17, 23, 30 and 32). A value below 24 becomes 32
+(the Wiki, marked "citation needed"). Without Throne of Miscellania it takes nothing (the Wiki);
+that an Ultimate Ironman, who gets the same line there, loses nothing either is ours. So is what a
+scene cut short does: the night is taken then, once, without its line. A server stop saves the players
+without a logout, so the night, and the heady beer's ensouled heads, are settled before that save
+(`settleAtShutdown`, [player saves](player-saves.md)).
+
 Bank transfers retain metadata; rejected items are registered on the ground before their exact
 source slot is cleared. Ordinary charting tools reuse CargoHold's split-part/duplicate storage;
 tagged tool copies stay eligible for normal bank/ground handling rather than lose metadata.
@@ -136,7 +145,9 @@ The following qualifications remain; measured timings above supersede the earlie
   RSProx recording 944 research identifies synth 7524 (5 loops, delay 0) and synth 519
   (1 loop, delay 20) at the drink's tick 4816; both assets exist in revision 242. They still need
   audible in-client acceptance before being added.
-- Alone at Sea's music is identified: recording940 sends track147 at +11. The implementation
+- Alone at Sea's music is identified: recording940 sends track147 (silence) at +11, in Area mode, and
+  no song again after the scene: none for the 1,241 ticks to the next jingle (t8602 to t9843). On Single and
+  Shuffle the player's own song goes on. The implementation
   sends the full recorded message-box schedule at +0/13/26/41/58/77/98/121/146, fade-out
   at +11 and fade-in at +146 with50 client cycles, releasing scene controls after fade-in.
   The first eight boxes have no Continue control; the final box stays until the player continues.

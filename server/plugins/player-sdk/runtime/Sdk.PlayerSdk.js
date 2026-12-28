@@ -8,6 +8,7 @@ const TRADE_CONFIRM_GROUP = 334; // Trading.CONFIRM_INTERFACE
 const BANK_GROUP = 12; // the bank interface (`bankmain` in the cache)
 const { clientWorld } = require("../client/mirror/ClientWorld.PlayerSdk");
 const Messages = require("../client/write/Messages.PlayerSdk");
+const { assertTabShown } = require("./SideTabs.PlayerSdk");
 const { planRoute } = require("../client/navigation/LongRoutePlanner.PlayerSdk");
 const Travel = require("../client/navigation/Travel.PlayerSdk");
 const SeaRoutes = require("../client/navigation/SeaRoutes.PlayerSdk");
@@ -44,6 +45,8 @@ const remember = (key, result, ms = NO_ROUTE_MS) => {
 
 const DEFAULT_RADIUS = 15;
 const MAX_SCAN_RADIUS = 64;
+// Required when first used (they need this file) and kept: a route asks about thousands of tiles.
+let Doors, Collision;
 const DEFAULT_WAIT_TICKS = 50;
 const MAX_WAIT_TICKS = 6000;
 
@@ -114,6 +117,7 @@ class PlayerSDK {
     this.sent = 0;
     this.lastSentTick = -1;
     this.blockedDoors = new Map();
+    this.refusedCrossings = new Map(); // walkTo's: transport key -> { fails, until (tick) }
   }
   // ---------------------------------------------------------------------------------------
   // The player
@@ -274,6 +278,7 @@ class PlayerSDK {
     const p = this.player();
     // A server bot gets a client input queue the first time the SDK drives it.
     if (p.isPlayerBot?.() === true) this.core.attachBotInput?.(p);
+    assertTabShown(p, message);
     if (!this.core.dispatchClientMessages(p, [message])) {
       throw new Error(`${this.username} cannot take input (no connection or bot input)`);
     }
@@ -318,8 +323,10 @@ class PlayerSDK {
 
   _withDistance(p, list) {
     const here = require("../client/mirror/ClientScene.PlayerSdk").clientScene(this.core, p).self; // where the client is
+    // Aboard a boat, what is out on the sea is as far off as it is from the boat.
+    const from = here.aboard && here.boat ? [here, here.boat] : [here];
     return list.map((entry) => ({
-      ...entry, distance: Math.max(Math.abs(entry.x - here.x), Math.abs(entry.y - here.y)),
+      ...entry, distance: Math.min(...from.map((spot) => Math.max(Math.abs(entry.x - spot.x), Math.abs(entry.y - spot.y)))),
     })).sort((a, b) => a.distance - b.distance);
   }
 
@@ -360,16 +367,17 @@ class PlayerSDK {
 
   // Closed doors and gates on a tile (in one of its walls or across it), as route waypoints list them.
   _doorsAt(p, x, y, z) {
-    const { MapObjects, ObjectDefinition, RegionManager } = this.core;
+    const { ObjectDefinition, RegionManager, World, CacheDefinitions } = this.core;
+    Doors ??= require("../client/navigation/Doors.PlayerSdk");
+    Collision ??= require("../client/mirror/ClientCollision.PlayerSdk");
     RegionManager.getClipping(x, y, z, null); // loads the region's map objects
     const found = [];
-    for (const object of MapObjects.mapObjects.get(MapObjects.getHash(x, y, z)) ?? []) {
-      const at = object.getLocation();
-      if (at.getX() !== x || at.getY() !== y || at.getZ() !== z) continue;
-      const definition = ObjectDefinition.forPlayer(object.getId(), require("../client/navigation/Doors.PlayerSdk").clientVars(p, this.core.World, this.core.CacheDefinitions));
+    for (const { id, type } of Collision.locsAt(p, x, y, z, this.core)) {
+      if (!Doors.everADoor(id, type, this.core)) continue;
+      const definition = ObjectDefinition.forPlayer(id, Doors.clientVars(p, World, CacheDefinitions));
       const name = definition?.getName?.() ?? "";
-      const option = require("../client/navigation/Doors.PlayerSdk").passName(definition?.getInteractions?.(), name);
-      if (require("../client/navigation/Doors.PlayerSdk").isDoor(name, object.getType()) && option) found.push({ id: object.getId(), name, option, x, y, z });
+      const option = Doors.passName(definition?.getInteractions?.(), name);
+      if (Doors.isDoor(name, type) && option) found.push({ id, name, option, x, y, z });
     }
     return found;
   }
@@ -447,6 +455,7 @@ function chunk(text, size) {
 // The dialogue the client shows in its chatbox, read from what it was sent: the mounted chatbox group, its widget texts, the NPC or
 // player head, the item on the box, and the option list (client script 58: title, "a|b|c").
 const OPTIONS_GROUP = 219, PLAYER_GROUP = 217, STATEMENT_GROUP = 229, ITEM_GROUP = 193, DOUBLE_ITEM_GROUP = 11, OPTIONS_SCRIPT = 58;
+const BOTH_HEADS_GROUP = 60; // an NPC and the player saying one line: the names and the words sit a child further on
 function readDialogue(core, p) {
   const view = track(p, core.World);
   const { widgets } = view;
@@ -465,8 +474,10 @@ function readDialogue(core, p) {
     return { kind: "options", title: title && title !== "Select an Option" ? title : undefined, options: String(options ?? "").split("|").filter(Boolean) };
   }
   if (widgets.npcHead.has(uid(2))) {
-    const speaker = core.NpcDefinition.forId(widgets.npcHead.get(uid(2)))?.getName()?.replace(/_/g, " ");
-    return { kind: "npc", speaker, text: text(6) };
+    // The name the box shows. A line can name its own speaker, and the head's definition can have none (a multi-form NPC's
+    // base form, a voice from behind a door).
+    const [name, line] = group === BOTH_HEADS_GROUP ? [5, 7] : [4, 6];
+    return { kind: "npc", speaker: text(name), text: text(line) };
   }
   if (group === PLAYER_GROUP) return { kind: "player", speaker: text(4), text: text(6) };
   if (group === STATEMENT_GROUP) return { kind: "statement", text: text(3) };
@@ -487,11 +498,7 @@ function templateTile(scene, x, y, z) {
   return { x: chunk.chunkX * 8 + (x & 7), y: chunk.chunkY * 8 + (y & 7), z: chunk.plane };
 }
 
-/** A palette entry of a region rebuild (TemplatedInstanceArea.packTemplateChunk), or null for an empty zone. */
-function unpackChunk(packed) {
-  if (packed === undefined || packed < 0) return null;
-  return { plane: (packed >> 24) & 3, chunkX: (packed >> 14) & 0x3ff, chunkY: (packed >> 3) & 0x7ff, rotation: (packed >> 1) & 3 };
-}
+const { unpackChunk } = require("../client/mirror/Scene.PlayerSdk");
 
 // The sailing panel's varbits a client reads about its own boat (sailing's SailingContent VARBIT): the sails, and its role aboard.
 const SAILING_MOVE_MODE_VARBIT = 19175;

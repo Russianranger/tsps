@@ -38,7 +38,7 @@ function fixture() {
   };
   const sender = new Proxy({}, { get: (_, name) => (...args) => (sent.push([name, ...args]), sender) });
   const skills = { level: 1, xp: 0, getCurrentLevel() { return this.level; }, addExperiences(skill, xp) { this.xp += xp; } };
-  const player = { getUsername: () => "Tester", getInventory: () => inventory, getSkillManager: () => skills, getEquipment: () => ({ getItems: () => worn }),
+  const player = { getUsername: () => "Tester", getBanks: () => [], getInventory: () => inventory, getSkillManager: () => skills, getEquipment: () => ({ getItems: () => worn }),
     getPacketSender: () => sender, getLocation: () => position, getPrivateArea: () => null, isPlayer: () => true, getAsPlayer: () => player,
     getAttribute: key => attributes.get(key), setAttribute: (key, value) => attributes.set(key, value),
     sendMessage: message => sent.push(["message", message]), performAnimation: value => sent.push(["animation", value]),
@@ -250,7 +250,7 @@ test("a task done without the challenge scroll doesn't count, and Sherlock sets 
 
 test("a kill step's NPC drops the next clue for its killer, carrying the trail; without the clue it drops nothing", () => {
   const f = fixture();
-  const npc = { getLocation: () => new core.Location(3000, 3000, 0) };
+  const npc = { getLocation: () => new core.Location(3000, 3000, 0), getPrivateArea: () => null };
   for (const step of ofKind("cryptic", "kill").filter(entry => Runtime.data(ELITE).rollable.includes(entry))) {
     f.items.fill(null);
     f.place(step);

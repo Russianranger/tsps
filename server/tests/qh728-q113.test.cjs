@@ -117,7 +117,7 @@ function playerFixture(options = {}) {
     getUsername: () => 'qh728-q113',
     getLocation: () => options.location ?? new core.Location(3250, 9525, 2),
     moveTo(next) { moves.push([next.getX(), next.getY(), next.getZ()]); },
-    getMovementQueue: () => ({ reset() {}, setBlockMovement() {}, isMovementBlocked: () => false }),
+    getMovementQueue: () => ({ reset() {}, setBlockMovement() {}, getBlockMovementGeneration: () => 0, isMovementBlocked: () => false }),
     setForceMovement(move) { this.forceMovement = move; },
     setPositionToFace() {},
     busy: () => false,
@@ -125,7 +125,7 @@ function playerFixture(options = {}) {
     performAnimation(animation) { calls.push(['animation', animation?.getId?.()]); },
     sendMessage(text) { messages.push(text); },
     isRegistered: () => true,
-    getDialogueManager: () => ({ isActive: () => false, getCurrent: () => null, startDialogues() {}, reset() {} }),
+    getDialogueManager: () => ({ isActive: () => false, getOwner: () => undefined, getCurrent: () => null, startDialogues() {}, reset() {} }),
   };
 }
 
@@ -663,11 +663,11 @@ test('the lantern route ends at a collision-valid ledge tile within item-use rea
   const player = playerFixture({ items: [[I.SAPPHIRE_LANTERN_3, 1]] });
   h.quest.setStage(player, 1);
   const route = { player, npc: {}, npcId: N.LIGHT_CREATURE_4, clickType: 0,
-    itemId: I.SAPPHIRE_LANTERN_3, range: 1, ignoreProjectileClip: false,
+    itemId: I.SAPPHIRE_LANTERN_3, range: 1, ignoreProjectileClip: true,
     location: { x: 3226, y: 9518, z: CHASM_PLANE } };
   h.routeNpc(route);
   assert.equal(route.range, 10, 'the quest grants only the canonical lantern-on-creature route extended reach');
-  assert.equal(route.ignoreProjectileClip, true, 'the pool blocks projectile line of sight, not the lantern use');
+  assert.equal(route.ignoreProjectileClip, false, 'the lantern is used once the creature is in sight');
   const unrelatedItem = { ...route, itemId: I.MAGIC_STONE, range: 1, ignoreProjectileClip: false };
   h.routeNpc(unrelatedItem);
   assert.equal(unrelatedItem.range, 1, 'other item-on-creature routes retain normal reach');
@@ -706,6 +706,7 @@ test('the real item-on-NPC packet carries quest route policy into MovementQueue'
   player.getInventory = () => ({ capacity: () => 28, getItems: () => inventoryItems,
     getAmount: (id) => inventoryItems.filter((item) => item.getId() === id).reduce((n, item) => n + item.getAmount(), 0) });
   player.getMovementQueue = () => ({
+    reset() {}, setBlockMovement() {}, getBlockMovementGeneration: () => 0,
     walkToEntity(entity, callback, range, ignoreProjectileClip, allowOverlappingTiles) {
       movement.push({ entity, callback, range, ignoreProjectileClip, allowOverlappingTiles });
     },
@@ -724,7 +725,7 @@ test('the real item-on-NPC packet carries quest route policy into MovementQueue'
     UseItemPacketListener.itemOnNpc(player, 0, targetIndex, I.SAPPHIRE_LANTERN_3, 0);
     assert.equal(movement.length, 1);
     assert.equal(movement[0].range, 10);
-    assert.equal(movement[0].ignoreProjectileClip, true);
+    assert.equal(movement[0].ignoreProjectileClip, false, 'the player walks until the creature is in sight');
     assert.equal(movement[0].allowOverlappingTiles, true);
     movement[0].callback();
   } finally {
@@ -837,7 +838,9 @@ test('a start conversation that closes early still gives the camera back, once',
   const h = harness();
   const player = playerFixture({ attributes: { 'quest.points': 43 } });
   let active = true;
-  player.getDialogueManager = () => ({ isActive: () => active, getCurrent: () => null, startDialogues() {}, reset() {} });
+  const talk = {};
+  player.getDialogueManager = () => ({ isActive: () => active, getOwner: () => (active ? talk : undefined), getCurrent: () => null, startDialogues() {}, reset() {} });
+  player.getPacketSender().getChatboxOwner = () => (active ? talk : undefined);
   h.start(player);
   h.tick(3);
   assert.equal(player.calls.filter((call) => call[0] === 'camera-reset').length, 0, 'held while she talks');

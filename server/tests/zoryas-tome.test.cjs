@@ -18,6 +18,8 @@ const { CHARGES_META_KEY, MAX_CHARGES, buffs, onMaxHit, onAttackRoll, onHitResol
 const resolvers = [];
 const itemActions = new Map();
 const specials = [];
+/** What content answers to "combat:consume-charge"; nothing unless a test sets it. */
+let onConsume = null;
 const core = PluginManager.getCoreApi();
 Zorya.register({
     core,
@@ -27,6 +29,7 @@ Zorya.register({
     onItemOnItem: () => {},
     onCombatHitResolved: () => {},
     onCustomEvent: () => {},
+    emitCustomEvent: (name, event) => { if (name === 'combat:consume-charge') onConsume?.(event); },
 });
 
 const NPC = { isPlayer: () => false, getLocation: () => ({ getX: () => 1, getY: () => 0 }), getSize: () => 1 };
@@ -43,7 +46,7 @@ function playerWithTome({ id = I.ZORYAS_TOME, charges = 0, special = 0 } = {}) {
         getAsPlayer: () => player,
         getLocation: () => ({ getX: () => 0, getY: () => 0 }),
         getEquipment: () => ({ getItems: () => equipment, refreshItems: () => {} }),
-        getCombat: () => ({ setCastSpell: (spell) => { castSpell = spell; }, reset: () => {} }),
+        getCombat: () => ({ setCastSpell: (spell) => { castSpell = spell; }, setPreviousCast: () => {}, reset: () => {} }),
         getUpdateFlag: () => ({ flag: () => {} }),
         isSpecialActivated: () => special > 0,
         getSpecialPercentage: () => special,
@@ -102,7 +105,7 @@ test("each delayed tome hit retains its cast spell and impact graphic", () => {
         method.canAttack(built.player, NPC);
         const normalHit = method.hits(built.player, NPC)[0];
         const normalSpell = built.castSpell;
-        assert.equal(normalHit.getSpell(), normalSpell);
+        assert.ok(normalHit.getSpell() === normalSpell);
         assert.equal(normalSpell.endGraphic().id, 4429);
 
         built.player.isSpecialActivated = () => true;
@@ -110,8 +113,8 @@ test("each delayed tome hit retains its cast spell and impact graphic", () => {
         method.canAttack(built.player, NPC);
         const specialHit = method.hits(built.player, NPC)[0];
         const specialSpell = built.castSpell;
-        assert.equal(specialHit.getSpell(), specialSpell);
-        assert.notEqual(specialSpell, normalSpell, "the second cast has its own spell state");
+        assert.ok(specialHit.getSpell() === specialSpell);
+        assert.ok(specialSpell !== normalSpell, "the second cast has its own spell state");
         assert.equal(normalHit.getSpell().endGraphic().id, 4429, "a later special cast cannot rewrite the earlier impact");
         assert.equal(specialHit.getSpell().endGraphic().id, 4430);
     } finally {
@@ -127,10 +130,33 @@ test('every cast spends a charge, base max hit is 18 at 3 ticks, and the last ch
     assert.equal(method.attackDistance(built.player), 7);
     assert.equal(method.canAttack(built.player, NPC), true);
     assert.equal(built.castSpell.maximumHit(), 18);
-    assert.equal(built.tome.getId(), I.ZORYAS_TOME_UNCHARGED_);
+    // The charge is paid when the cast is done, after its hit is rolled (finished), not when it is allowed.
+    assert.deepEqual([built.tome.getId(), Zorya._test.chargesOf(built.tome)], [I.ZORYAS_TOME, 1]);
+    method.finished(built.player, NPC);
+    assert.deepEqual([built.tome.getId(), Zorya._test.chargesOf(built.tome)], [I.ZORYAS_TOME_UNCHARGED_, 0]);
+    assert.match(built.messages.at(-1), /run out of charges/);
     assert.equal(method.canAttack(built.player, NPC), false);
     assert.match(built.messages.at(-1), /no charges/);
     assert.equal(specials[0].drainAmount, 50);
+});
+
+test('content that saves charges is asked for each cast, and may give some back up to 20,000', (t) => {
+    t.after(() => { onConsume = null; });
+    const cast = (charges, answer) => {
+        const built = playerWithTome({ charges });
+        const method = resolvers[0].resolve(built.player);
+        onConsume = (event) => {
+            assert.deepEqual([event.player, event.itemId, event.magic], [built.player, I.ZORYAS_TOME, true]);
+            Object.assign(event, answer);
+        };
+        method.canAttack(built.player, NPC);
+        method.finished(built.player, NPC);
+        return [built.tome.getId(), Zorya._test.chargesOf(built.tome)];
+    };
+    assert.deepEqual(cast(1, { skip: true }), [I.ZORYAS_TOME, 1], 'the last charge kept');
+    assert.deepEqual(cast(5, { skip: true, extra: 1 }), [I.ZORYAS_TOME, 6]);
+    assert.deepEqual(cast(MAX_CHARGES, { skip: true, extra: 1 }), [I.ZORYAS_TOME, MAX_CHARGES]);
+    assert.deepEqual(cast(5, {}), [I.ZORYAS_TOME, 4], 'nothing saved');
 });
 
 test("Zorya's flow: the special buffs accuracy and damage, a landed hit buffs the next three attacks at 2 ticks", (t) => {

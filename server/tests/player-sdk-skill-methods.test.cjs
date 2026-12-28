@@ -271,8 +271,12 @@ test("skillMethods: a pickpocket row names its quest, the NPC ids it claims, and
   // The level-20 "Guard" is the H.A.M. storeroom's (ids 4522-4526), not every Guard: its row says which NPCs count.
   assert.deepEqual([row("ham storeroom guard")?.level, row("ham storeroom guard")?.at.npcIds], [20, [4522, 4523, 4524, 4525, 4526]]);
   assert.deepEqual([row("guard")?.level, row("guard")?.at.npcIds], [40, undefined]);
+  // Two targets are stolen from by another option of their menu (pickpocketing.json `option`): neither has a Pickpocket to click.
+  const data = require("../plugins/skills/data/pickpocketing.json").targets.filter((d) => !d.option);
+  const thieving = bot.sdk.data.server.skillMethods({ skill: "thieving" });
+  const option = (name) => thieving.find((m) => m.kind === "gather" && m.at?.npcs?.includes(name))?.at.option;
+  assert.deepEqual([option("Digsite workman"), option("Desert Phoenix")], ["Steal-from", "Grab-feather"]);
   // A row's name is its identity: no two pickpocket rows share one, and every target in the data has its row.
-  const data = require("../plugins/skills/data/pickpocketing.json").targets;
   assert.equal(new Set(rows.map((m) => m.name)).size, rows.length);
   assert.equal(rows.length, data.length);
   assert.equal(rows.filter((m) => m.quests).length, data.filter((d) => d.quest).length);
@@ -456,7 +460,7 @@ test("skillMethods: a trap set on the map names its loc, option and what setting
   assert.deepEqual(fish("Raw karambwan").inputs, [{ name: "Raw karambwanji", count: 1 }]);
   assert.ok(fish("Infernal eel").at.wear.includes("Ice gloves"));
   // The name its spots are found by.
-  assert.deepEqual([fish("Raw monkfish").at.tool, fish("Raw lobster").at.tool, fish("Raw pike").at.tool], ["MONKFISH_NET", "LOBSTER_POT", "PIKE_ROD"]);
+  assert.deepEqual([fish("Raw monkfish").at.tool, fish("Raw lobster").at.tool, fishing.find((m) => m.name === "Raw pike" && !m.at.share).at.tool], ["MONKFISH_NET", "LOBSTER_POT", "PIKE_ROD"]);
   assert.deepEqual(["Raw monkfish", "Raw karambwan", "Raw jumbo squid", "Raw guppy"].map((name) => fish(name).members), [true, true, true, false], "as the cache marks the fish");
   for (const name of ["Raw swordtip squid", "Raw jumbo squid"]) {
     const [harpoon, lanterns] = fish(name).tools;
@@ -465,8 +469,21 @@ test("skillMethods: a trap set on the map names its loc, option and what setting
     assert.deepEqual(fish(name).at.lanternIds, [...require("../plugins/skills/Fishing.plugin").LIT_LANTERNS]);
   }
   assert.equal(fish("Raw shrimps").at.npcIds, undefined, "a spot that goes by its options needs no ids");
-  const boats = new Set(require("../plugins/skills/Fishing.plugin").BOAT_SPOTS.keys());
-  assert.ok(fishing.every((m) => !(m.at.npcIds ?? []).some((id) => boats.has(id))), "no spot fished from a deck");
+  // The spots fished from a boat say so, with the boat they need, and come after the shore's row for the same fish.
+  const { BOAT_SPOTS } = require("../plugins/skills/Fishing.plugin");
+  const boats = fishing.filter((m) => m.at.boat);
+  assert.deepEqual([...new Set(boats.flatMap((m) => m.at.npcIds))].sort(), [...BOAT_SPOTS.keys()].sort());
+  assert.ok(fishing.every((m) => m.at.boat || !(m.at.npcIds ?? []).some((id) => BOAT_SPOTS.has(id))));
+  assert.deepEqual(["Raw shrimps", "Raw sardine", "Raw karambwan", "Raw anglerfish", "Raw monkfish"].map((name) => [fish(name).at.boat, boats.find((m) => m.name === name)?.at.boat]),
+    [[undefined, "raft"], [undefined, "any"], [undefined, "raft"], [undefined, "any"], [undefined, "raft"]]);
+  assert.equal(boats.find((m) => m.name === "Raw shrimps").at.option, "Small net", "the option as the boat spot spells it");
+  // A spot that lands one item off a table a catch: a row an item, with how often it is that one.
+  const share = (tool, name) => fishing.find((m) => m.at.tool === tool && m.name === name)?.at.share;
+  assert.deepEqual([share("PARK_NET", "Jade"), share("PARK_NET", "Broken glass"), share("STRANGLEWOOD_ROD", "Loop half of key")], [0.01, 0.2964, 0.001515]);
+  for (const tool of ["PARK_NET", "STRANGLEWOOD_ROD"]) {
+    const one = fishing.filter((m) => m.at.tool === tool && m.name !== "Loop half of key").reduce((sum, m) => sum + m.at.share, 0);
+    assert.ok(Math.abs(one - 1) < 0.001, `${tool}: every catch is one of its items (${one})`);
+  }
   // The quests the traps are learned in: Traps.Hunter refuses a box trap or a maniacal monkey's without them.
   assert.deepEqual([row("Ferret").quests, row("Maniacal monkey").quests, row("Wild kebbit").quests], [["Eagles' Peak"], ["Monkey Madness II"], undefined]);
   // Every trap row now says what it takes: no empty tool group.
@@ -517,11 +534,14 @@ test("skillMethods: rooms (kind room: type id, level, cost in coins) and the saw
   assert.ok(kitchen.inputs[0].count >= 1000 && Number.isInteger(kitchen.at.room.id));
   assert.equal(rows.filter((m) => m.kind === "room" && m.name === "skill hall").length, 1, "a hall's upstairs half is not a room of its own");
   const plank = rows.find((m) => m.name === "Plank" && m.at?.option === "Buy-plank");
-  assert.deepEqual([plank.kind, plank.xp, plank.outputs, plank.at.menu], ["make", 0, ["Plank"], "Logs"]);
+  assert.deepEqual([plank.kind, plank.xp, plank.outputs, plank.at.menu], ["make", 0, ["Plank"], "Wood - 100gp"]);
+  // Every plank's `menu` is the line the operator's menu shows, its price with it, not the log's own name.
+  const menus = rows.filter((m) => m.at?.option === "Buy-plank").map((m) => m.at.menu);
+  assert.ok(menus.includes("Oak - 250gp") && menus.includes("Rosewood - 7,500gp"), menus.join(", "));
   assert.deepEqual(plank.inputs.map((i) => [i.name, i.count]), [["Logs", 1], ["Coins", 100]]);
   assert.ok(plank.at.npcs.includes("Sawmill operator"));
   assert.ok(rows.some((m) => m.name === "Oak plank" && m.at?.option === "Buy-plank"));
-  assert.deepEqual(["Plank", "Oak plank", "Teak plank", "Mahogany plank"].map((name) => rows.find((m) => m.name === name && m.at?.option === "Buy-plank")?.members), [false, true, true, true], "members by the item (review #9198)");
+  assert.deepEqual(["Plank", "Oak plank", "Teak plank", "Mahogany plank"].map((name) => rows.find((m) => m.name === name && m.at?.option === "Buy-plank")?.members), [true, true, true, true], "a free world's operators don't trade (Wiki, Sawmill operator)");
 });
 
 test("skillMethods: a food is cooked where the game cooks it: Camdozaal's fish at its preparation table, a spit roast on a fire", async (t) => {
@@ -533,6 +553,8 @@ test("skillMethods: a food is cooked where the game cooks it: Camdozaal's fish a
   assert.ok(bot.sdk.data.cache.objectSites({ name: table[0], limit: 1 }).length, table[0] + " is on the map");
   assert.equal(Cookers.filter((row) => row.facility).length, 4, "guppy, cavefish, tetra and catfish");
   assert.deepEqual(["Cavefish", "Tetra", "Catfish"].map((name) => food(name).at.locs), [table, table, table]);
+  // Cut up with a knife, in the ruins Below Ice Mountain opens.
+  for (const name of ["Guppy", "Cavefish", "Tetra", "Catfish"]) assert.deepEqual([food(name).tools, food(name).quests], [[["Knife"]], ["Below Ice Mountain"]], name);
   assert.deepEqual([food("Roast bird meat").at.locs, food("Roast bird meat").skills], [["Fire"], { Firemaking: 20 }]);
   assert.deepEqual(food("Shrimps").at.locs, ["Range", "Cooking range", "Fire"]);
   assert.equal(food("Karambwanji").duringQuest, "Tai Bwo Wannai Trio");

@@ -232,9 +232,14 @@ course's `marks` block:
   which with the cooldown gives the Wiki's 5-6 marks an hour at 95 laps an hour; the Shayzien
   courses and Werewolf use the rooftop 2/6 (Werewolf's one tile, 3540,9888, is the Wiki's). The
   Shayzien marks spawn only before the courses split (Wiki), so both use the same guessed tiles.
-  The Gnome Stronghold and Barbarian Outpost courses give marks too (since 8 May 2024), but have
-  no `marks` block: their tiles and chances aren't known. Prifddinas and the Wilderness course give
-  none.
+  The Gnome Stronghold and Barbarian Outpost courses (since 8 May 2024) use 1/4 (ours; 2/6 would give
+  13-16 an hour, over the Wiki's ranges): worked out with the cooldown, about 11.4-12.3 marks an hour on 40-47
+  second Gnome laps (the Wiki says 10-12) and 13.6-14.2 on 29-32 second Barbarian ones (13.5-15). Marks left
+  on the floor don't change it: the cooldown starts when a mark spawns. Their one tile each is partly ours: the Wiki's Gnome pin, 2486,3422,
+  is blocked in the cache, so the mark lies a tile south of it, before the branch down; for the
+  Barbarian Outpost it only says "after the Balancing Ledge", so the mark lies on the tile the ledge
+  ends on (2532,3547,1). The laps found in recordings (923339 and 923854, one Gnome lap each) spawned no mark.
+  Prifddinas and the Wilderness course give none.
 
 ## Shayzien Agility Course (basic and advanced)
 
@@ -622,6 +627,9 @@ row stays 0 (ours).
   before the part was taken, the way back the one finished towards Turgall after. Heavy parts "can
   only be taken back via the Agility route" and delicate ones via the grapple route (Wiki). A part
   he did not ask for, used on him, gets his wrong-part line; broken parts are taken with his lines.
+- **Parts break** (Wiki, each part's page): any part carried in a teleport, and a delicate one taken through a
+  narrow gap: here the tunnel, which every way by the Agility route passes. The part turns into its broken item
+  where it lies in the pack. Ours: nothing is said, as no line is recorded or on the Wiki.
 - **Marks of grace** (Wiki, Mark of Grace: added 8 May 2024, 10-14 an hour, "regardless of the
   routes taken"): a delivery is the course's lap, so it rolls the mark with the usual cooldown
   and chance and goes in the loot tracker as Dorgesh-Kaan (enum 4976 entry 19). The mark lands on
@@ -636,8 +644,8 @@ row stays 0 (ours).
   two ways differ (here the way back); the crossbow refusal line is the repository's grapple
   wording, not recorded here.
 - **Not done** (no source for the details): the falls from the cables and ladders (Wiki: about 10
-  damage, down to the cavern floor, the part damaged) and parts broken by teleporting (a grapple can
-  break: docs/agility-shortcuts.md); Death to the Dorgeshuun is not checked on the obstacles themselves;
+  damage, down to the cavern floor, the part damaged), and with them the fall from a pylon with a heavy part
+  (Wiki, Powerbox and Cog); a grapple can break (docs/agility-shortcuts.md); Death to the Dorgeshuun is not checked on the obstacles themselves;
   the part varbits 3453/3454 and the route varbit 3458 are not sent (their values are not mapped
   to parts). The old generator's and the power station's stairs are the shared stairs handling,
   unchanged here (checked by native clicks both ways).

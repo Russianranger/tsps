@@ -47,13 +47,14 @@ All ticks below are from rsprox 3399 (a solo fight, two kills) and agree with 32
 
 - Five segments (14017 `huey_body_part`, 250 hitpoints, passive) lie in their caves: (1530, 3276) in the cave at (1530, 3275), (1524, 3277) at (1523, 3276), (1527, 3273) at (1527, 3271) (diagonal art), (1520, 3273) at (1519, 3273) and (1524, 3270) at (1523, 3269). The caves are `df_cave_snow01_entrance03_huey` (55243, diagonal 55246).
 - A segment beaten turns to rubble (14018) on the spot; its cave plays `huey_body_death` (11687, diagonal 11688) with sound 9664, and 3 ticks later becomes a plain cave (55242, 55245). The barrier (55206, `huey_p2_barrier`, 3x6, solid) at (1515, 3268) plays `huey_p2_barrier_damage_01` (11706).
+- The last hit on a segment sets off that player's Death Charge, as does the last hit on the head; the tail's doesn't ([Death Charge](arceuus-death-charge.md#bosses-that-dont-die)) (Wiki).
 - The last one: the barrier's `huey_p2_barrier_transition` (11700), "The Hueycoatl shifts, opening a path up the mountain." and a camera shake; 9 ticks later the barrier becomes `huey_p2_barrier_retracted` (55207, walkable). The barrier is what keeps the summit closed: the map has no other block on the way up.
 - The head attacks during the body phase too, every 20 ticks.
 
 ### Phase 2: the head
 
 - The head (14009, 7x7, 2500 hitpoints) lies at (1509, 3290) and never moves. It attacks every 18, 18, 24 ticks.
-- At half health (1250) it shields itself on the same tick: "The Hueycoatl shields itself!", `huey_shield_activation` (11676) and the change to 14011 (`huey_head_invulnerable`), which takes no damage. The tail (14014, 5x5, 300 hitpoints) spawns at (1518, 3281) and shows west at (1502, 3281) a tick later.
+- At half health (1250) it shields itself on the same tick: "The Hueycoatl shields itself!", `huey_shield_activation` (11676) and the change to 14011 (`huey_head_invulnerable`), which takes no damage (not done: a thrall's hits still land on it). The tail (14014, 5x5, 300 hitpoints) spawns at (1518, 3281) and shows west at (1502, 3281) a tick later.
 
 ### Phase 3: the tail
 
@@ -70,7 +71,7 @@ All ticks below are from rsprox 3399 (a solo fight, two kills) and agree with 32
 
 ### The kill and the respawn
 
-- The head beaten: `huey_knockout` (11679) and the change to 14012 (`huey_head_defeated`); the broken tail sinks. The kill count, duration and loot come on that tick (below). Two workers (14005, 14006) run in from (1510, 3275) and (1511, 3275) with a line each and leave 7 ticks later.
+- The head beaten: `huey_knockout` (11679) and the change to 14012 (`huey_head_defeated`); the broken tail sinks. Ours: any hit on her after that does 0. The kill count, duration and loot come on that tick (below). Two workers (14005, 14006) run in from (1510, 3275) and (1511, 3275) with a line each and leave 7 ticks later.
 - +38: the workers run out again ("It's coming back!", "Prepare yourselves!", ...); +39: "The Hueycoatl begins to awaken..." and `huey_awaken` (11681).
 - +50: a fresh set replaces everything: the head (`huey_awaken_reset`, 11682), five segments and the seer. Anyone on the summit or the mountainside is knocked back to (1530, 3283) (`human_knockdown_loop` 7211, `human_getup` 534 a tick later). The caves show `df_cave_snow01_entrance03_huey_respawn` (55244, diagonal 55247) and turn back 2 ticks later; the barrier shows `huey_p2_barrier_respawn` (55208) and turns back 9 ticks later.
 
@@ -92,7 +93,7 @@ All ticks below are from rsprox 3399 (a solo fight, two kills) and agree with 32
 
 - On the kill: "Your Hueycoatl kill count is: N." (varp 4404 `total_huey_kills`, counted by Combat Achievements), then "Fight duration: m:ss.cc (new personal best)" or "Fight duration: m:ss.cc. Personal best: m:ss.cc". The duration runs from when the player reached the arena, or from the tick after the set spawned if they were already there (captured: 221 and 246 ticks for 2:12.60 and 2:27.60).
 - **Qualifying** (Wiki): teams of five or fewer need 25 damage to the body and 75 to the head and tail; larger teams 25 to the body or 75 in all. Under 25 body damage: "As you didn't damage the Hueycoatl's body enough, you will receive fewer rewards." (captured) and quantities cut to 5% (at least 1). The pet chance receives the same 95% reduction; this multiplies the contribution chance, without changing ordinary unique or other tertiary rolls.
-- **Loot** (Wiki): the main roll's quantities scale with the share of the fight's 4,050 hitpoints the player dealt (solo is the full table); each player rolls the uniques on their own, as likely as their share, and the pet the same; Big bones go to the MVP. The loot lands on one tile in front of the head, x 1510-1514, y 3287-3289 (captured), seen only by its owner, with the loot beam (3002) and "The Hueycoatl dropped: N x Item" for the whole main roll, then "You received: N x Item" for the player's own share of it (rsprox 237/04052 tick 192: 425 nature runes dropped, 20 received), before the Combat Achievements the kill finishes. A unique is announced to the team as "<name> received a drop: ...".
+- **Loot** (Wiki): the main roll's quantities scale with the share of the fight's 4,050 hitpoints the player dealt (solo is the full table); each player rolls the uniques on their own, as likely as their share, and the pet the same; Big bones go to the MVP. The loot lands on one tile in front of the head, x 1510-1514, y 3287-3289 (captured), seen only by its owner and there for 400 ticks, twice a monster drop's (rsprox 234/837 tick 965, 3274 tick 7044), with the loot beam (3002) and "The Hueycoatl dropped: N x Item" for the whole main roll, then "You received: N x Item" for the player's own share of it (rsprox 237/04052 tick 192: 425 nature runes dropped, 20 received), before the Combat Achievements the kill finishes. A unique is announced to the team as "<name> received a drop: ...".
 
 ## Combat Achievements
 

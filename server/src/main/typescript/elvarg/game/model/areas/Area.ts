@@ -79,6 +79,16 @@ export abstract class Area {
         return null;
     }
 
+    /** A playlist of this area's own, null for none: unlocked and shuffled as a music area's, but the first starts it. getMusicTrack wins over it. */
+    public getMusicTracks(player: Player): readonly number[] | null {
+        return null;
+    }
+
+    /** Whether the song a player comes in with plays on to its end, and only then one of `getMusicTracks`. */
+    public keepsPlayingSong(player: Player): boolean {
+        return false;
+    }
+
     // Rule hooks for actors standing in this area. Core asks the area before the global
     // plugin hooks, so a rule that only applies here costs nothing for anyone elsewhere.
     // null means "no opinion" and falls through to the plugin hooks.

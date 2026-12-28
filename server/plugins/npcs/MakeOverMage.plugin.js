@@ -13,9 +13,9 @@ const NO_SLOT = -1;
 // its palette, and A/B switch body type to the first selectable kit of each part.
 const DESIGN_KIT_SLOTS = [1, 7, 2, 3, 4, 5, 6]; // Appearance HEAD, BEARD, CHEST, ARMS, HANDS, LEGS, FEET
 const DESIGN_COLOUR_SLOTS = [8, 9, 10, 11, 12]; // Appearance HAIR, TORSO, LEG, FEET, SKIN colours
-// The palettes (client PLAYER_BODY_RECOLOR_TO_1). Skin has 13, but its Halloween colours (8-11)
-// are offered only once unlocked (core Appearance.SKIN_UNLOCKS, the cache's makeover_unlockedcolour).
-const DESIGN_COLOUR_COUNTS = [30, 29, 29, 6, 13];
+// The palettes (client PLAYER_BODY_RECOLOR_TO_1). Skin has 14; the Halloween colours (8-11) and
+// red (13) are offered only once unlocked (core Appearance, the cache's makeover_unlockedcolour).
+const DESIGN_COLOUR_COUNTS = [30, 29, 29, 6, 14];
 const DESIGN_SKIN_ROW = 4;
 const DESIGN_GENDER_SLOT = 0;
 const FEMALE_BODY_PARTS = 7;
@@ -37,8 +37,36 @@ const MAKEOVER_COMMANDS = ["mm", "makeover", "makeovermage"];
 
 
 const MAKEOVER_OPEN_ACTION = "lWVTBy";
+/** The demonic-skin-contract variant's unlock step, which the dump leaves unavailable. */
+const DEMONIC_SKIN_UNLOCK_ACTION = "GmXjZ2";
+const DEMONIC_SKIN_VARIANT = "demonic-skin-contract";
+/** Wiki {{mes|...|colour=green}}: the closing stop after the template is not part of the line. */
+const DEMONIC_SKIN_UNLOCK_MESSAGE = "You've unlocked Demonic Skin! You can now choose red skin whenever you visit the makeover mage.";
+const CONTRACT_READ_LINES = [
+  "Hmmm... Let me see what this contract says.",
+  "Demonic skin, sounds good!",
+  "Terms of the contract blah blah blah... Pain and suffering... Yeah yeah, the usual.",
+  "How do I actually use this?",
+  "Oh, it says that I need to take it to the Makeover Mage!",
+];
+/** Wiki item box: the contract's picture, and "Makeover Mage" in the transcript's dark blue. */
+const CONTRACT_READ_END = "To unlock demonic skin, give this contract to the <col=000080>Makeover Mage</col> southwest of Falador.";
+/** The hand-in question is an item box of the contract (Transcript:Makeover Mage, step k3nAlp). */
+const CONTRACT_HAND_IN_BOX = "k3nAlp";
+const TALK_ABOUT_MAKEOVERS = "Talk about makeovers.";
+/** Land of the Goblins owns the mage's Talk-to at these stages (LandOfTheGoblins.Quest.js). */
+const LAND_OF_THE_GOBLINS = "land_of_the_goblins";
+const LAND_OF_THE_GOBLINS_MAGE_STAGES = new Set([12, 14]);
 /** Confirming the designer plays the transcript's remarks. A Makeover click does not. */
 const afterMakeover = new WeakMap();
+/** Saved while a new account still has its character to design, so a logout there brings the designer back. */
+const DESIGN_PENDING_ATTRIBUTE = "makeover-mage:first-design-pending";
+/** Set while the account still sets its first name; that screen opens the designer itself (TutorialScreen.DisplayName). */
+const NAME_PENDING_ATTRIBUTE = "display-names:first-name-pending";
+/** Logging back in to the designer, until it is up. */
+const resuming = new WeakSet();
+/** Test accounts past "account:skip-onboarding", which may come before the designer is up. */
+const skipped = new WeakSet();
 
 /** Talk-to is the transcript. Agreeing opens the designer, and confirming it plays one recorded remark. */
 function openFromTranscript(event) {
@@ -52,6 +80,68 @@ function openFromTranscript(event) {
 
 function talkToMakeoverMage() {
   return false;
+}
+
+function carryingContract(player) {
+  return player?.getInventory?.()?.containsNumber?.(core.ItemIdentifiers.DEMONIC_SKIN_CONTRACT) === true;
+}
+
+/** Members worlds only: the contract is a members item. Land of the Goblins keeps its own Talk-to. */
+function selectDemonicSkinVariant({ player, definition }) {
+  if (definition?.getName?.() !== "Makeover Mage") return null;
+  if (core.WorldDefinition?.isMembersWorld?.() === false) return null;
+  if (!carryingContract(player)) return null;
+  const stage = { player, key: LAND_OF_THE_GOBLINS, stage: null };
+  pluginApi.emitCustomEvent?.("quest:get-stage", stage);
+  if (LAND_OF_THE_GOBLINS_MAGE_STAGES.has(stage.stage)) return null;
+  return DEMONIC_SKIN_VARIANT;
+}
+
+/**
+ * The dump leaves "Talk about makeovers." as a jump to the option above it, so that choice
+ * would replay the Demonic Skin talk. The Wiki's {{tact|above}} here is the standard dialogue.
+ */
+function talkAboutMakeovers(choice) {
+  if (choice.playing?.variant !== DEMONIC_SKIN_VARIANT || choice.option !== TALK_ABOUT_MAKEOVERS || !choice.player) return;
+  choice.end = true;
+  pluginApi.emitCustomEvent("npc-dialogue:start", {
+    player: choice.player, npc: choice.npc, npcId: choice.npcId,
+    variant: "standard-dialogue", exact: true, handled: false,
+  });
+}
+
+/** Wiki transcript: Read plays the player's lines, then the contract's item box. */
+function readContract({ player }) {
+  if (!player || core.WorldDefinition?.isMembersWorld?.() === false) return;
+  const { DialogueChainBuilder, PlayerDialogue, ItemStatementDialogue } = core;
+  const chain = new DialogueChainBuilder();
+  CONTRACT_READ_LINES.forEach((text, index) => chain.add(new PlayerDialogue(index, text)));
+  chain.add(new ItemStatementDialogue(CONTRACT_READ_LINES.length, core.ItemIdentifiers.DEMONIC_SKIN_CONTRACT, CONTRACT_READ_END));
+  player.getDialogueManager().startDialogues(chain);
+}
+
+/** The hand-in question shows the contract beside the words, as the mage's amulet box does. */
+function showContractHandInBox(event) {
+  if (event.kind !== "message" || event.stepId !== CONTRACT_HAND_IN_BOX || !event.player) return;
+  event.box = { items: [core.ItemIdentifiers.DEMONIC_SKIN_CONTRACT] };
+}
+
+/**
+ * Confirming consumes one unnoted contract and unlocks red, even if it was already unlocked:
+ * the transcript's confirm says the contract is consumed, and no recording shows a refusal.
+ * Without the contract, nothing is unlocked.
+ */
+function unlockDemonicSkin(event) {
+  if (event.stepId !== DEMONIC_SKIN_UNLOCK_ACTION || !event.player) return;
+  event.handled = true;
+  const player = event.player;
+  if (!carryingContract(player)) return;
+  player.getInventory().delete(core.ItemIdentifiers.DEMONIC_SKIN_CONTRACT, 1);
+  const unlock = core.Appearance.RED_SKIN_UNLOCK;
+  player.setAttribute(unlock.attribute, true);
+  const varbit = core.CacheDefinitions.getVarbitId(unlock.varbit);
+  if (varbit !== null) player.getPacketSender().sendVarbit(varbit, 1);
+  player.sendMessage(DEMONIC_SKIN_UNLOCK_MESSAGE);
 }
 
 /** The Wiki's "farmer's outfit" condition (zhRRWx, his own page and Land of the Goblins'). */
@@ -75,6 +165,10 @@ function answerCondition({ player, stepId }) {
  * designing one, so the first-login designer doesn't hold its world clicks.
  */
 function skipInitialDesign({ player }) {
+  if (player) {
+    skipped.add(player);
+    designDone({ player });
+  }
   if (player?.getInterfaceId?.() !== MAKEOVER_INTERFACE_ID) return;
   player.getPacketSender().sendInterfaceRemoval();
   player.getAppearance?.().setCanChangeAppearance?.(false);
@@ -163,14 +257,58 @@ function confirmDesign(player) {
   resume?.();
 }
 
-/** Modes may put their own welcome before the ordinary first-login designer. */
-function initialDesign({ player, isNewAccount }) {
+/**
+ * Modes may put their own welcome before the ordinary first-login designer. Before it, as captured,
+ * a new account sets its display name: "account:initial-name" { player, login, then, handled } (`login`
+ * is the login event) lets the name screen (DisplayName) open first and call `then` for the designer.
+ */
+function initialDesign(login) {
+  const { player, isNewAccount } = login;
   if (!isNewAccount) return;
   queueMicrotask(() => {
     const request = { player, handled: false };
     pluginApi.emitCustomEvent?.("account:initial-design", request);
-    if (!request.handled) openMakeoverInterface(player);
+    if (request.handled) return;
+    if (!skipped.has(player)) player.setAttribute(DESIGN_PENDING_ATTRIBUTE, true);
+    const naming = { player, login, handled: false, then: () => openMakeoverInterface(player) };
+    pluginApi.emitCustomEvent?.("account:initial-name", naming);
+    if (!naming.handled) openMakeoverInterface(player);
   });
+}
+
+/** An account that logged out in its first design goes back to it (rsprox 241/911401 tick 0 opens the designer with no name screen). */
+function resumeDesign({ player, isNewAccount }) {
+  if (isNewAccount || !player || player.getAttribute(DESIGN_PENDING_ATTRIBUTE) !== true
+      || player.getAttribute(NAME_PENDING_ATTRIBUTE) === true) return;
+  resuming.add(player);
+  queueMicrotask(() => {
+    if (!resuming.delete(player)) return;
+    openMakeoverInterface(player);
+    pluginApi.emitCustomEvent("account:creation-complete", { player });
+  });
+}
+
+function designDone({ player }) {
+  resuming.delete(player);
+  if (player.getAttribute(DESIGN_PENDING_ATTRIBUTE) === true) player.setAttribute(DESIGN_PENDING_ATTRIBUTE, false);
+}
+
+/** Closed while playing it is done with; a logout closes it too, and is gone before the next tick. */
+function designClosed({ player, interfaceId }) {
+  if (interfaceId !== MAKEOVER_INTERFACE_ID || player.getAttribute(DESIGN_PENDING_ATTRIBUTE) !== true) return;
+  core.TaskManager.submit(new core.CountdownTask(player, 1, () => {
+    if (player.isRegistered() && player.getInterfaceId() !== MAKEOVER_INTERFACE_ID) designDone({ player });
+  }));
+}
+
+/** "account:creation-pending": what follows the design waits until it is up again. */
+function creationPending(query) {
+  if (resuming.has(query.player)) query.pending = true;
+}
+
+/** "welcome-screen:skip": straight to the designer, as a new account. */
+function skipWelcome(request) {
+  if (request.player.getAttribute(DESIGN_PENDING_ATTRIBUTE) === true) request.skip = true;
 }
 
 /** A click in the designer; the official client sends them, the browser designs locally. */
@@ -189,7 +327,7 @@ function clickDesign({ player, buttonId }) {
 
 /** Shows the client which skin colours are unlocked (the browser designer reads the varbits). */
 function syncSkinUnlocks({ player }) {
-  for (const unlock of core.Appearance.SKIN_UNLOCKS) {
+  for (const unlock of [...core.Appearance.SKIN_UNLOCKS, core.Appearance.RED_SKIN_UNLOCK]) {
     const varbit = core.CacheDefinitions.getVarbitId(unlock.varbit);
     if (varbit !== null) player.getPacketSender().sendVarbit(varbit, player.getAttribute(unlock.attribute) === true ? 1 : 0);
   }
@@ -205,7 +343,7 @@ function unlockHalloweenSkins(request) {
 }
 
 function persistSkinUnlocks(api) {
-  for (const unlock of core.Appearance.SKIN_UNLOCKS) api.persistAttribute(unlock.attribute, false);
+  for (const unlock of [...core.Appearance.SKIN_UNLOCKS, core.Appearance.RED_SKIN_UNLOCK]) api.persistAttribute(unlock.attribute, false);
 }
 
 function syncPronouns({ player }) {
@@ -254,7 +392,7 @@ function openFromMakeover({ player }) {
 
 module.exports = {
   name: "MakeOverMage",
-  description: "Makeover Mage and the ::makeover command: change body kits and colours, pick pronouns, and unlock Halloween skins; new accounts see it at creation.",
+  description: "Makeover Mage and the ::makeover command: change body kits and colours, pick pronouns, unlock Halloween skins and demonic red skin; new accounts see it at creation.",
   _test: { canOpenMakeover, clickDesign, unlockHalloweenSkins },
   register(api) {
     core = api.core;
@@ -271,7 +409,13 @@ module.exports = {
     const CombatFactory = api.getCombatFactory();
     // A new account designs its character first, as in OSRS (there is no welcome screen for it).
     // The login hook runs just before the gameframe is sent: mount the modal after it.
+    api.persistAttribute(DESIGN_PENDING_ATTRIBUTE, false);
     api.onPlayerLogin(initialDesign);
+    api.onPlayerLogin(resumeDesign);
+    api.onCustomEvent("appearance:confirmed", designDone);
+    api.onCustomEvent("interface:closed", designClosed);
+    api.onCustomEvent("account:creation-pending", creationPending);
+    api.onCustomEvent("welcome-screen:skip", skipWelcome);
 
     api.onCustomEvent("account:skip-onboarding", skipInitialDesign);
 
@@ -287,7 +431,12 @@ module.exports = {
     }
 
     api.onCustomEvent("npc-dialogue:action", openFromTranscript);
+    api.onCustomEvent("npc-dialogue:action", unlockDemonicSkin);
+    api.onCustomEvent("npc-dialogue:action", showContractHandInBox);
+    api.onCustomEvent("npc-dialogue:choice", talkAboutMakeovers);
+    api.onNpcDialogueVariant(selectDemonicSkinVariant);
     api.onNpcDialogueCondition(answerCondition);
+    api.onItemAction("Demonic skin contract", { Read: readContract });
     api.onNpcInteraction("Makeover Mage", {
       "Talk-to": talkToMakeoverMage,
       Makeover: openMakeover,

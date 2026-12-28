@@ -7,6 +7,12 @@ const DARKNESS_TICKS_ATTRIBUTE = "darkness:no-light-ticks";
 // then 1 damage every tick until the player leaves or lights a source.
 const DARKNESS_WARNING_TICKS = 15;
 const DARKNESS_SWARM_TICKS = 30;
+// The first bite is two ticks after the line, then one a tick (rsprox 3199 ticks 10419-10423, 3015 ticks 1111-1115).
+const DARKNESS_BITE_DELAY = 2;
+// insect_swarm with each line, then insect_bites every tick from the one after the second line. None is sent on the tick the
+// darkness ends (rsprox 3199 ticks 10404-10423, 3015 ticks 1096-1115; both end by leaving, not with a light).
+const INSECT_SWARM_SOUND = 1582;
+const INSECT_BITES_SOUND = 1581;
 const DARKNESS_WARNING_MESSAGE = "You hear tiny insects skittering over the ground...";
 const DARKNESS_SWARM_MESSAGE = "Tiny biting insects swarm all over you!";
 
@@ -33,10 +39,15 @@ const CARRIED_LIGHT_SOURCE_IDS = new Set([
   ItemIds.BULLSEYE_LANTERN_3, // lit bullseye lantern
   ItemIds.SAPPHIRE_LANTERN_3, // lit sapphire lantern
   ItemIds.EMERALD_LANTERN_2, // lit emerald lantern
+  ItemIds.JAR_OF_LIGHT, // "The jar also acts as a light source"
+  ItemIds.CLUE_COMPASS, // Raging Echoes; "This item also acts as a light source"
+  ItemIds.MINING_HELMET, // lit mining helmet (OSRS Wiki, Mining helmet: it needn't be worn for its light)
 ]);
 
+/** The capes the table lists. They light through the Skillcapes plugin's perk, so only isLightSource needs them. */
+const CAPE_LIGHT_SOURCE_IDS = new Set([ItemIds.FIREMAKING_CAPE, ItemIds.FIREMAKING_CAPE_T_, ItemIds.MAX_CAPE]);
+
 const EQUIPPED_LIGHT_SOURCE_IDS = new Set([
-  ItemIds.MINING_HELMET, // lit mining helmet
   // Charged abyssal lanterns (every log colour/type; unlit 26822 has no light).
   ItemIds.ABYSSAL_LANTERN_NORMAL_LOGS_,
   ItemIds.ABYSSAL_LANTERN_NORMAL_LOGS__2,
@@ -84,6 +95,24 @@ const MOS_LE_HARMLESS_CAVE_BOUNDS = [
 // and the Blocked tunnel to the Kalphite Lair (2710,5206). The cache world map has no area for it. The agility course
 // on the planes above is not covered.
 const DORGESH_KAAN_SOUTH_DUNGEON_BOUNDS = [new Boundary(2688, 2751, 5184, 5247, 0)];
+// The genie's cavern under the crevice west of Nardah (Wiki, Light source: "The genie's cavern west of Nardah"): the whole
+// cave, from the rope's foot at 3374,9305 to the genie at 3371,9320.
+const GENIE_CAVERN_BOUNDS = [new Boundary(3360, 3383, 9296, 9327, 0)];
+// The Lost Tribe tunnel maze and the Dorgeshuun mine under Lumbridge: rsprox.com 30e858e7 (rev 243) sets darkness_level 2
+// with a lit candle on entering the tunnel (tick 2995) and keeps it through the mine (3504-3706); rsprox.net rec 3182
+// (rev 232) sets 3 there without a light (tick 1178) and the insect warning (1193). Ours: the rectangle is Quest Helper's
+// tunnel and mine zones; the castle cellar (x <= 3219) and the swamp caves (y <= 9600) stay outside it. No fire: rec 3182's
+// player had built the Lumbridge swamp fire (my2arm_fire_lumb 1) and still got level 3 in the tunnel.
+const LOST_TRIBE_TUNNEL_BOUNDS = [new Boundary(3221, 3327, 9601, 9663, 0)];
+// Sophanem Dungeon (Wiki, Light sources: "Light source required"; Sophanem: it "requires a light source to traverse"),
+// as rsprox 3015 and 3016 (rev 231) keep darkness_level set in it: the maze, map square (33,68) plane 2 (the bank's
+// ladder lands at 2166,4409); the giant scarab's cavern, (35,67) plane 0; and the level the scarab traps drop to,
+// (37,66) plane 0. Climbing back to the bank (2799,5160) sends 0 (3015 line 8439): the bank is not dark.
+const SOPHANEM_DUNGEON_BOUNDS = [
+  new Boundary(2112, 2175, 4352, 4415, 2),
+  new Boundary(2240, 2303, 4288, 4351, 0),
+  new Boundary(2368, 2431, 4224, 4287, 0),
+];
 
 /**
  * How lit a dark area is: each light source's brightness (Wiki, Light sources: "There are three levels
@@ -100,6 +129,7 @@ const BRIGHTNESS = new Map([
   [ItemIds.BRUMA_TORCH, 2], [ItemIds.BRUMA_TORCH_2, 2], [ItemIds.BRUMA_TORCH_OFF_HAND_, 2],
   [ItemIds.MINING_HELMET, 2],
   [ItemIds.KANDARIN_HEADGEAR_1, 2], [ItemIds.KANDARIN_HEADGEAR_2, 2], [ItemIds.KANDARIN_HEADGEAR_3, 2], [ItemIds.KANDARIN_HEADGEAR_4, 2],
+  [ItemIds.JAR_OF_LIGHT, 3], [ItemIds.CLUE_COMPASS, 2],
 ]);
 const FULL_BRIGHTNESS = 3;
 
@@ -124,6 +154,9 @@ const DARK_AREAS = [
   { name: "Mole Hole", bounds: MOLE_HOLE_BOUNDS, fireVarbit: "my2arm_fire_mole" },
   { name: "Mos Le'Harmless Cave", bounds: MOS_LE_HARMLESS_CAVE_BOUNDS, fireVarbit: "my2arm_fire_horrors" },
   { name: "Dorgesh-Kaan South Dungeon", bounds: DORGESH_KAAN_SOUTH_DUNGEON_BOUNDS },
+  { name: "Genie's cavern", bounds: GENIE_CAVERN_BOUNDS },
+  { name: "Lost Tribe tunnel", bounds: LOST_TRIBE_TUNNEL_BOUNDS },
+  { name: "Sophanem Dungeon", bounds: SOPHANEM_DUNGEON_BOUNDS },
 ];
 
 let pluginApi;
@@ -138,15 +171,15 @@ function containerHasLightSource(container, ids, excludedItem) {
   return false;
 }
 
-function carriesFiremakingCape(player) {
-  const request = { player, skill: "FIREMAKING", inventory: true, result: false };
+function carriesFiremakingCape(player, excludedInventoryItem) {
+  const request = { player, skill: "FIREMAKING", inventory: true, except: excludedInventoryItem, result: false };
   pluginApi?.emitCustomEvent("skillcape:has-perk", request);
   return request.result === true;
 }
 
 /** The summed brightness of what the player carries and wears, at most 3. */
 function brightness(player, excludedInventoryItem) {
-  if (carriesFiremakingCape(player)) return FULL_BRIGHTNESS;
+  if (carriesFiremakingCape(player, excludedInventoryItem)) return FULL_BRIGHTNESS;
   let total = 0;
   const count = (container, ids, excluded) => {
     for (const item of container?.getItems?.() ?? []) {
@@ -161,7 +194,7 @@ function brightness(player, excludedInventoryItem) {
 }
 
 function hasLightSource(player, excludedInventoryItem) {
-  if (containerHasLightSource(player?.getInventory?.(), CARRIED_LIGHT_SOURCE_IDS, excludedInventoryItem) || carriesFiremakingCape(player)) {
+  if (containerHasLightSource(player?.getInventory?.(), CARRIED_LIGHT_SOURCE_IDS, excludedInventoryItem) || carriesFiremakingCape(player, excludedInventoryItem)) {
     return true;
   }
   const equipment = player?.getEquipment?.();
@@ -216,12 +249,11 @@ function refuseLastLight(player, item, message) {
 }
 
 // rsprox captures, local 1000134 tick 372: Drop on the only lit candle in Lumbridge Swamp Caves keeps it, with this game
-// message and no drop sound.
+// message and no drop sound. So does a max cape (rsprox 3199 tick 10362).
 const LAST_LIGHT_DROP_MESSAGE = "Dropping that would leave you without a light source.";
 
 /** Drop policy: the last carried light in a dark area stays in the inventory. */
 function dropLastLight(event) {
-  if (!CARRIED_LIGHT_SOURCE_IDS.has(event.itemId)) return;
   if (refuseLastLight(event.player, event.item, LAST_LIGHT_DROP_MESSAGE)) event.handled = true;
 }
 
@@ -236,7 +268,7 @@ function darknessTickMessage(ticks) {
 }
 
 function takesDarknessDamage(ticks) {
-  return ticks >= DARKNESS_SWARM_TICKS;
+  return ticks >= DARKNESS_SWARM_TICKS + DARKNESS_BITE_DELAY;
 }
 
 function clearDarknessTimer(player) {
@@ -274,8 +306,9 @@ function leaveDarkness(player) {
   showDarkness(player, 0);
 }
 
-function processDarkness(player, area) {
-  showDarkness(player, darknessLevel(player, area));
+/** A tick in the dark; `level` where a place has its own (the braziers in Enakhra's Temple). */
+function processDarkness(player, area, level = darknessLevel(player, area)) {
+  showDarkness(player, level);
   if (canSee(player, area)) {
     clearDarknessTimer(player);
     return;
@@ -287,6 +320,9 @@ function processDarkness(player, area) {
   const message = darknessTickMessage(ticks);
   if (message) {
     player.sendMessage(message);
+    player.getPacketSender().sendSoundEffect(INSECT_SWARM_SOUND, 1, 0, 0);
+  } else if (ticks > DARKNESS_SWARM_TICKS) {
+    player.getPacketSender().sendSoundEffect(INSECT_BITES_SOUND, 1, 0, 0);
   }
   if (takesDarknessDamage(ticks)) {
     player
@@ -365,20 +401,29 @@ function createDarkArea(api, dark) {
   return new DarkArea();
 }
 
+/**
+ * An item on the Wiki's Light sources table, carried or worn. The combined max capes are not on it: of the Firemaking
+ * cape they keep only the warmth (Wiki: Max cape, Variants).
+ */
+const isLightSource = (itemId) => [CARRIED_LIGHT_SOURCE_IDS, EQUIPPED_LIGHT_SOURCE_IDS, CAPE_LIGHT_SOURCE_IDS].some((ids) => ids.has(itemId));
+
 module.exports = {
   name: "Darkness",
-  description: "Makes Lumbridge Swamp Caves, the Mole Hole, Mos Le'Harmless Cave and the Dorgesh-Kaan South Dungeon dark: the screen darkens by how bright your light sources are, and without a lit one the minimap goes, you are warned, then bitten by insects every tick, and cannot attack; your last light cannot be dropped there.",
+  description: "Makes Lumbridge Swamp Caves, the Mole Hole, Mos Le'Harmless Cave, the Dorgesh-Kaan South Dungeon, the genie's cavern near Nardah, the Sophanem Dungeon and the Lost Tribe tunnel and mine dark: the screen darkens by how bright your light sources are, and without a lit one the minimap goes, you are warned, then bitten by insects every tick, and cannot attack; your last light cannot be dropped there.",
   hasLightSource,
+  isLightSource,
   darkAreaAt,
   canSee,
   canSeeAt,
   wouldLeaveInDark,
   refuseLastLight,
   LAST_LIGHT_DROP_MESSAGE,
+  processDarkness,
   processDarknessAt,
   canAttackInDarknessAt,
   CANT_SEE_TO_ATTACK_MESSAGE,
   clearDarknessTimer,
+  showDarkness,
   leaveDarkness,
   brightness,
   darknessLevel,

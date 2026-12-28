@@ -41,7 +41,7 @@ function fixture() {
   };
   const sender = new Proxy({}, { get: (_, name) => (...args) => (sent.push([name, ...args]), sender) });
   const skills = { level: 1, xp: 0, getCurrentLevel() { return this.level; }, addExperiences(skill, xp) { this.xp += xp; } };
-  const player = { getUsername: () => "Tester", getDisplayName: () => "Tester", getInventory: () => inventory, getSkillManager: () => skills, getEquipment: () => ({ getItems: () => worn }),
+  const player = { getUsername: () => "Tester", getDisplayName: () => "Tester", getBanks: () => [], getInventory: () => inventory, getSkillManager: () => skills, getEquipment: () => ({ getItems: () => worn }),
     getPacketSender: () => sender, getLocation: () => position, getPrivateArea: () => null, isPlayer: () => true, getAsPlayer: () => player,
     getAttribute: key => attributes.get(key), setAttribute: (key, value) => attributes.set(key, value),
     sendMessage: message => sent.push(["message", message]), performAnimation: value => sent.push(["animation", value]),
@@ -331,6 +331,9 @@ test("three Ancient Wizards come together and all must die before the dig; a Bra
   const wizards = ofKind("coordinate").find(step => step.encounter.npcIds.length === 3);
   f.place(wizards);
   f.items[1] = new core.Item(I.SPADE, 1);
+  // The clue's varbits: the steps left, and whether the step's fight is won (rsprox 236/3929 ticks 497 and 559).
+  const lastBit = name => f.sent.findLast(([call, id]) => call === "sendVarbit" && id === C.getVarbitId(name))?.[2];
+  const progress = () => [lastBit("trail_length_master"), lastBit("master_clue_progress")];
   f.digHere();
   assert.deepEqual(f.spawned.map(npc => npc.def.id), [7307, 7308, 7309]);
   assert.ok(f.spawned.every(npc => npc.attacked === f.player));
@@ -340,8 +343,10 @@ test("three Ancient Wizards come together and all must die before the dig; a Bra
   assert.equal(f.spawned.length, 3, "no fresh fight while one lives");
   f.spawned[2].hitpoints = 0; Runtime.encounterDied({ npc: f.spawned[2] });
   assert.equal(f.state().defeated, true);
+  assert.deepEqual(progress(), [6, 1]);
   f.digHere();
   assert.equal(f.state().completed, 2);
+  assert.deepEqual(progress(), [5, 0]);
   const mage = ofKind("coordinate").find(step => step.encounter.npcIds[0] === 7310);
   f.items.fill(null); f.spawned.length = 0;
   f.place(mage);
@@ -797,7 +802,7 @@ test("the real Curse of the Empty Lord plugin answers Viggora's gate: stage, seq
   assert.deepEqual(f.state().found, [true, false, false]);
 });
 
-test("Robin says why he isn't impressed; the torn parts combine only all together and with the clue", () => {
+test("Robin says why he isn't impressed; the torn parts combine only all together and with the clue", (t) => {
   const f = masterFixture();
   placeParts(f, ["robin", "key_master", "biblia"]);
   played.length = 0;
@@ -819,8 +824,12 @@ test("Robin says why he isn't impressed; the torn parts combine only all togethe
   Parts.combine({ player: f.player, slot: slotOf("trail_master_part2") });
   assert.deepEqual(messages(f), ["You cannot see how to combine the 3 pieces without also carrying your clue scroll."]);
   f.items[0] = clue;
+  const next = kindRoll(jorral()); // another three-part clue would have parts of its own
+  const dice = t.mock.method(Math, "random", () => next);
   assert.ok(shownDuring(f, () => Parts.combine({ player: f.player, slot: slotOf("trail_master_part3") })).includes("You've obtained a new clue!"));
+  dice.mock.restore();
   assert.equal(f.state().completed, 2);
+  assert.equal(f.state().row, jorral().row);
   assert.deepEqual(["trail_master_part1", "trail_master_part2", "trail_master_part3"].map(slotOf), [-1, -1, -1], "the parts are used");
   assert.equal(f.state().parts, undefined);
 });

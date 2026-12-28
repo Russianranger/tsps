@@ -19,7 +19,13 @@ player's hand *is* the step. For each step it resolves:
 - the outfit: one requirement per worn slot. It is either "any of these items", "any item of this
   clue item group" (item param 258: ring of dueling is 18, amulet of glory 6), or "nothing worn
   here". The cache writes the last as its `blankobject` item: "Have nothing equipped at all",
-  "… and no boots";
+  "… and no boots". An ornamented or recoloured item counts as the plain item it came from:
+  `Catalogue.matchesTrailItem` asks `ornament-kits:plain-form` for that plain id, so Rune
+  crossbow (or) counts for a listed Rune crossbow and Dagon'hai hat (or) for Dagon'hai hat,
+  while an exact item list still rejects another item of the same clue item group (a Guthix stole
+  does not count for Zamorak's). The blue mystic (or) pieces (Wiki: STASH, "other variants cannot
+  be used") and the Imbued ancient cape (Zarosian, not Zamorak's) never count as their plain
+  items;
 - the challenge, if any: its question and answer come from the same `cluehelper_challenge_question`
   row, and its "Challenge scroll (<tier>)" item points back at the step's row;
 - the emote slot and the STASH loc;
@@ -369,7 +375,14 @@ assumption.
   - **Feel:** "The device is warm." the first time, then "…, and warmer than last time.", "…, but
     colder than last time." or "…, and the same temperature as last time.". Beginner's bands are the
     Wiki's master table. Each feel deals 3-8 damage (Wiki) with "The power of the strange device
-    hurts you in the process.".
+    hurts you in the process.". Each feel also tells the client's clue helper where the player stands
+    and where they last felt it, with both distances (varp `trail_hotcold_last_check_coord`, script
+    6473; beginner's device too, rsprox 235/1043 ticks 1934-1979), so that its list of dig spots
+    narrows.
+  - **The master clue's varbits:** the steps left (`trail_length_master`), whether the step's fight is
+    won (`master_clue_progress`) and the last distance (`master_clue_prev_distance`), sent as they
+    change and at login (rsprox 3929 ticks 497-1190, 3931 ticks 2610 and 3029). A banked master clue
+    keeps them, as live does; with no master clue in the pack or the bank they are 0.
   - **Without a hot/cold clue:** "The strange device is inactive." with no master clue (rsprox
     1042 ticks 31 and 131), and also with a master clue on another kind of step (inference; no public
     recording shows that case).
@@ -609,6 +622,11 @@ items.
   casket's clue rolls (`Shared.initializeCasket`). It answers only for a player who opted in at the
   strange casket and holds no Mimic. It also answers for the dry protection: the first Mimic is
   guaranteed on the 25th elite or 10th master casket (`mimic:encountered`).
+- **One already carried:** opening an elite or master casket with a Mimic in the inventory first
+  warns "You already have a Mimic, and cannot be given another one. Do you wish to open the casket
+  anyway?" (Wiki "Mimic", quoting Mod Ash). Yes opens it, if the casket is still in its slot; No
+  leaves it. The box followed by Yes. and No. is ours, after the Nightmare's recorded warning: no
+  recording shows this one.
 - **Then:** the item replaces the casket, the completion and its milestone rewards count, and the
   message is "The chest turned out to be the Mimic!". The Mimic's own chest later asks for the
   clue loot through `treasure-trails:roll-casket`, as before.
@@ -621,8 +639,8 @@ items.
   no words of its own.
 - An elite kill step's drop says "<col=ff0000>You spot a new clue falling to the floor.</col>".
 
-**The rewarded 1/50 master clue** obeys clue capacity (`treasure-trails:can-receive`). After X Marks
-the Spot it becomes a scroll box (`treasure-trails:clue-item`).
+**The rewarded 1/50 master clue** obeys clue capacity (`treasure-trails:can-receive`); past it the tier's
+clue scroll warning says so. After X Marks the Spot it becomes a scroll box (`treasure-trails:clue-item`).
 
 **The table:** `clue-caskets.json` is imported unedited from the `osrsreboxed-db` exporter
 (`scripts/drops/clue_caskets.py`, RSPSApp/osrsreboxed-db#13 at `efbf4bbe`, SHA-256

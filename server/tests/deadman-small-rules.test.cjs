@@ -48,6 +48,203 @@ function character(t, charms = [], profile = "deadman") {
 const ask = (name, request) => { PM.emitCustomEvent(name, request); return request; };
 const where = (p, x, y) => p.setLocation(new core.Location(x, y, 0));
 
+test("the permanent Deadman world announces itself as live's does (rsprox 241/911399)", () => {
+  assert.deepEqual(core.GameConstants.WORLD_TYPE, { label: "DEADMAN PERMANENT", flags: 1 << 29, activity: "Deadman - Permanent" });
+});
+
+test("the client's cached world flags carry the Deadman bit, a main character's stay (rsprox 241/911399)", (t) => {
+  assert.equal(ask("world:map-flags", { player: character(t), flags: 4 }).flags, 4 | (1 << 29));
+  assert.equal(ask("world:map-flags", { player: character(t, [], "main"), flags: 4 }).flags, 4);
+});
+
+test("the PvP overlay is told the minutes of protection left and whether the player is in the Wilderness", (t) => {
+  const id = (name) => core.CacheDefinitions.getVarbitId(name);
+  const p = character(t);
+  const shown = () => {
+    core.AreaManager.process(p);
+    PM.emitPlayerProcess({ player: p });
+    return ["deadman_protection_left", "inside_wilderness", "deadman_inwilderness"].map((name) => p.getPacketSender().getVarbit(id(name)));
+  };
+  const online = ask("account:play-time", { player: p, milliseconds: null }).milliseconds;
+  p.setAttribute("deadman:protection-end-online", online + 12 * 60 * 60 * 1000);
+  assert.deepEqual(shown(), [720, 0, 0], "241/911399 tick 39");
+  p.setAttribute("deadman:protection-end-online", online + (12 * 60 - 1) * 60 * 1000);
+  assert.deepEqual(shown(), [719, 0, 0], "a minute later: tick 139");
+  where(p, 3100, 3600);
+  assert.deepEqual(shown(), [719, 1, 1], "both together: 241/911427");
+  where(p, 3200, 3300);
+  p.setAttribute("deadman:protection-end-online", 0);
+  assert.deepEqual(shown(), [0, 0, 0]);
+});
+
+/** A character of `profile`, and `at(x, y)`: what of the PvP overlay they see on that tile, then the grounds script 1137 was sent. */
+function overlaySeen(t, profile) {
+  const p = character(t, [], profile), shown = {}, grounds = [];
+  const sender = p.getPacketSender(), hide = sender.sendInterfaceDisplayState, script = sender.sendClientScript;
+  const names = { 43: "overlay", 47: "crossed", 50: "level row" };
+  sender.sendInterfaceDisplayState = function (uid, hidden) {
+    if (uid >> 16 === 90 && names[uid & 0xffff]) shown[names[uid & 0xffff]] = !hidden;
+    return hide.call(this, uid, hidden);
+  };
+  sender.sendClientScript = function (id, ...args) {
+    if (id === 1137) grounds.push(...args);
+    return script.call(this, id, ...args);
+  };
+  const at = (x, y, z = 0) => {
+    p.setLocation(new core.Location(x, y, z));
+    grounds.length = 0;
+    core.AreaManager.process(p);
+    PM.emitPlayerProcess({ player: p });
+    return [["overlay", "crossed", "level row"].filter((name) => shown[name]).join(", "), ...grounds];
+  };
+  return { p, at };
+}
+
+test("the PvP overlay comes back after the Clan Wars free-for-all arena, for a Deadman and a main character", (t) => {
+  for (const [profile, field] of [["deadman", "overlay, level row"], ["main", ""]]) {
+    const { at } = overlaySeen(t, profile);
+    assert.equal(at(3200, 3300)[0], field, profile);
+    const ferox = at(3128, 3629)[0];
+    assert.match(ferox, /^overlay, crossed/, profile);
+    assert.match(at(3327, 4751)[0], /^overlay/, `${profile}: the arena`);
+    assert.equal(at(3128, 3629)[0], ferox, `${profile}: out by the portal`);
+    assert.equal(at(3200, 3300)[0], field, profile);
+    at(3327, 4751);
+    assert.equal(at(3200, 3300)[0], field, `${profile}: out by a teleport`);
+  }
+});
+
+test("the PvP overlay is up everywhere, says what ground it is and how long a skull lasts (rsprox 241/911399, 911426)", (t) => {
+  const { p, at } = overlaySeen(t, "deadman");
+  assert.deepEqual(at(3094, 3107), ["overlay, crossed, level row", 2], "Tutorial Island: No PvP");
+  assert.deepEqual(at(3238, 3194), ["overlay, crossed, level row", 1], "Lumbridge: Guarded");
+  assert.deepEqual(at(3058, 9776), ["overlay, level row", 0], "the Dwarven Mine: Deadman");
+  assert.deepEqual(at(3061, 3376), ["overlay, crossed, level row", 1], "Falador again");
+  assert.deepEqual(at(3061, 3376), ["overlay, crossed, level row"], "nothing sent while it stays the same");
+  assert.deepEqual(at(3100, 3600), ["overlay, level row", 0], "into the Wilderness");
+  assert.deepEqual(at(3200, 3300), ["overlay, level row"], "and out of it: the overlay stays");
+  assert.deepEqual(overlaySeen(t, "main").at(3238, 3194), [""], "nothing for a main character");
+
+  const skull = () => { at(3200, 3300); return p.getPacketSender().getVarbit(core.CacheDefinitions.getVarbitId("deadman_skullduration")); };
+  for (const [ticks, half] of [[1000, 20], [951, 20], [950, 19], [1, 1], [0, 0], [1e6, 255]]) {
+    p.setSkullTimer(ticks);
+    assert.equal(skull(), half, `${ticks} ticks`);
+  }
+});
+
+test("PK Skull Prevention is locked and off, as the client has it on a Deadman world (script 2520)", (t) => {
+  const LOCKED = "This setting cannot be enabled on Deadman worlds.";
+  const clicks = {
+    "All Settings row": (player) => {
+      player.setAttribute("settings-view", 3);
+      PM.emitInterfaceActionClick({ player, buttonId: (134 << 16) | 20, action: 1, slot: 5, option: "Toggle", handled: false });
+    },
+    "side panel button": (player) => PM.emitInterfaceActionClick({ player, buttonId: (116 << 16) | 5, action: 1, slot: -1, option: "Toggle", handled: false }),
+  };
+  for (const [profile, on, text] of [["deadman", 0, [LOCKED]], ["main", 1, []]]) {
+    for (const [name, click] of Object.entries(clicks)) {
+      const p = character(t, [], profile), said = [];
+      p.sendMessage = (line) => said.push(line);
+      click(p);
+      assert.equal(p.getPacketSender().getVarbit(13131), on, `${profile}: ${name}`);
+      assert.deepEqual(said, text, `${profile}: ${name}`);
+    }
+    // Kept on from before the lock: it refuses nothing on Deadman.
+    const attacker = character(t, [], profile), target = character(t, [], profile);
+    for (const p of [attacker, target]) where(p, 3100, 3600);
+    attacker.getPacketSender().sendVarbit(13131, 1);
+    assert.equal(core.CombatFactory.wouldSkull(attacker, target), true);
+    const attack = { attacker, target, allow: true };
+    require("../plugins/combat/SkullPrevention.plugin")._test.blockSkullAttack(attack);
+    assert.equal(attack.allow, profile === "deadman", profile);
+  }
+});
+
+const questOf = (key) => require("../plugins/quests/QuestRuntime").getRegisteredQuests().findLast((quest) => quest.key === key);
+
+test("quests start without their Defence level, and only that one, as the client's quest list has it (scripts 417, 5992)", (t) => {
+  const { NpcIdentifiers: N, Skill } = core;
+  const done = ["Holy Grail", "One Small Favour", "Murder Mystery", "Black Knights' Fortress", "Dwarf Cannon", "Fishing Contest",
+    "The Fremennik Trials", "Lost City", "Rune Mysteries", "Shilo Village"];
+  const starts = [
+    ["kings_ransom", "quest:king-s-ransom:start", N.GOSSIP, { MAGIC: 45 }],
+    ["between_a_rock", "quest:between-a-rock:start", N.DONDAKAN_THE_DWARF, { SMITHING: 50, MINING: 40 }],
+    ["lunar_diplomacy", "quest:lunar-diplomacy:start", N.LOKAR_SEARUNNER, { HERBLORE: 5, CRAFTING: 61, FIREMAKING: 49, MAGIC: 65, MINING: 60, WOODCUTTING: 55 }],
+  ];
+  for (const [key, hook, npcId, levels] of starts) {
+    const [[lowered]] = Object.entries(levels);
+    for (const [profile, short, started] of [["deadman", false, true], ["deadman", true, false], ["main", false, false]]) {
+      const player = character(t, [], profile);
+      ask("league:complete-quests", { player, quests: done, items: false, announce: false });
+      for (const [skill, level] of Object.entries(levels)) player.getSkillManager().setMaxLevel(Skill[skill], level - (short && skill === lowered ? 1 : 0));
+      assert.equal(player.getSkillManager().getMaxLevel(Skill.DEFENCE), 1);
+      ask("npc-dialogue:hook", { player, npcId, hook });
+      assert.equal(questOf(key).getStage(player) > 0, started, `${key}, ${profile}${short ? `, ${lowered} too low` : ""}`);
+    }
+  }
+});
+
+test("Lunar Diplomacy's journal leaves the Defence level out, and Rag and Bone Man II's warning ignores it", (t) => {
+  const { PAGE } = require("../plugins/quests/ragandboneman/Hold.RagAndBoneMan");
+  for (const [profile, asked] of [["deadman", false], ["main", true]]) {
+    const player = character(t, [], profile);
+    const quest = questOf("lunar_diplomacy");
+    assert.equal(quest.buildJournal(player, quest).join(" ").includes("40 Defence"), asked, profile);
+    const warned = () => ask("npc-dialogue:menu", { player, npcId: 16895, playing: { page: PAGE }, prompt: "Start the Rag and Bone Man II quest?", options: [] }).warning !== undefined;
+    player.getSkillManager().setMaxLevel(core.Skill.SLAYER, 40);
+    assert.equal(warned(), asked, profile);
+    player.getSkillManager().setMaxLevel(core.Skill.SLAYER, 39);
+    assert.equal(warned(), true, `${profile}, Slayer too low`);
+  }
+});
+
+test("the Quest Helper and the Activity Adviser leave the same Defence levels out, and no other level", (t) => {
+  const { Skill } = core;
+  const runtime = require("../plugins/quests/QuestHelper.plugin").getRuntime();
+  const { classify } = require("../plugins/interface/ActivityAdviser.plugin")._test;
+  const quests = [["between_a_rock", "Defence 30"], ["kings_ransom", "Defence 65"], ["lunar_diplomacy", "Defence 40"], ["rag_and_bone_man_ii", "Defence 20"]];
+  const four = new Set(quests.map(([key]) => key));
+  const others = require("../plugins/quests/QuestRuntime").getRegisteredQuests().filter((quest) => !four.has(quest.key)).map((quest) => quest.name);
+  for (const [profile, magic, waived] of [["deadman", 65, true], ["deadman", 1, true], ["main", 65, false]]) {
+    const player = character(t, [], profile);
+    ask("league:complete-quests", { player, quests: others, items: false, announce: false });
+    for (const skill of Skill.values()) if (skill !== Skill.DEFENCE) player.getSkillManager().setMaxLevel(skill, skill === Skill.MAGIC ? magic : 70);
+    const progress = new Map(runtime.progress(player).map((entry) => [entry.questKey, entry.eligibility]));
+    const adviser = new Set(classify(player).available.map(({ quest }) => quest.key));
+    for (const [key, defence] of quests) {
+      const wantsMagic = magic === 1 && ["kings_ransom", "lunar_diplomacy"].includes(key);
+      const { missing, eligible } = progress.get(key);
+      const name = `${key}, ${profile}, ${magic} Magic: ${missing.join("; ")}`;
+      assert.equal(missing.includes(`${defence} (you: 1)`), !waived, name);
+      assert.equal(missing.some((line) => line.startsWith("Magic ")), wantsMagic, name);
+      assert.equal(eligible, waived && !wantsMagic, name);
+      assert.equal(adviser.has(key), waived && !wantsMagic, `Adviser: ${name}`);
+    }
+  }
+});
+
+test("the bot SDK's quest list leaves the Defence levels out too, by the world flags the login sent", (t) => {
+  const { track } = require("../plugins/player-sdk/client/mirror/ClientView.PlayerSdk");
+  const { questStates } = require("../plugins/player-sdk/client/mirror/ClientQuests.PlayerSdk");
+  for (const [profile, skills] of [["deadman", { magic: 45 }], ["main", { defence: 65, magic: 45 }]]) {
+    const player = character(t, [], profile);
+    PM.emitPlayerLogin({ player, username: player.getUsername() });
+    const [quest] = questStates(core, track(player, core.World).widgets.vars, { name: "King's Ransom" });
+    assert.deepEqual(quest.requirements.skills, skills, profile);
+  }
+});
+
+test("a black wizard hat and priest gown pass King's Ransom's fortress wall (Wiki, Deadman Mode, 27 August 2025)", (t) => {
+  const { Equipment, Item } = core;
+  for (const [profile, legs, passes] of [["deadman", 428, true], ["deadman", 1077, false], ["main", 428, false]]) {
+    const player = character(t, [], profile);
+    where(player, 3016, 3516);
+    questOf("kings_ransom").setStage(player, 75);
+    for (const [slot, id] of [[Equipment.HEAD_SLOT, 1017], [Equipment.BODY_SLOT, 426], [Equipment.LEG_SLOT, legs]]) player.getEquipment().setItem(slot, new Item(id));
+    assert.equal(ask("black-knights-fortress:push-wall", { player, handled: false }).handled, !passes, `${profile}, legs ${legs}`);
+  }
+});
+
 test("the looting bag takes items anywhere outside the guarded zones and nowhere inside them", (t) => {
   const p = character(t);
   where(p, 3200, 3300); // Lumbridge Swamp, no Wilderness

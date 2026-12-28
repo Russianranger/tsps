@@ -24,7 +24,9 @@
  * box is continued and waits that many ticks before carrying on. A line's `pauseTicks`
  * closes the chatbox after it and waits that many ticks before the conversation carries on (a
  * scene between two lines); an overhead line's `overheadTicks` replaces the generic 2-tick wait
- * before the next step. Line, menu, choice, condition, action and hook events carry `startedOn`, the tile the player stood on
+ * before the next step. A line's `holdTicks` shows it without its continue for that many ticks;
+ * with `advance` it then moves on by itself and no continue page is added (a one-page line).
+ * Line, menu, choice, condition, action and hook events carry `startedOn`, the tile the player stood on
  * as the talk began (world/LastClick.js); a condition event's `end` closes the talk there. "npc-dialogue:start" plays a named variant on demand
  * and returns an optional request.cancel handle scoped to that playback's chain/chatbox.
  * Speech, choices, random alternatives and named shops run through existing systems; a shop
@@ -183,17 +185,27 @@ function platformForm(first, second, mobile) {
 /** The address words the wiki templates use for each gender. */
 const MALE_ADDRESS_WORDS = new Set([
   "he", "him", "his", "himself", "sir", "sirrah", "mister", "master", "milord", "lord", "lad", "laddie", "man", "men", "boy", "boys",
-  "brother", "fellow", "fella", "chap", "guy", "prince", "strongman", "craftsman", "monsieur",
+  "brother", "fellow", "fella", "chap", "guy", "prince", "strongman", "craftsman", "salesman", "fisherman", "monsieur",
 ]);
 const FEMALE_ADDRESS_WORDS = new Set([
   "she", "her", "hers", "herself", "madam", "madame", "ma'am", "m'am", "miss", "lady", "milady", "m'lady", "mistress", "lass", "lassie",
-  "woman", "women", "girl", "girls", "gal", "sister", "princess", "strongwoman", "craftswoman",
+  "woman", "women", "girl", "girls", "gal", "sister", "princess", "strongwoman", "craftswoman", "saleswoman", "fisherwoman",
 ]);
+
+/**
+ * Gendered only as a whole alternative ("[king/queen/ruler]"): in a longer one they are someone's title ("Queen Zyanyi Arkan").
+ * Kevin and Lisa: "Aren't ye Toothless [Kevin/Lisa/Riley]?", a Mos Le'Harmless pirate, in the order of his page's "[lad/lass/kid]".
+ */
+const WHOLE_WORDS = new Map([["king", "male"], ["queen", "female"], ["kevin", "male"], ["lisa", "female"]]);
+/** What a man is called where the other word has no gender of its own: "[love/pal]" ("Hey, whatever pal.", RSProx 3024), "[mate/darling]". */
+const PAL = /^(?:pal|mate)$/i;
 
 /** The gender an alternative addresses, or null when it addresses neither or both. */
 function genderedForm(text) {
-  // "He's", "Sir's": the word without its ending.
-  const words = (String(text).toLowerCase().match(/[a-z']+/g) ?? []).map((word) => word.replace(/'s$/, ""));
+  const whole = WHOLE_WORDS.get(String(text).toLowerCase());
+  if (whole) return whole;
+  // "He's", "Sir's", "he'll": the word without its ending.
+  const words = (String(text).toLowerCase().match(/[a-z']+/g) ?? []).map((word) => word.replace(/'(?:s|ll)$/, ""));
   const male = words.some((word) => MALE_ADDRESS_WORDS.has(word));
   const female = words.some((word) => FEMALE_ADDRESS_WORDS.has(word));
   return male === female ? null : male ? "male" : "female";
@@ -203,7 +215,10 @@ function genderedForm(text) {
 function pickAlternative(parts, name, pronouns) {
   if (parts.some((part) => PLAYER_NAME_ALTERNATIVE.test(part))) return name ?? null;
   const forms = parts.map((part) => ({ text: part, gender: genderedForm(part) }));
-  if (!forms.some((form) => form.gender)) return null;
+  if (!forms.some((form) => form.gender)) {
+    if (parts.length !== 2 || !parts.some((part) => PAL.test(part))) return null;
+    return parts.find((part) => PAL.test(part) !== (pronouns === 1));
+  }
   const wanted = pronouns === 0 ? "male" : pronouns === 1 ? "female" : null;
   const match = forms.find((form) => form.gender === wanted) ?? forms.find((form) => !form.gender);
   return (match ?? forms[0]).text;
@@ -1250,7 +1265,12 @@ function startDialogue(api, event, steps, branches = {}, context = {}) {
     // does where the Wiki notes so (Murder Mystery's evidence menu with one piece of evidence).
     if (notice.direct === true && visible.length === 1 && !more) return pairs[1]();
     if (more) pairs.push(typeof notice.moreLabel === "string" && notice.moreLabel ? notice.moreLabel : "More...", () => presentMenu(menu, offset + pageSize, tail, via, leaveOut));
-    if (visible.length === 1) pairs.push("Goodbye.", close);
+    // `onGoodbye` (set by an npc-dialogue:menu handler): runs when the one-option menu's added "Goodbye."
+    // is picked, so the handler can let go of whatever the menu was holding.
+    if (visible.length === 1) pairs.push("Goodbye.", () => {
+      if (typeof notice.onGoodbye === "function" && !cancelled && !cutShort()) notice.onGoodbye();
+      close();
+    });
     // A parsed menu with no options is a wiki-export gap; continue the branch
     // instead of silently closing the chat.
     if (!pairs.length) return run(rest, record);
@@ -1501,6 +1521,8 @@ function startDialogue(api, event, steps, branches = {}, context = {}) {
         const speakerName = request.speakerName ?? (typedLine ? step.speaker : undefined);
         // `holdTicks` (set by a line handler): the line shows first without "Click here to
         // continue", which comes that many ticks later (a cutscene's camera moving, as live).
+        // With `advance` the conversation moves on by itself instead and no continue page is
+        // added (a one-page line; a longer one keeps its continues, page by page).
         const hold = Number.isInteger(request.holdTicks) && request.holdTicks > 0
           ? new ActionDialogue(index++, { execute: () => {
             presentOwned(() => held?.sendHeld?.(player));
@@ -1510,6 +1532,7 @@ function startDialogue(api, event, steps, branches = {}, context = {}) {
           } }, true)
           : undefined;
         if (hold) chain.add(hold);
+        const autoAdvance = request.advance === true && !!hold && pages.length === 1;
         // A line the NPC also says overhead (the transcript writes it twice): live shows both on one
         // tick, the chatbox without "Click here to continue", and moves on with the overhead's own
         // timing (RSProx 20261121T071043 ticks 88-92, Legends' guards).
@@ -1528,11 +1551,13 @@ function startDialogue(api, event, steps, branches = {}, context = {}) {
         let held;
         for (const [page, text] of pages.entries()) {
           const head = Array.isArray(animation) ? valid(animation[page]) ?? expression : expression;
+          // An auto-advancing line's page is only sent held, never added: it takes no chain index,
+          // or the hold's advance would land on the gap and close the chain.
           const dialogue = isPlayer
-            ? new PlayerDialogue(index++, text, head)
-            : new NpcDialogue(index++, speakerId, text, speakerName, head, (request.side ?? step.side) === "right" ? 217 : 231);
+            ? new PlayerDialogue(autoAdvance ? -1 : index++, text, head, request.playerName) // `playerName` (a line handler's): the player's title
+            : new NpcDialogue(autoAdvance ? -1 : index++, speakerId, text, speakerName, head, (request.side ?? step.side) === "right" ? 217 : 231);
           held ??= dialogue;
-          chain.add(dialogue);
+          if (!autoAdvance) chain.add(dialogue);
         }
         // `pauseTicks` (set by a line handler): after the line the chatbox closes and the
         // conversation waits that many ticks while a scene plays, then carries on.
@@ -1540,7 +1565,7 @@ function startDialogue(api, event, steps, branches = {}, context = {}) {
         // `after` (set by a line handler) runs once the player continues past the line,
         // before the conversation carries on: a teleport the wiki only narrates, say.
         const added = Array.isArray(request.steps) ? request.steps : [];
-        if (step.steps?.length || typeof request.after === "function" || pause || added.length) {
+        if (step.steps?.length || typeof request.after === "function" || pause || added.length || autoAdvance) {
           chain.add(new ActionDialogue(index++, { execute: () => {
             if (cutShort()) return;
             const current = manager.getCurrent?.();

@@ -28,6 +28,8 @@ const pause = (group, child, slot) => ({ type: "dialogue_continue", widgetId: (g
 const varbit = (f, name, value) => f.player.getPacketSender().sendVarbit(h.core.CacheDefinitions.getVarbitId(name), value);
 const zanik = (f) => h.PM.emitCustomEvent("npc-dialogue:action", { player: f.player, pages: [{ page: "Another Slice of H.A.M." }], text: "Zanik starts following the player." });
 /** The levels a quest asks for at its start. */
+/** Harmony is in the gas by then: beside the granary the player would faint. */
+const diving = (f) => [["HEAD_SLOT", 7534], ["CAPE_SLOT", 7535]].forEach(([slot, id]) => f.player.getEquipment().setItem(h.core.Equipment[slot], new h.core.Item(id, 1)));
 const skilled = (f) => [h.core.Skill.CRAFTING, h.core.Skill.CONSTRUCTION, h.core.Skill.PRAYER, h.core.Skill.RANGED, h.core.Skill.THIEVING].forEach((skill) => f.player.getSkillManager().setMaxLevel(skill, 60));
 const wear = (f, slot, id) => f.player.getEquipment().setItem(h.core.Equipment[slot], new h.core.Item(id, 1));
 const robed = (f) => ROBES.forEach((id, i) => f.player.getEquipment().setItem(i, new h.core.Item(id, 1)));
@@ -48,7 +50,7 @@ const charterTo = (slug) => () => onComponent(h.core.CacheDefinitions.getCompone
  * npc: id and tile, with the option (op); obj: loc id or gameval and tile, with its option (the first if none); at: the player's tile; then `picks`, the
  * menus' answers (a map's or a list's as the client's packet). to: the landing (`random`: anywhere up to that many tiles west and south of it);
  * cost: the coins it takes, item: [id, amount] of anything else. stages: quests not complete, by key; read: an item id and its option, with no NPC or obj;
- * once: the quest has moved on by the last click, and goes on without the trip.
+ * once: the quest has moved on by the last click, and goes on without the trip. movesMidTalk: a scene in the talk moves the player (WGS's interrogation, to 2987,3342) before the landing, so that move is not the trip's.
  */
 const TRIPS = {
   "carpet, menu": { npc: [17, 3311, 3109, 0], at: [3311, 3108, 0], op: "Travel", picks: ["Uzer"], cost: 200, to: [3470, 3113, 0], ticks: 80 },
@@ -105,20 +107,20 @@ const TRIPS = {
   "stronghold from Crash Island": { npc: [1446, 2893, 2728, 0], at: [2893, 2727, 0], op: "Talk-to", picks: [/return|kingdom/], to: [2395, 3500, 0] },
   "stronghold from Crash Island, during the quest": { npc: [1446, 2893, 2728, 0], at: [2893, 2727, 0], op: "Talk-to", stages: { monkey_madness_i: 6 }, attributes: { "quest.monkey_madness_i.waydar-crash": true }, picks: ["Can you take me back to your kingdom?"], to: [2395, 3500, 0] },
   "Ape Atoll": { npc: [1454, 2893, 2728, 0], at: [2893, 2727, 0], op: "Talk-to", picks: [/./], to: [2802, 2707, 0] },
-  "Lithkren": { npc: [8102, 3658, 3849, 0], at: [3659, 3850, 0], op: "Talk-to", stages: { dragon_slayer_ii: 6 }, attributes: { "dragon-slayer-ii:lithkren-rowboat-built": true }, picks: ["I'm ready."], to: [3559, 4004, 0] },
+  "Lithkren": { npc: [8102, 3658, 3849, 0], at: [3659, 3850, 0], op: "Talk-to", stages: { dragon_slayer_ii: 6 }, attributes: { "dragon-slayer-ii:lithkren-rowboat-built": true }, picks: ["I'm ready."], to: [3583, 3973, 0] },
   "Karamja by glider": { npc: [6091, 2464, 3501, 3], at: [2464, 3500, 3], op: "Talk-to", stages: { grand_tree: 80 }, picks: [/^Take me/] },
   "Abyss, one time": { npc: [2581, 3106, 3558, 0], at: [3106, 3557, 0], op: "Talk-to", stages: { temple_of_the_eye: 20 }, items: [EYE_AMULET, WATER], picks: [/./, /./, /./], to: [3040, 4838, 0], random: [1, 2] },
   "Wizards' Tower, one time": { npc: [11436, 3284, 3231, 0], at: [3284, 3230, 0], op: "Talk-to", stages: { temple_of_the_eye: 60 }, items: [INCANTATION], picks: [/^Yes/, /^Yes/], to: [3114, 3169, 0], random: [2, 1] },
   "Killerwatt plane": { obj: ["draynor_killerwatt_portal_hidden", 3110, 3362], at: [3110, 3363, 2], picks: [/not scared/], to: [2677, 5214, 2] },
   "essence mine, Sedridor during Temple of the Eye": { npc: [11432, 3104, 9571, 0], at: [3104, 9570, 0], op: "Talk-to", stages: { temple_of_the_eye: 65 }, picks: [/teleport me/] },
   "Brimstail, during The Eyes of Glouphrie": { npc: [4913, 2409, 9817, 0], at: [2409, 9816, 0], op: "Talk-to", stages: { the_eyes_of_glouphrie: 5 }, picks: [/teleport/i] },
-  "Harmony Island": { npc: [1953, 3681, 2963, 0], at: [3681, 2962, 0], op: "Talk-to", stages: { great_brain_robbery: 0 }, with: skilled, picks: ["Yes."], to: [3788, 2830, 0] },
-  "port from Harmony Island": { npc: [1954, 3787, 2824, 0], at: [3787, 2823, 0], op: "Talk-to", stages: { great_brain_robbery: 1 }, picks: [/back to port/], to: [3681, 2963, 0] },
-  "port, for the book": { npc: [1954, 3787, 2824, 0], at: [3787, 2823, 0], op: "Talk-to", stages: { great_brain_robbery: 2 }, picks: [], to: [3681, 2963, 0] },
+  "Harmony Island": { npc: [1953, 3681, 2963, 0], at: [3681, 2962, 0], op: "Talk-to", stages: { great_brain_robbery: 0 }, with: skilled, picks: ["Yes."], to: [3785, 2826, 0] },
+  "port from Harmony Island": { npc: [1954, 3787, 2824, 0], at: [3787, 2823, 0], op: "Talk-to", stages: { great_brain_robbery: 1 }, picks: [/back to port/], to: [3678, 2963, 0] },
+  "port, for the book": { npc: [1954, 3787, 2824, 0], at: [3787, 2823, 0], op: "Talk-to", stages: { great_brain_robbery: 2 }, picks: [], to: [3678, 2963, 0] },
   "Harmony Island with the book": { npc: [1953, 3681, 2963, 0], at: [3681, 2962, 0], op: "Talk-to", stages: { great_brain_robbery: 4 }, items: [PRAYER_BOOK], worn: [HOLY_SYMBOL],
-    attributes: { "quest.great_brain_robbery.book-read": true }, picks: [], to: [3788, 2830, 0] },
-  "port, for the doctor": { npc: [1954, 3787, 2824, 0], at: [3787, 2823, 0], op: "Talk-to", stages: { great_brain_robbery: 6 }, picks: ["Yes, please."], to: [3681, 2963, 0] },
-  "Harmony Island, to the doctor": { npc: [1953, 3681, 2963, 0], at: [3681, 2962, 0], op: "Talk-to", stages: { great_brain_robbery: 14 }, picks: ["Yes, please."], to: [3788, 2830, 0] },
+    attributes: { "quest.great_brain_robbery.book-read": true }, picks: [], to: [3785, 2826, 0] },
+  "port, for the doctor": { npc: [1954, 3787, 2824, 0], at: [3787, 2823, 0], op: "Talk-to", stages: { great_brain_robbery: 6 }, with: diving, picks: ["Yes, please."], again: ["Yes please."], to: [3678, 2963, 0] },
+  "Harmony Island, to the doctor": { npc: [1953, 3681, 2963, 0], at: [3681, 2962, 0], op: "Talk-to", stages: { great_brain_robbery: 14 }, picks: ["Yes, please."], to: [3785, 2826, 0] },
   "port, after The Great Brain Robbery": { npc: [1954, 3787, 2824, 0], at: [3787, 2823, 0], op: "Talk-to", picks: ["Yes, please."], to: [3678, 2963, 0] },
   "Winelda": { npc: [3447, 2656, 9875, 0], at: [2656, 9874, 0], op: "Talk-to", stages: { temple_of_ikov: 50 }, items: Array(20).fill(LIMPWURT_ROOT), picks: [], item: [LIMPWURT_ROOT, 20], to: [2664, 9876, 0] },
   "Winelda again": { npc: [3447, 2656, 9875, 0], at: [2656, 9874, 0], op: "Talk-to", stages: { temple_of_ikov: 60 }, picks: [], to: [2664, 9876, 0] },
@@ -130,7 +132,7 @@ const TRIPS = {
   "iceberg, the hide unfinished": { npc: [828, 2707, 3734, 0], at: [2707, 3733, 0], op: "Talk-to", stages: { cold_war: 5 }, attributes: { "cold-war:hide": 1 }, picks: ["Yes"] },
   "Fishing Colony": { npc: [1783, 2991, 3269, 0], at: [2991, 3268, 0], op: "Talk-to", stages: { swan_song: 120 }, items: [POT, POT_LID],
     attributes: { "quest.swan_song.bones-given": 7, "quest.swan_song.crafter-told": 1 }, picks: [/spoken to the master crafter/], once: true },
-  "Lletya from the valley": { npc: [8897, 3051, 4486, 0], at: [3051, 4485, 0], op: "Talk-to", stages: { song_of_the_elves: 120 }, attributes: { "quest.song_of_the_elves.valley-figure": true }, picks: ["Beautiful."], to: [2353, 3172, 0] },
+  "Lletya from the valley": { npc: [8897, 3051, 4486, 0], at: [3051, 4485, 0], op: "Talk-to", stages: { song_of_the_elves: 120 }, attributes: { "quest.song_of_the_elves.valley-figure": true }, picks: ["Beautiful."], to: [2333, 3172, 0] },
   "Burthorpe from the Sphinx": { npc: [4209, 3300, 2784, 0], at: [3300, 2783, 0], op: "Talk-to", stages: { a_tail_of_two_cats: 6 }, worn: [CATSPEAK], picks: [/^Ask/, /^View/, /teleport me/] },
   "Burthorpe after Bob's voyage": { npc: [8034, 3186, 3423, 0], at: [3186, 3422, 0], op: "Talk-to", stages: { a_tail_of_two_cats: 50, dragon_slayer_ii: 0 }, worn: [CATSPEAK], picks: [] },
   "Dondakan's mine": { npc: [4891, 2822, 10167, 0], at: [2822, 10166, 0], op: "Talk-to", with: (f) => { wear(f, "HEAD_SLOT", GOLD_HELMET); evenly(f); }, picks: [/shoot me/], ticks: 80 },
@@ -138,7 +140,9 @@ const TRIPS = {
   "West Ardougne, the first time": { npc: [8804, 2559, 3266, 0], at: [2559, 3265, 0], op: "Talk-to", stages: { biohazard: 4 }, with: (f) => wear(f, "HEAD_SLOT", GAS_MASK), picks: [/let'?s do it/i] },
   "West Ardougne": { npc: [8804, 2559, 3266, 0], at: [2559, 3265, 0], op: "Talk-to", stages: { biohazard: 5 }, picks: [/let'?s do it/i] },
   "East Ardougne": { npc: [8805, 2556, 3266, 0], at: [2556, 3265, 0], op: "Talk-to", stages: { biohazard: 5 }, picks: ["Yes I do."] },
-  "Councillor Hughes' house": { npc: [10922, 1614, 3668, 0], at: [1614, 3667, 0], op: "Talk-to", stages: { a_kingdom_divided: 1 }, picks: ["Let's get going."], to: [1677, 3686, 0] },
+  // The talk sets the player down in Kingstown as its cutscene opens (rsprox 832babad tick 2043); the scene then plays to the house
+  // (akd-cutscenes.test.cjs).
+  "Councillor Hughes' house": { npc: [10922, 1614, 3668, 0], at: [1614, 3667, 0], op: "Talk-to", stages: { a_kingdom_divided: 1 }, picks: ["Let's get going."], to: [1668, 3673, 0] },
   "the drunken dwarf's house": { npc: [6045, 2826, 10215, 0], at: [2826, 10214, 0], op: "Talk-to", stages: { forgettable_tale: 0 }, with: able, picks: ["Very interested!", "No.", "Yes."] },
   "Keldagrim, The Giant Dwarf": { npc: [2432, 2842, 10129, 0], at: [2842, 10128, 0], op: "Talk-to", stages: { giant_dwarf: 0 }, with: able, once: true, picks: [/deal/, "Yes.", /^Play/], to: [2827, 10216, 0], ticks: 230,
     // From tick 5 the scene is a copy of the map, which a death leaves for the headquarters: quest-scene-return-state.
@@ -154,7 +158,7 @@ const TRIPS = {
   "Akrisae's cell": { npc: [13543, 2989, 3342, 0], at: [2989, 3341, 0], op: "Talk-to", stages: { while_guthix_sleeps: 620 }, with: robed, picks: [/ready/], to: [4136, 4849, 2] },
   "Ice Mountain": { npc: [13543, 2989, 3342, 0], at: [2989, 3341, 0], op: "Talk-to", stages: { while_guthix_sleeps: 400 }, picks: [/./], to: [3006, 3499, 0] },
   "Draynor, for the spy": { npc: [13543, 2989, 3342, 0], at: [2989, 3341, 0], op: "Talk-to", stages: { while_guthix_sleeps: 220 }, picks: [/^Yes/], once: true, to: [3093, 3248, 0] },
-  "Port Sarim from Falador": { npc: [13511, 2990, 3342, 0], at: [2989, 3341, 0], op: "Talk-to", stages: { while_guthix_sleeps: 240 }, picks: [/Port Sarim/], once: true, to: [3013, 3258, 0] },
+  "Port Sarim from Falador": { npc: [13511, 2990, 3342, 0], at: [2989, 3341, 0], op: "Talk-to", stages: { while_guthix_sleeps: 240 }, picks: [/Port Sarim/], once: true, to: [3013, 3258, 0], movesMidTalk: true },
   "the graveyard with Safalaan": { npc: [8216, 3700, 3190, 0], at: [3700, 3189, 0], op: "Talk-to", stages: { sins_of_the_father: 122 }, picks: [], to: [3706, 3187, 0] },
   "the ghetto with Vertida": { npc: [8220, 3627, 9617, 0], at: [3627, 9616, 0], op: "Talk-to", stages: { darkness_of_hallowvale: 190 }, picks: [/lead the way/] },
   "Ivandis' tomb": { npc: [9530, 3722, 3358, 1], at: [3722, 3357, 1], op: "Talk-to", stages: { the_blood_moon_rises: 30 }, with: (f) => f.player.setAttribute("quest.the_blood_moon_rises.slepe-story", { monksCleared: true, upstairsTalked: true, booksPlaced: true, writingsGiven: true, writingsRead: true }), attributes: { "quest.sins_of_the_father.tome-chapters": 6 }, picks: [/^Lead/], to: [3507, 9860, 0] },
@@ -255,7 +259,7 @@ async function click(f, trip, before = () => {}) {
   const picks = [...trip.picks];
   let clicks = 0;
   for (let idle = 0; clicks < 90 && idle < 5;) {
-    if (f.player.getMovementQueue().isMovementBlocked() || place(f).join() !== from) break;
+    if ((f.player.getMovementQueue().isMovementBlocked() || place(f).join() !== from) && !(trip.movesMidTalk && showing(f))) break;
     const line = h.shown(f);
     if (!line && !showing(f)) { idle++; h.tick(f); continue; }
     idle = 0;
@@ -297,7 +301,7 @@ for (const [name, trip] of Object.entries(TRIPS)) {
       let stood;
       await click(f, trip, (n) => {
         if (stood) return false;
-        if (n === clicks - 1) { set(f); stood = place(f); }
+        if (n === clicks - 1) { set(f); if (state === "not beside" && trip.movesMidTalk) { const [x, y, z] = place(f); f.player.moveTo(new h.core.Location(x + 6, y, z)); h.ticks(f, 2); } stood = place(f); }
       });
       h.ticks(f, trip.ticks ?? 30);
       assert.deepEqual(place(f), stood, state);

@@ -65,7 +65,11 @@ The full-plugin decoded Eat tests for same-name cabbage variants, energy restora
   allowed ("The blighted manta ray can be eaten only in the Wilderness."; the rule is
   `plugins/items/BlightedItems.js`: the Wilderness, Ferox Enclave, the Mage Arena bank, PvP worlds,
   Castle Wars, Clan Wars and Soul Wars), and a whole pineapple ("You can't eat it whole; maybe you should cut it
-  up.").
+  up."). An item whose Wiki page gives a reason not to eat or drink it only says that reason (`inedible`). Recorded is the
+  shrunk ogleroot, whose reason is a message box (rsprox.net 3249 tick 7591, revision 233, normal world 367). The others
+  follow the Wiki's words: "message" is a chat line, "says" the player's own line in the chatbox. Ours: the sacred eel's as
+  a chat line and the sulphur and shielding potions' as a line of dialogue, where the Wiki says only "a message" and
+  "exclaim".
 - **Events:** `food:eating` (`{ player, itemId }`) once a bite is going ahead, before its effects; `food:eaten` (`{ player, itemId, heal }`) after every bite.
 
 ## The data
@@ -135,6 +139,10 @@ separate audits; this correction does not establish complete food/potion parity.
 | `sayWhenHealed` | `true`: say `say` only when the bite restored Hitpoints (the Ugthanki kebab's "Yum!"). |
 | `countsEaten` | `false`: eating it leaves the `tracking_food_eaten` varp alone (the Halloween 2020 candies). A drink (`"option": "Drink"`) never counts. |
 | `refuse` | The item can't be eaten; this is the message. |
+
+`inedible`, next to the food rows, maps an item's name to what its Eat option gives, or its `"option": "Drink"`: a chat
+`message`, a message `box`, or a line the player `says`. Its items are not food: a looting bag, a loot key or a bot does
+not count them as food, as it does a food row with `refuse`.
 
 ## Ours, not live
 
@@ -227,6 +235,15 @@ Strength, Attack 95 with Strength 104 (short green guy) or 106 (drunk dragon). T
 for the drunk dragon gives 105, so ours fits its Strength boost as 2 + 6%; other levels are not
 captured. They register through `registerDrink`, so a cocktail is no potion sip (neither capture changes
 `tracking_potions_sipped`). The Gnome Restaurant delivery versions (the ones with an Empty option) still do nothing.
+
+The poison chalice (Stankers', by the Coal Trucks) is there too, with one of its Wiki page's seven results
+by the page's odds: 9 in 32 heals 15% and gives Thieving +1; 8 lowers Attack, Strength and Defence by 1 and
+gives Crafting +1; 7 does nothing; 4 heals 5%; 2 takes 5%; 1 takes up to 49 Hitpoints and 1 to 3 of those
+three skills; 1 heals 30% and gives them +4. It leaves a cocktail glass. Damage that would kill is not
+taken. No recording drinks one, so three things are ours: the lines are spam, as the kebab's same "very
+dodgy" line is (rsprox.net 1104 tick 20583), with no "You drink" line before them; each skill rolls its
+own 1 to 3; and the worst result takes the most of 49, 39, 29, 19 and 9 that leaves 3 Hitpoints, which
+fits the hits a player reports on the page's talk page.
 
 Not covered, because the Wiki gives only formulas for their stat changes or no figures: chocolatey milk, the other teas and the tea flask, and
 the other spirits and quest drinks, which still do nothing.

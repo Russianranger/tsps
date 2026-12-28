@@ -213,19 +213,17 @@ function createCutscene(api, Scenes) {
     });
   }
 
+  // Normal world e8f98858bda646abb57ad2bc9351e800, Falador at 1958 and the garden at 2969.
+  const jingleLengthMs = { 26: 112363, 8: 110097 };
+
   /**
    * Silence, then the scene's jingle, as live starts both scenes (6516, 7834). The scene's area plays silence
    * (`rules.musicTrack`), so the area music does not start over it; leaving the copy brings the area's own back.
    */
   function music(player, silence, jingle) {
-    const session = player.getSession?.();
-    if (typeof session?.setCurrentMusicTrack === "function") {
-      // The jingle goes out after the current track with no fades: that track is now silence.
-      session.setCurrentMusicTrack(silence);
-      player.getPacketSender().sendJingle(jingle);
-      return;
-    }
-    player.getPacketSender().sendSong(silence).sendJingle(jingle);
+    // The jingle goes out after the current track with no fades: in Area mode that track is now silence.
+    Scenes.song(player, silence);
+    player.getPacketSender().sendJingle(jingle, jingleLengthMs[jingle]);
   }
 
   /** The cutscene state comes off behind the fade: settings, minimap, menus, tabs, camera and chat, then the fade in. */

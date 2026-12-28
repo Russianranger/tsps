@@ -44,8 +44,9 @@
  *   system messages where the wiki transcript has no matching line.
  * - Monkey Madness I is not registered on this server, so its "progressed far enough"
  *   condition always answers false.
- * - the singing bowl's crystal-saw conversion is implemented; crystal saw charges
- *   (varbit 2514) are not tracked, and extracting sap from the pine tree is not.
+ * - the singing bowl's crystal-saw conversion, the saw's charges (varbit 2514) and getting sap from
+ *   a tree with a knife and a bucket are implemented by the item plugins; see
+ *   plugins/items/CrystalSaw.plugin.js and plugins/items/BucketOfSap.plugin.js.
  */
 const Saws = require("../../items/Saws");
 const { createRepair } = require("../eyesofglouphrie/Repair.EyesOfGlouphrie");
@@ -134,11 +135,20 @@ module.exports = function registerEyesOfGlouphrieQuest(api) {
   const SINGING_BOWL_INSPECT_RANGE = 3;
   const SINGING_BOWL_INSPECT_RIM = { x: 2388, y: 9817, z: 0 }; // RSProx 310, tick 1460.
   const CAVE_BOX = { minX: 2370, maxX: 2410, minY: 9800, maxY: 9840 };
+  const BRIDGE = { x: 2388, ys: [9815, 9816] }; // 17270 and 17269, a crystal bridge with varbit 2503
+  // RSProx 310 t1773-1779: the sing-crystal shot at the bowl, camera (2384,9812,400) -> (2388,9813,50)
+  // at 232/232, drifting to (2386,9810,400) at 1/1, and cam_reset six ticks on.
+  const SINGING_BOWL_LOC = "eyeglo_singing_bowl";
+  const SING_MOVE = [2384, 9812, 400];
+  const SING_DRIFT = [2386, 9810, 400];
+  const SING_LOOK = [2388, 9813, 50];
+  const singingShots = new Set();
 
   // ==========================================================================
   // Crystal disc values: colour (red 1 .. violet 7) x shape (circle 1,
   // triangle 3, square 4, pentagon 5). Each row is circle/triangle/square/pentagon.
   // ==========================================================================
+  const PassThroughLoc = require("../../objects/PassThroughLoc");
   const discs = require("../glouphrie/Discs.EyesOfGlouphrie")(api);
   const { COLOUR_DISCS, VALUE_BY_ITEM: DISC_VALUE_BY_ITEM } = discs;
   // Wiki: Brimstail gives neither circles nor red shapes.
@@ -154,6 +164,7 @@ module.exports = function registerEyesOfGlouphrieQuest(api) {
   const NUMBER_MAX = (1 << NUMBER_BITS) - 1;
 
   const creatures = createCreatures(api.core);
+  const Scenes = require("../QuestScenes").createQuestScenes(api);
 
   const BITS_ATTRIBUTE = "quest.the_eyes_of_glouphrie.bits";
   const BIT_BOWL_SEEN = 1 << 0;
@@ -200,6 +211,9 @@ module.exports = function registerEyesOfGlouphrieQuest(api) {
 
   /** The damage is told in boxes, unlike the page's other messages. */
   const DAMAGE_BOX_STEP_IDS = new Set(["EL4wxK", "RBl2oW", "eWHbkg"]);
+  /** Brimstail's page: "You reach over to pick up the bowl of water..." is a box (rsprox.com 0854cee5 tick 2286). */
+  const TRANSCRIPT_TAKE_BOWL = "standard-dialogue-attempting-to-take-the-bowl-from-the-table";
+  const TAKE_BOWL_STEP_ID = "r8lBYD";
   /** The sixth creature is dead: a box too, where the first five are a message. */
   const CREATURES_DEAD_STEP_ID = "iK5VWi";
   const REPAIR_BEGINS = "You start repairing the machine.";
@@ -739,7 +753,7 @@ module.exports = function registerEyesOfGlouphrieQuest(api) {
       event.handled = true;
       return;
     }
-    if (DAMAGE_BOX_STEP_IDS.has(stepId) || stepId === CREATURES_DEAD_STEP_ID) {
+    if (DAMAGE_BOX_STEP_IDS.has(stepId) || stepId === CREATURES_DEAD_STEP_ID || stepId === TAKE_BOWL_STEP_ID) {
       event.handled = true;
       event.box = { statement: true };
       return;
@@ -798,6 +812,8 @@ module.exports = function registerEyesOfGlouphrieQuest(api) {
     const { player, step } = request;
     if (!isBrimstail(request.npcId) || request.playing?.page !== BRIMSTAIL_PAGE) return;
     request.expression = CHATHEADS.brimstailPage[step.player ?? step.npc] ?? request.expression;
+    // The page's lines name no speaker and 4913 has no name in the cache; live sends his with that head (0854cee5 tick 2292).
+    if (step.npc) request.speakerName = BRIMSTAIL_PAGE;
     if (step.npc === "How are your researches going?" && held(player, CRYSTAL_SAW_ITEM_ID)) {
       request.after = () => startTranscript(api, player, request.npcId, BRIMSTAIL_PAGE, "standard-dialogue",
         (steps) => findStep(steps, SAW_TALK_STEP_ID).steps, request.npc);
@@ -969,6 +985,13 @@ module.exports = function registerEyesOfGlouphrieQuest(api) {
     player.getDialogueManager().startDialogues(new DialogueChainBuilder().add(new StatementDialogue(0, SINGING_BOWL_INSPECT_TEXT)));
   }
 
+  /** Walk-across on the crystal bridge, the only way to the bowl: three tiles over it (rsprox 230/310 ticks 1467-1469, 1499-1500). */
+  function crossBridge({ player, location }) {
+    if (location?.x !== BRIDGE.x || !BRIDGE.ys.includes(location.y)) return false;
+    const south = player.getLocation().getY() > BRIDGE.ys[1];
+    PassThroughLoc.walk(api, player, (south ? [9816, 9815, 9814] : [9815, 9816, 9817]).map((y) => [BRIDGE.x, y]));
+  }
+
   function routeBowlInspect(event) {
     if (event.objectId !== SINGING_BOWL_OBJECT_ID || event.clickType !== 1) return;
     const at = event.player.getLocation();
@@ -980,21 +1003,28 @@ module.exports = function registerEyesOfGlouphrieQuest(api) {
       : SINGING_BOWL_INSPECT_RIM;
   }
 
-  function singCrystal(event) {
-    const { player, objectId } = event;
-    if (objectId !== SINGING_BOWL_OBJECT_ID) return false;
-    if (held(player, CRYSTAL_SAW_ITEM_ID)) {
-      player.sendMessage("The bowl hums back at the crystal saw.");
-      return;
-    }
-    if (!held(player, CRYSTAL_SAW_SEED_ITEM_ID)) {
-      player.sendMessage("You have nothing to sing into the bowl.");
-      return;
-    }
-    player.getInventory().deleteNumber(CRYSTAL_SAW_SEED_ITEM_ID, 1);
-    player.getInventory().adds(CRYSTAL_SAW_ITEM_ID, 1);
-    player.sendMessage("You sing to the crystal seed and it forms into a crystal saw.");
-    api.emitCustomEvent("crystal-saw:made", { player });
+  /**
+   * The shot of a song at Brimstail's bowl (CrystalSinging.plugin.js, which plays the animation and sound and opens the box).
+   * RSProx 310 t1779, six ticks on: cam_reset with the box. For a player who is dying, or whom a death or teleport has
+   * taken from the bowl, the box does not open.
+   */
+  function singingShot(song) {
+    if (song.loc !== SINGING_BOWL_LOC) return;
+    const { player } = song;
+    singingShots.add(player);
+    Scenes.camera(player, SING_MOVE, SING_LOOK, { rate: 232, rate2: 232 });
+    Scenes.camera(player, SING_DRIFT, SING_LOOK, { rate: 1, rate2: 1 });
+    song.end = () => {
+      if (!singingShots.delete(player)) return false;
+      player.getPacketSender().sendCameraReset();
+      const at = player.getLocation();
+      return player.getHitpoints() > 0 && at.getZ() === 0 && Math.max(Math.abs(at.getX() - SING_LOOK[0]), Math.abs(at.getY() - SING_LOOK[1])) <= 3;
+    };
+  }
+
+  /** The bowl of water on the table by the entrance: he tells the player off for it, whatever the quest's stage. */
+  function takeBowl({ player }) {
+    startTranscript(api, player, BRIMSTAIL_SPAWN_NPC_ID, BRIMSTAIL_PAGE, TRANSCRIPT_TAKE_BOWL);
   }
 
   function inspectPanel(event) {
@@ -1299,9 +1329,13 @@ module.exports = function registerEyesOfGlouphrieQuest(api) {
     }
     if (ids.has(GROUND_MUD_RUNES_ITEM_ID) && ids.has(BUCKET_OF_SAP_ITEM_ID)) {
       event.handled = true;
-      player.getInventory().deleteNumber(GROUND_MUD_RUNES_ITEM_ID, 1);
-      player.getInventory().deleteNumber(BUCKET_OF_SAP_ITEM_ID, 1);
-      intoSlot(player.getInventory(), usedItemId === BUCKET_OF_SAP_ITEM_ID ? event.usedItemSlot : event.usedWithItemSlot, MAGIC_GLUE_ITEM_ID);
+      const inventory = player.getInventory();
+      const { usedItemSlot, usedWithItemSlot } = event;
+      if (inventory.get(usedItemSlot)?.getId() !== usedItemId || inventory.get(usedWithItemSlot)?.getId() !== usedWithItemId) return;
+      inventory.deleteAtSlot(usedItemSlot, 1, false);
+      inventory.deleteAtSlot(usedWithItemSlot, 1, false);
+      // The lower ingredient slot holds the glue in both layouts (0854cee5 t2031, dcbee996 t1590).
+      intoSlot(inventory, Math.min(usedItemSlot, usedWithItemSlot), MAGIC_GLUE_ITEM_ID);
       player.getPacketSender().sendSound(MIX_SOUND, 1, 0);
       playVariant(player, BRIMSTAIL_SPAWN_NPC_ID, TRANSCRIPT_MAKE_GLUE);
     }
@@ -1350,6 +1384,7 @@ module.exports = function registerEyesOfGlouphrieQuest(api) {
 
   function handleLogout({ player }) {
     puzzleProgress.delete(player);
+    if (singingShots.delete(player)) player.getPacketSender().sendCameraReset();
   }
 
   // eyeglo_quest as the recordings step it (docs/quests/eyes-of-glouphrie-stages.md); cache DB completes at 60.
@@ -1385,6 +1420,7 @@ module.exports = function registerEyesOfGlouphrieQuest(api) {
     scrollItemZoom: 400,
     scrollItemPosition: [78, 128],
     completionJingleId: COMPLETION_JINGLE,
+    completionJingleLengthMs: 6325,
     buildJournal,
     onReward: grantReward,
   });
@@ -1417,9 +1453,12 @@ module.exports = function registerEyesOfGlouphrieQuest(api) {
   });
   api.onObjectInteraction("Oaknock's machine", { Repair: repairMachine }); // the levers beside it, 17240
   api.onObjectInteraction("Oaknock's exchanger", { Use: useExchanger, Repair: repairMachine });
-  api.onObjectInteraction("Singing bowl", { Inspect: inspectBowl, "Sing-crystal": singCrystal });
+  api.onObjectInteraction("Singing bowl", { Inspect: inspectBowl });
+  api.onObjectInteraction("Crystal bridge", { "Walk-across": crossBridge });
+  api.onCustomEvent("crystal-singing:song", singingShot);
   api.onObjectRoute(routeBowlInspect);
   api.onObjectInteraction("Machine panel", { Inspect: inspectPanel });
+  api.onObjectInteraction("Table", { "Take-bowl": takeBowl });
   api.onItemOnObject(handleItemOnObject, { noted: false });
   api.onInterfaceActionButton(PANEL_BUTTONS, machineButton);
   api.onCustomEvent("interface:closed", clearPanel);

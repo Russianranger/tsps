@@ -18,6 +18,10 @@
 //   cannon (46 + 5 per tile cycles; heights 30 to a quarter of the creature's impact height, as
 //   rsprox prints map_projanim_v2 heights four times over: 120 -> 210 for an osprey), its impact
 //   (3541) delayed to land with it, and the hit floor(cycles / 30) ticks later with sound 10927.
+// - Attack on an enemy aboard another ship (its crew) while a crewmate on a cannon follows the
+//   captain's target: "That enemy cannot be fired on by boats.", and no cannon takes it (rsprox:
+//   The Red Reef tick 640, Mute Jack 15681). The captain's own attack goes on (EnemyCrew.SeaCombat.js).
+//   Ours: said on each such click; live says it on some.
 // - Max hit: the player's ranged max hit with the cannon's and cannonball's strength added to the
 //   worn gear the cannon counts (not the weapon, shield or ammo slots); accuracy the same way
 //   against the creature's heavy ranged defence. XP: 1 Sailing and 4 Ranged per point of the
@@ -28,7 +32,7 @@ const common = require("./Common.SeaCombat");
 const cargo = require("../Cargo.Sailing");
 const facilities = require("../BoatFacilities.Sailing");
 const Effects = require("./Effects.SeaCombat");
-const { animateDeckLoc, playSound, HANDS_TAKEN_EVENTS } = require("../SailingContent.Sailing");
+const { animateDeckLoc, boatViewers, playSound, HANDS_TAKEN_EVENTS } = require("../SailingContent.Sailing");
 const { STAT } = require("../crew/Common.Crew");
 
 const ANIM = Object.freeze({ ENGAGE: 13325, ATTACK: 13326, IDLE: 13327 });
@@ -70,6 +74,7 @@ const PREFERRED_RESET = "Your preferred ammunition type has been reset.";
 const CREW_NO_AMMO = "Your crewmate on the cannon can't find any ammo in the cargo hold.";
 const CREW_NO_AMMO_LINE = "I can't find any ammo in the cargo hold.";
 const WATCHING = "You gain some experience by watching your crew work.";
+const NOT_FIRED_ON = "That enemy cannot be fired on by boats.";
 
 /** `${boat}:${hotspot}` -> the cannon's gunner: the player or a crewmate. */
 const gunners = new Map();
@@ -242,7 +247,7 @@ function later(entity, ticks, action) {
   })());
 }
 
-/** Everyone who should see a deck loc's animation: the captain and those who see them. */
+/** The cannon's own animation, for the captain and everyone who sees the boat. */
 function animateCannon(gunner, animId) {
   animateDeckLoc(gunner.captain, gunner.boat, gunner.loc, animId);
 }
@@ -277,10 +282,11 @@ function fire(gunner, { npc, ship, onShipHit } = {}) {
   gunner.actor.performAnimation(new Animation(ANIM.ATTACK));
   animateCannon(gunner, LOC_ANIM.ATTACK);
   const flash = new Graphic(GRAPHIC_FIRE0 + ((gunner.loc.rotation ?? 1) & 3));
-  for (const viewer of viewers(gunner)) viewer.getPacketSender().sendGraphic(flash, cannonDeckTile(gunner));
+  const viewers = boatViewers(gunner.captain, gunner.boat);
+  for (const viewer of viewers) viewer.getPacketSender().sendGraphic(flash, cannonDeckTile(gunner));
   new Projectile(from, npc ? Projectile.centreOf(npc) : end, npc ?? null, ammo.ball.projectile, 0, cycles,
     PROJECTILE.startHeight, Math.round(impactHeight / PROJECTILE_HEIGHT_SCALE), null)
-    .withAngle(PROJECTILE.angle).withProgress(PROJECTILE.progress).sendProjectile();
+    .withAngle(PROJECTILE.angle).withProgress(PROJECTILE.progress).withViewers(viewers).sendProjectile();
   const hitTicks = Math.max(1, Math.floor(cycles / 30));
   const damage = rollDamage(gunner, ammo.ball, npc);
   const sender = gunner.captain.getPacketSender();
@@ -290,7 +296,7 @@ function fire(gunner, { npc, ship, onShipHit } = {}) {
   if (npc) {
     npc.performGraphic(new Graphic(Effects.impactGraphic(ammo.ball), cycles, impactHeight));
     CombatFactory.addPendingHit(new PendingHit(gunner.captain, npc, cannonMethod(), {
-      delay: Math.max(0, hitTicks - 1), rollAccuracy: false, experience: false, handleAfterHitEffects: false, damage,
+      delay: Math.max(0, hitTicks - 1), rollAccuracy: false, experience: false, noWeapon: true, handleAfterHitEffects: false, damage,
     }));
     later(gunner.captain, hitTicks, () => {
       playSound(gunner.captain, SOUND_IMPACT);
@@ -335,11 +341,6 @@ function noAmmo(gunner) {
   common.spam(gunner.captain, CREW_NO_AMMO);
   const lines = require("../crew/Lines.Crew");
   if (!lines.say(gunner.actor, gunner.crew.crew, "noAmmo")) gunner.actor.forceChat(CREW_NO_AMMO_LINE);
-}
-
-function viewers(gunner) {
-  const player = gunner.captain;
-  return [player, ...player.getLocalPlayers().filter((other) => other.getLocalPlayers().includes(player))];
 }
 
 /** The gunner the player is, if they man a cannon. */
@@ -420,6 +421,11 @@ function handsTaken({ player, by = player, hotspot }) {
   if (gunner && gunner.hotspot !== hotspot) disengage(by, { reset: false });
 }
 
+/** Their teleport takes the gunner off the cannon as it starts. */
+function interactionCleared({ player, reason }) {
+  if (reason === "teleport") disengage(player, { reset: false });
+}
+
 /** A crewmate takes a cannon (crew/Cannon.Crew.js): they fire by the captain's orders. */
 function manByCrew(player, boat, owned, member, hotspot) {
   const cannon = cannonOn(boat, hotspot);
@@ -494,6 +500,12 @@ function attackOption(event) {
   const boat = common.core().Sailing.instanceAboard(player);
   if (boat && validTarget(npc)) captainTargets(player, boat, npc);
   const gunner = mannedBy(player);
+  if (!gunner && boat && common.creatureOf(npc) === undefined && aboardAnotherShip(npc, boat) && crewFollows(boat)) {
+    // The recorded answer at the helm too (The_Red_Reef.txt tick 640): no facility line after it. Anyone else goes on to
+    // attack with their own weapon (rsprox 241/900144 ticks 3944-3946 and 3969-3970).
+    player.sendMessage(NOT_FIRED_ON);
+    event.handled = require("./DeckCombat.SeaCombat").atFacility(player);
+  }
   if (!gunner) return;
   event.handled = true;
   player.getMovementQueue().reset();
@@ -514,6 +526,20 @@ function captainTargets(player, boat, npc) {
     called = true;
   }
   if (called) player.forceChat("Fire!");
+}
+
+/** Whether an NPC stands on another ship's deck (an enemy crew), not on this boat or the sea. */
+function aboardAnotherShip(npc, boat) {
+  const ship = common.core().BoatManager.getBoatAboard(npc);
+  return ship !== undefined && ship !== null && ship !== boat;
+}
+
+/** Whether a crewmate on one of the boat's cannons follows the captain's target. */
+function crewFollows(boat) {
+  for (const gunner of gunners.values()) {
+    if (gunner.boat === boat && gunner.crew && orderOf(boat, gunner.hotspot) === ORDER.CAPTAINS_TARGET) return true;
+  }
+  return false;
 }
 
 /** A target for a crewmate firing at will: the nearest creature the cannon reaches. */
@@ -689,6 +715,7 @@ function attach(api) {
   api.onCustomEvent("sailing:left", onLeft);
   api.onCustomEvent("sailing:cargo-changed", onCargoChanged);
   for (const event of HANDS_TAKEN_EVENTS) api.onCustomEvent(event, handsTaken);
+  api.onCustomEvent("player:interaction-cleared", interactionCleared);
   api.onPlayerLogout(onLogout);
   startTicking(api);
 }

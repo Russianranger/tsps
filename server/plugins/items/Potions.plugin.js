@@ -66,23 +66,35 @@ const ATTR_PRAYER_ENHANCE = "potions:prayer-enhance";
 /** Prayer enhance: a prayer point every 6 ticks. */
 const PRAYER_ENHANCE_INTERVAL_MS = 6 * 600;
 /** Areas a potion can be limited to, and what a player is told outside them. */
-const AREA_MESSAGES = { "chambers-of-xeric": "You can only sip this potion while inside the Chambers of Xeric." };
+const AREA_MESSAGES = {
+  "chambers-of-xeric": "You can only sip this potion while inside the Chambers of Xeric.",
+  // Wiki: one line for each of The Blood Moon Rises' Vampyrium supplies.
+  "vampyrium": "Given you're not in a hostile environment where supplies aren't highly limited, you don't see any need to consume something as disgusting as this.",
+};
 /**
- * Shared 60-second cycle that decays every temporary skill boost by one (Wiki), as a time on the
- * game-tick clock (boostClock). Not saved: ATTR_BOOST_CYCLE_LEFT carries it over a logout.
+ * The 60-second cycle that decays the combat skills' temporary boosts by one (Wiki), as a time on the
+ * game-tick clock (boostClock). Not saved: ATTR_BOOST_CYCLE_LEFT carries it to the next login. Other
+ * skills' boosts drain on the drain timer's phase instead (ATTR_DRAIN_TIMER, sendBoostDrainTimer).
  */
 const ATTR_BOOST_CYCLE = "potions:boost-cycle";
-/** The boost cycle's time left at logout, in whole 12-second segments (Wiki), 0: not running. */
+/** The boost cycle's time left as the save was made, in whole 15-second segments, 0: not running. */
 const ATTR_BOOST_CYCLE_LEFT = "potions:boost-cycle-left";
-/** The drain timer (4518) last sent while something was boosted; null once nothing is. */
+/**
+ * The "Boosts draining" countdown at its last send (4518) while something was boosted, without the 50 ticks Preserve
+ * adds, so it can be 0 or less under Preserve; null once nothing is boosted.
+ */
 const ATTR_DRAIN_TIMER = "potions:drain-timer";
+/** Set by a login that resumed ATTR_DRAIN_TIMER, until its first send. Not saved. */
+const ATTR_DRAIN_TIMER_RESUMED = "potions:drain-timer-resumed";
+/** Wiki (Temporary skill boost): "combat skills are on a separate timer to non-combat skills". */
+const COMBAT_BOOST_SKILLS = new Set([Skill.ATTACK, Skill.STRENGTH, Skill.DEFENCE, Skill.RANGED, Skill.MAGIC]);
 /** Whether Preserve has already stretched the current boost cycle. */
 const ATTR_BOOST_CYCLE_PRESERVED = "potions:boost-cycle-preserved";
 /** When Preserve was last switched on. */
 const ATTR_PRESERVE_SINCE = "potions:preserve-since";
 /** The last time Preserve was on and past its 15-second warm-up: it still counts for 13 seconds after that. */
 const ATTR_PRESERVE_WARM_AT = "potions:preserve-warm-at";
-/** When the player logged out; timed effects are paused while offline. */
+/** When the save was made; timed effects are paused while offline. */
 const ATTR_PAUSED_AT = "potions:paused-at";
 const PERSISTED_ATTRIBUTES = [ATTR_STAMINA_END, ATTR_STAMINA_ACC, ATTR_STAMINA_WARNED, ATTR_DIVINE_STATE, ATTR_OVERLOAD_STATE, ATTR_MENAPHITE_STATE, ATTR_PRAYER_REGEN_STATE, ATTR_PRAYER_ENHANCE, ATTR_PAUSED_AT];
 
@@ -557,7 +569,8 @@ function timedEffectSkillIndexes(player) {
 
 /**
  * Wiki: temporary boosts drop one point toward base (the core's resting level, with a permanent
- * boost) every minute on a continuous cycle, which Preserve stretches to 90 seconds. Prayer points
+ * boost) every minute on a continuous cycle, which Preserve stretches to 90 seconds. This is the
+ * combat skills' cycle; the others drain at sendBoostDrainTimer. Prayer points
  * are not covered, and Hitpoints above base drop on the core's Hitpoints timer; lowered stats are
  * restored by the core (Player.processStatRestoration).
  */
@@ -587,19 +600,22 @@ function processBoostDecay(player) {
   const elapsed = now - nextDecayAt;
   player.setAttribute(ATTR_BOOST_CYCLE, nextDecayAt + BOOST_DECAY_MS * (Math.floor(elapsed / BOOST_DECAY_MS) + 1));
 
+  drainBoosts(player, true);
+}
+
+/**
+ * The skills above their resting level (the core's, with a permanent boost: where a boost stops decaying), combat
+ * ones or the others: not Hitpoints, Prayer or a held boost.
+ */
+function decayingSkills(player, combat) {
   const pinned = timedEffectSkillIndexes(player);
-  for (const skill of Skill.values()) {
-    const index = skill.getIndex();
-    if (index === Skill.HITPOINTS.getIndex() || index === Skill.PRAYER.getIndex() || pinned.has(index)) {
-      continue;
-    }
-    const current = getCurrentLevel(player, skill);
-    // A permanent boost (the core's resting level) is where a boost stops decaying.
-    const resting = getSkillManager(player).getRestingLevel(skill);
-    if (current > resting) {
-      setCurrentLevel(player, skill, current - 1);
-    }
-  }
+  return Skill.values().filter((skill) => skill !== Skill.HITPOINTS && skill !== Skill.PRAYER
+    && COMBAT_BOOST_SKILLS.has(skill) === combat && !pinned.has(skill.getIndex())
+    && getCurrentLevel(player, skill) > getSkillManager(player).getRestingLevel(skill));
+}
+
+function drainBoosts(player, combat) {
+  for (const skill of decayingSkills(player, combat)) setCurrentLevel(player, skill, getCurrentLevel(player, skill) - 1);
 }
 
 /** `stat_boosts_hud_update_restore_down_timer`: (period, ticks left) of the boost drain cycle. */
@@ -610,10 +626,12 @@ const PRESERVE_DECAY_TICKS = (BOOST_DECAY_MS + PRESERVE_EXTENSION_MS) / TICK_MS;
 /** The overlay's timers go out every 25 ticks. */
 const SEND_TICKS = 25;
 /**
- * Wiki (Temporary skill boost): the boost cycle is five 12-second segments, and the one a logout
- * interrupts starts again at login (13 seconds in, then 48 seconds after logging in).
+ * Wiki (Temporary skill boost, since revision 15428644 of 2026-12-08; "five 12-second segments" before): the boost
+ * cycle is four 15-second segments, and the one a logout interrupts starts again at login (10 seconds in, then 60 seconds
+ * after logging in). So does live's: over a relog 65 ticks left became 75 (rsprox 234/03267 to 03276), 77 became 100
+ * (234/03270 to 03267) and 31 became 50 (227/01856 to 01863).
  */
-const BOOST_SEGMENT_TICKS = 20;
+const BOOST_SEGMENT_TICKS = 25;
 /**
  * Live drains boosts 25 ticks before the restore timer restores: in rsprox_transcripts/239/04288.txt
  * boosts drain at 925, 1025, 1125... and the restore timer reads 25 on each.
@@ -629,48 +647,56 @@ function boostClock() {
 }
 
 /**
- * The modified stats overlay's "Boosts draining" timer, sent alongside the restore timer: the ticks
- * left in the boost cycle, over a 150-tick period while Preserve is on. With nothing boosted it
- * shows a full period.
+ * The modified stats overlay's "Boosts draining" timer, sent alongside the restore timer. It runs on its own phase,
+ * not the combat skills' drain's (rsprox_transcripts/239/04288.txt): the first send after a stat is boosted reads 25
+ * short of a full period (54 of 54 boost starts read [100,75]), each send after that 25 less, wrapping to a full
+ * period; with nothing boosted, or the last point draining this tick, a full period ([100,100] at 7725).
+ *
+ * Preserve, once it has been on for 15 seconds, adds 50 ticks to the period and to what is left, and takes them off
+ * again as it goes off: 100, 75, 50 and 25 are followed by [150,125], [150,100], [150,75] and [150,50] (rsprox.net 3353,
+ * 3374, 3285, 3359), and off again [150,125] by [100,50] and [150,75] by the wrap (3359 at 5375, 3285 at 3425).
+ *
+ * Boosts of skills other than the combat ones drain here, as the timer wraps to a full period: all 208 such
+ * recorded drains sent with it read [100,100] (rsprox.net 820 at 3225, 4325), while combat drains read 100, 75, 50
+ * and 25. None is recorded with Preserve on; that they follow the countdown then too is ours.
  */
 function sendBoostDrainTimer({ player, remaining: restoreLeft }) {
-  const { PrayerHandler } = pluginApi.core;
-  const preserve = preserving(player);
-  const stretched = Boolean(player.getAttribute(ATTR_BOOST_CYCLE_PRESERVED));
   const now = boostClock();
   // Not running yet: after a login it resumes from the segment saved at logout, on the same tick
   // as the restore timer's first send so both stay on one grid; with none saved (a new player, an
   // older save) it starts where live drains, 25 ticks before the restore.
   if (!(Number(player.getAttribute(ATTR_BOOST_CYCLE)) > 0) && Number.isInteger(restoreLeft) && restoreLeft > 0) {
-    const saved = Number(player.getAttribute(ATTR_BOOST_CYCLE_LEFT));
-    const ticks = saved > 0 ? saved / TICK_MS
+    const saved = player.getAttribute(ATTR_BOOST_CYCLE_LEFT);
+    const ticks = Number.isFinite(saved) && saved > 0 ? Math.min(saved / TICK_MS, PRESERVE_DECAY_TICKS)
       : ((restoreLeft - DRAIN_BEFORE_RESTORE_TICKS + BOOST_DECAY_TICKS - 1) % BOOST_DECAY_TICKS) + 1;
     player.setAttribute(ATTR_BOOST_CYCLE, now + ticks * TICK_MS);
     player.setAttribute(ATTR_BOOST_CYCLE_LEFT, 0);
     player.setAttribute(ATTR_BOOST_CYCLE_PRESERVED, false);
   }
-  const nextDecayAt = Number(player.getAttribute(ATTR_BOOST_CYCLE));
-  const warmAt = Number(player.getAttribute(ATTR_PRESERVE_WARM_AT));
-  // Preserve, turned off under 13 seconds before this cycle ends, still stretches it.
-  const graceStretch = !preserve && !stretched && warmAt > 0 && nextDecayAt > now && nextDecayAt - warmAt < PRESERVE_TURN_OFF_GRACE_MS;
-  // A cycle ending this tick, before the decay has run, that Preserve is about to stretch.
-  const stretchesNow = !stretched && nextDecayAt > 0 && nextDecayAt <= now && preserveStretchesCycle(player, now, nextDecayAt);
-  const period = preserve || stretched || graceStretch || stretchesNow ? PRESERVE_DECAY_TICKS : BOOST_DECAY_TICKS;
+  const preserved = preserveWarm(player, now) ? PRESERVE_DECAY_TICKS - BOOST_DECAY_TICKS : 0;
+  const period = BOOST_DECAY_TICKS + preserved;
   // An area holding boosts (Rogues' Den) pauses the cycle: nothing is draining there.
   const pause = { player, allowed: true };
   pluginApi.emitCustomEvent("stats:boost-decay", pause);
-  // Live's drain timer runs on its own phase, not the drain's (rsprox_transcripts/239/04288.txt):
-  // the first send after a stat is boosted reads 25 short of a full period (54 of 54 boost starts
-  // read [100,75]), each send after that 25 less, wrapping to a full period; with nothing boosted,
-  // or the last point draining this tick, a full period ([100,100] at 7725).
-  const boosted = pause.allowed && hasDecayingBoost(player) && !(drainsThisTick(player, nextDecayAt, now) && !boostOutlastsDrain(player));
-  let remaining = period;
-  if (boosted) {
-    const last = Number(player.getAttribute(ATTR_DRAIN_TIMER));
-    remaining = last > 0 ? Math.min(last > SEND_TICKS ? last - SEND_TICKS : period, period) : period - SEND_TICKS;
+  // A login's first send repeats the last one before the logout, without Preserve's 50 (rsprox.com 196 to 197, 75;
+  // 197 to 203, 50; 703 to 704 to 705, 25 each time, with a Mining boost held until the wrap after that).
+  const resumed = Boolean(player.getAttribute(ATTR_DRAIN_TIMER_RESUMED));
+  player.setAttribute(ATTR_DRAIN_TIMER_RESUMED, false);
+  const last = player.getAttribute(ATTR_DRAIN_TIMER);
+  const running = Number.isFinite(last);
+  // An older save can hold Preserve's 50 as well.
+  let left = running ? Math.min(last, BOOST_DECAY_TICKS) - (resumed ? 0 : SEND_TICKS) : BOOST_DECAY_TICKS - SEND_TICKS;
+  if (running && !resumed && left + preserved <= 0) {
+    left = BOOST_DECAY_TICKS;
+    if (pause.allowed) drainBoosts(player, false);
   }
-  player.setAttribute(ATTR_DRAIN_TIMER, boosted ? remaining : null);
-  player.getPacketSender().sendClientScript(RESTORE_DOWN_TIMER_SCRIPT, period, remaining);
+  const nextDecayAt = Number(player.getAttribute(ATTR_BOOST_CYCLE));
+  const boosted = pause.allowed && (decayingSkills(player, false).length > 0 || combatBoostOutlastsTick(player, nextDecayAt, now));
+  // Where boosts are held the phase waits.
+  if (pause.allowed) player.setAttribute(ATTR_DRAIN_TIMER, boosted ? left : null);
+  // Below 0 (a logout under Preserve): live's login sends nothing, and the next send wraps (rsprox.net 3390 to 3391).
+  if (boosted && left + preserved < 0) return;
+  player.getPacketSender().sendClientScript(RESTORE_DOWN_TIMER_SCRIPT, period, boosted ? left + preserved : period);
 }
 
 /** Whether this tick's decay (it runs after the send) drains: the cycle has ended and Preserve doesn't stretch it. */
@@ -678,26 +704,10 @@ function drainsThisTick(player, nextDecayAt, now) {
   return Number.isFinite(nextDecayAt) && nextDecayAt > 0 && nextDecayAt <= now && !preserveStretchesCycle(player, now, nextDecayAt);
 }
 
-/** Whether some stat stays boosted after one more drain. */
-function boostOutlastsDrain(player) {
-  const pinned = timedEffectSkillIndexes(player);
-  for (const skill of Skill.values()) {
-    const index = skill.getIndex();
-    if (index === Skill.HITPOINTS.getIndex() || index === Skill.PRAYER.getIndex() || pinned.has(index)) continue;
-    if (getCurrentLevel(player, skill) > getSkillManager(player).getRestingLevel(skill) + 1) return true;
-  }
-  return false;
-}
-
-/** Whether a stat sits above its resting level on the boost cycle (not Hitpoints, Prayer or a held boost). */
-function hasDecayingBoost(player) {
-  const pinned = timedEffectSkillIndexes(player);
-  for (const skill of Skill.values()) {
-    const index = skill.getIndex();
-    if (index === Skill.HITPOINTS.getIndex() || index === Skill.PRAYER.getIndex() || pinned.has(index)) continue;
-    if (getCurrentLevel(player, skill) > getSkillManager(player).getRestingLevel(skill)) return true;
-  }
-  return false;
+/** Whether a combat skill is still boosted after this tick's decay. */
+function combatBoostOutlastsTick(player, nextDecayAt, now) {
+  const drain = drainsThisTick(player, nextDecayAt, now) ? 1 : 0;
+  return decayingSkills(player, true).some((skill) => getCurrentLevel(player, skill) - drain > getSkillManager(player).getRestingLevel(skill));
 }
 
 /** Preserve, or Ruinous Powers' Berserker (Wiki: boosted combat stats last 50% longer), is on. */
@@ -845,19 +855,26 @@ function canEat(player, itemId) {
   return pluginApi.emitCanEat(player, itemId) !== false;
 }
 
+/** "food:refusal-line" and "potions:refusal-line" { player, itemId, message }: whoever refused it may have their own line. */
+function refusedLine(event, player, itemId, message) {
+  const refused = { player, itemId, message };
+  pluginApi.emitCustomEvent(event, refused);
+  return refused.message;
+}
+
 /**
  * Why `player` may not drink a dose of `entry` here, as the drink path decides it (the canDrink
  * hooks, the potion's area, food permission, content unlocks, its own canUse); null when they may.
  */
 function drinkPermissionRefusal(player, entry) {
   const itemId = entry.itemId;
-  if (!canDrink(player, itemId)) return "You cannot use potions here.";
+  if (!canDrink(player, itemId)) return refusedLine("potions:refusal-line", player, itemId, "You cannot use potions here.");
   // Wiki (Blighted super restore): blighted potions are refused wherever blighted items are not allowed.
   if (isBlightedItem(pluginApi.core, itemId) && !allowsBlightedItems(pluginApi.core, player)) {
     return "The blighted potion can be used only in the Wilderness.";
   }
   if (entry.potion.area && !inArea(player, entry.potion.area)) return AREA_MESSAGES[entry.potion.area] ?? "You cannot use that here.";
-  if (entry.potion.requiresFoodPermission && !canEat(player, itemId)) return "You cannot eat here.";
+  if (entry.potion.requiresFoodPermission && !canEat(player, itemId)) return refusedLine("food:refusal-line", player, itemId, "You cannot eat here.");
   const permission = { player, itemId, allowed: true, message: null };
   pluginApi.emitCustomEvent("potions:validate-drink", permission);
   if (permission.allowed === false) return permission.message ?? "You cannot use that here.";
@@ -1163,6 +1180,61 @@ for (const [name, ids, effect] of [
     drink: { messages: () => ["You drink the cocktail. It tastes great, ", "although you feel slightly dizzy."] },
     requiresFoodPermission: true, shareable: false, effect });
 }
+
+// Poison chalice (https://oldschool.runescape.wiki/w/Poison_chalice): one of seven results, by the page's
+// odds in 32, each with its line, and a cocktail glass left. No recording drinks one; its lines are spam as
+// the kebab's same "very dodgy" line is (rsprox.net 1104 tick 20583).
+/** Heals `percent` of base Hitpoints, never above base. */
+function chaliceHeal(player, percent) {
+  heal(player, Math.floor((getMaxLevel(player, Skill.HITPOINTS) * percent) / 100));
+}
+/** Takes `amount` Hitpoints, or none where that would kill (Wiki: "nullified at low health"). */
+function chaliceHurt(player, amount) {
+  const left = getCurrentLevel(player, Skill.HITPOINTS) - amount;
+  if (left > 0) player.setHitpoints(left);
+}
+/**
+ * The worst result's damage: the most of 49, 39, 29, 19 and 9 that leaves 3 Hitpoints, else none. The page says
+ * only "up to 49"; the steps fit every hit a player reports on its talk page (39 at 42, 49 and 50 Hitpoints,
+ * 49 at 58, 9 at 14 and 15).
+ */
+function chaliceWorstDamage(hitpoints) {
+  return [49, 39, 29, 19, 9].find((damage) => hitpoints - damage >= 3) ?? 0;
+}
+const CHALICE_COMBAT_SKILLS = [Skill.ATTACK, Skill.STRENGTH, Skill.DEFENCE];
+const CHALICE_RESULTS = [
+  { weight: 9, line: "You feel a lot better.", apply: (player) => {
+    chaliceHeal(player, 15);
+    boostSkill(player, Skill.THIEVING, 1, 0);
+  } },
+  { weight: 8, line: "You feel a little strange.", apply: (player) => {
+    for (const skill of CHALICE_COMBAT_SKILLS) lowerSkillByCurrent(player, skill, 1, 0);
+    boostSkill(player, Skill.CRAFTING, 1, 0);
+  } },
+  { weight: 7, line: "It has a slight taste of apricot.", apply: () => {} },
+  { weight: 4, line: "It heals some health.", apply: (player) => chaliceHeal(player, 5) },
+  { weight: 2, line: "That tasted a bit dodgy. You feel a bit ill.", apply: (player) =>
+    chaliceHurt(player, Math.floor((getMaxLevel(player, Skill.HITPOINTS) * 5) / 100)) },
+  // Ours: each skill rolls its own 1 to 3.
+  { weight: 1, line: "That tasted very dodgy. You feel very ill.", apply: (player) => {
+    chaliceHurt(player, chaliceWorstDamage(getCurrentLevel(player, Skill.HITPOINTS)));
+    for (const skill of CHALICE_COMBAT_SKILLS) lowerSkillByCurrent(player, skill, 1 + Math.floor(Math.random() * 3), 0);
+  } },
+  { weight: 1, line: "Wow! That was amazing! You feel really invigorated.", apply: (player) => {
+    chaliceHeal(player, 30);
+    for (const skill of CHALICE_COMBAT_SKILLS) boostSkill(player, skill, 4, 0);
+  } },
+];
+/** Rolls a result, applies it and returns its line. */
+function drinkPoisonChalice(player) {
+  let roll = Math.floor(Math.random() * CHALICE_RESULTS.reduce((sum, { weight }) => sum + weight, 0));
+  const result = CHALICE_RESULTS.find(({ weight }) => (roll -= weight) < 0);
+  result.apply(player);
+  return result.line;
+}
+registerDrink({ name: "Poison chalice", chains: [[Items.POISON_CHALICE]], emptyItemId: Items.COCKTAIL_GLASS,
+  drink: { messages: (_itemId, line) => [line] },
+  requiresFoodPermission: true, shareable: false, effect: drinkPoisonChalice });
 
 // Sailing drinks (Wiki pages of each; they heal nothing). rsprox captures (rec 237/04103, the same
 // session for all): human_eat, sound 2401, two spam lines, the glass left. The cocktails drain
@@ -2466,6 +2538,7 @@ const SHAREABLE = {
  * "potions:share" `{ player, slot, kind, targets }` from the Lunar share spells: the potion in
  * `slot` gives one dose to each eligible nearby target while it has doses, and the caster drinks one free.
  * Sets `valid` and `apply` (run once the spell is paid for), or `message` when it can't be shared.
+ * Everyone given a dose, the caster included, gets a "potions:shared-dose" `{ player, name }`, not "potions:drunk".
  */
 function sharePotion(request) {
   const { player, slot, kind, targets } = request;
@@ -2498,6 +2571,7 @@ function sharePotion(request) {
     let current = entry;
     for (const target of sharers) {
       current.potion.effect(target);
+      pluginApi.emitCustomEvent("potions:shared-dose", { player: target, name: entry.potion.name });
       target.sendMessage(`${player.getDisplayName()} shares a dose of ${entry.potion.name} with you.`);
       const next = POTION_BY_ITEM_ID.get(current.replacementId);
       player.getInventory().setItem(slot, new Item(current.replacementId, current.replacementId === NO_EMPTY_ITEM ? 0 : 1, item.getMeta()));
@@ -2505,6 +2579,7 @@ function sharePotion(request) {
       current = next;
     }
     entry.potion.effect(player);
+    pluginApi.emitCustomEvent("potions:shared-dose", { player, name: entry.potion.name });
     player.getInventory().refreshItems();
   };
 }
@@ -2641,15 +2716,21 @@ function emptyVessel(event) {
   player.getPacketSender().sendTypedMessage(pluginApi.core.ChatType.SPAM, "You empty the vial.");
 }
 
-function pauseTimedEffects({ player }) {
-  player.setAttribute(ATTR_PAUSED_AT, Date.now());
-  // The boost cycle is kept in whole 12-second segments (Wiki); the one in progress starts again at
+/**
+ * "persistence:snapshot": every save, not only a logout's, holds the timed effects as paused when it was made, so the next
+ * login has the time left then, a server stop's (which logs nobody out) and a crash's last save included. The player's
+ * own effects run on: a stop that is called off has changed nothing.
+ */
+function pauseTimedEffects({ player, save }) {
+  // Still paused: a save made before the login has resumed them.
+  save.attributes[ATTR_PAUSED_AT] = player.getAttribute(ATTR_PAUSED_AT) ?? Date.now();
+  // The boost cycle is kept in whole 15-second segments (BOOST_SEGMENT_TICKS); the one in progress starts again at
   // login. One not armed again since the last login keeps the segment it was saved with.
   const cycle = Number(player.getAttribute(ATTR_BOOST_CYCLE));
   if (!(cycle > 0)) return;
   const left = cycle - boostClock();
   const segment = BOOST_SEGMENT_TICKS * TICK_MS;
-  player.setAttribute(ATTR_BOOST_CYCLE_LEFT, left > 0 ? Math.min(PRESERVE_DECAY_TICKS * TICK_MS, Math.ceil(left / segment) * segment) : 0);
+  save.attributes[ATTR_BOOST_CYCLE_LEFT] = left > 0 ? Math.min(PRESERVE_DECAY_TICKS * TICK_MS, Math.ceil(left / segment) * segment) : 0;
 }
 
 /** Shifts every running effect by the time spent offline, so a relog resumes it. */
@@ -2658,9 +2739,10 @@ function resumeTimedEffects({ player }) {
   // (sendBoostDrainTimer); a time from another session's clock means nothing here. The drain
   // timer's phase (ATTR_DRAIN_TIMER, saved) carries over: live's boosted logins send 25, 50 or 75
   // at login, not always 75 (rsprox_transcripts/233/00461.txt, 232/03154.txt, 230/00340.txt).
+  player.setAttribute(ATTR_DRAIN_TIMER_RESUMED, Number.isFinite(player.getAttribute(ATTR_DRAIN_TIMER)));
   player.setAttribute(ATTR_BOOST_CYCLE, null);
   player.setAttribute(ATTR_BOOST_CYCLE_PRESERVED, false);
-  const pausedAt = Number(player.getAttribute(ATTR_PAUSED_AT));
+  const pausedAt = player.getAttribute(ATTR_PAUSED_AT);
   player.setAttribute(ATTR_PAUSED_AT, null);
   if (!Number.isFinite(pausedAt) || pausedAt <= 0) return;
   const offline = Math.max(0, Date.now() - pausedAt);
@@ -2843,7 +2925,7 @@ module.exports = {
     api.persistAttribute(ATTR_BOOST_CYCLE_LEFT, 0);
     api.persistAttribute(ATTR_PRAYER_REGEN_STATE, null);
     api.persistAttribute(ATTR_DRAIN_TIMER, null);
-    api.onPlayerLogout(pauseTimedEffects);
+    api.onCustomEvent("persistence:snapshot", pauseTimedEffects);
     api.onPlayerLogout(cancelKegSway);
     api.onPlayerLogin(resumeTimedEffects);
     api.onPlayerLogin(resumePrayerRegenerationTimer);
@@ -2854,6 +2936,8 @@ module.exports = {
     // "player:died" reaches every death; `onPlayerDeath` stops at the first handler (a quest's own respawn).
     api.onCustomEvent("player:died", clearPrayerRegeneration);
     api.onCustomEvent("player:died", clearDivineOnDeath);
+    // { player }: a divine potion's hold ended early, with no line (a TzHaar-Ket-Rak challenge won).
+    api.onCustomEvent("potions:end-divine", clearDivineOnDeath);
     api.onItemOnItem(pourPotion, { noted: false });
     api.onItemAction(drinkFromLaterOp);
     api.onItemAction(emptyVessel);

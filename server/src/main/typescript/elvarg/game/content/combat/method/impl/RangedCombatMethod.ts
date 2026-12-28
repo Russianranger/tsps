@@ -41,6 +41,13 @@ export class RangedCombatMethod extends CombatMethod {
     private static readonly NPC_PROJECTILE_ANGLE = 15;
     private static readonly NPC_PROJECTILE_PROGRESS = 11;
     private static readonly CLIENT_CYCLES_PER_TICK = 30;
+    /**
+     * The spotanim slot of a player's arrow, dart, knife or axe at launch, so it shows along with a spell's impact in
+     * slot 0 (rsprox 242/911987 t5869, 242/920082 t5030, 243/922314 t512). An ogre bow's and the training arrows'
+     * launch are recorded in slot 0 (243/923857 t81, 241/911423 t14933), as is the venator bow's own.
+     */
+    private static readonly LAUNCH_SLOT = 1;
+    private static readonly SLOT_0_LAUNCHES: ReadonlySet<number> = new Set([243, 806]);
 
     type(): CombatType {
         return CombatType.RANGED;
@@ -159,7 +166,8 @@ export class RangedCombatMethod extends CombatMethod {
         if (profile?.launchGraphic != null && ammo) {
             character.performGraphic(new Graphic(profile.launchGraphic));
         } else if (ammo?.getStartGraphic() && profile?.startGraphic !== false) {
-            character.performGraphic(profile?.doubleStartGraphic && arrows > 1 ? ammo.getDoubleStartGraphic() : ammo.getStartGraphic());
+            const launch = profile?.doubleStartGraphic && arrows > 1 ? ammo.getDoubleStartGraphic() : ammo.getStartGraphic();
+            character.performGraphicInSlot(RangedCombatMethod.SLOT_0_LAUNCHES.has(launch.getId()) ? 0 : RangedCombatMethod.LAUNCH_SLOT, launch);
         }
 
         if (character.isNpc()) {
@@ -191,9 +199,7 @@ export class RangedCombatMethod extends CombatMethod {
 
         const projectiles = (profile?.projectiles ?? [RangedCombatMethod.DEFAULT_PLAYER_PROJECTILE]).slice(0, limit);
         const distance = CombatPosition.edgeDistance(character, target);
-        const processingOrder = target.isNpc() ? 1 : 0;
         const landings = RangedCombatMethod.landingDelays(character, target);
-        const hitDelays = landings.map((ticks) => ticks + processingOrder).slice(0, limit);
         for (let index = 0; index < projectiles.length; index++) {
             const projectile = projectiles[index];
             const end = RangedCombatMethod.projectileEnd(projectile, distance, landings[index] ?? landings[0]);
@@ -207,15 +213,23 @@ export class RangedCombatMethod extends CombatMethod {
         if (profile?.privateFireSound) Sounds.sendSound(character, launchSound);
         else Sounds.playAttackSound(character, target, launchSound);
 
-        if (character.isPlayer()) {
-            // Paid in finished(), on this tick but after hits(): the swing rolls with the ammo it fired (a last
-            // fire arrow, silver bolt or thrown weapon is still worn), then the slot drops (rsprox 227/00096).
-            const flightTicks = Math.max(1, ...hitDelays);
-            const landing = { attacker: character, target, location: target.getLocation().clone() };
-            PluginManager.emitCustomEvent("ranged:ammo-drop-location", landing);
-            const ordinaryTarget = character.isSpecialActivated() ? undefined : target;
-            RangedCombatMethod.pendingShots.set(character, { pos: landing.location.clone(), amount: arrows, flightTicks, ordinaryTarget });
-        }
+        this.payWhenRolled(character, target, arrows, Math.max(...landings.slice(0, limit)));
+    }
+
+    /**
+     * A player's shot, paid in finished(), on this tick but after hits(): the swing rolls with the ammo it fired (a last
+     * fire arrow, silver bolt or thrown weapon is still worn), then the slot drops (rsprox 227/00096). A special whose
+     * start() doesn't run this class's calls this, never CombatFactory.decrementAmmo.
+     * @param landingTicks the delay of the shot's (last) hit; what falls to the floor lands with it.
+     */
+    protected payWhenRolled(character: Mobile, target: Mobile, amount: number, landingTicks: number): void {
+        if (!character.isPlayer()) return;
+        RangedCombatMethod.payPendingShot(character);
+        const flightTicks = Math.max(1, landingTicks + (target.isNpc() ? 1 : 0)); // an NPC's hit is processed a tick later
+        const landing = { attacker: character, target, location: target.getLocation().clone() };
+        PluginManager.emitCustomEvent("ranged:ammo-drop-location", landing);
+        const ordinaryTarget = character.isSpecialActivated() ? undefined : target;
+        RangedCombatMethod.pendingShots.set(character, { pos: landing.location.clone(), amount, flightTicks, ordinaryTarget });
     }
 
     /** The shot start() fired, paid once the swing's hits are rolled. */

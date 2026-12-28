@@ -203,6 +203,7 @@ test("While Guthix Sleeps: the roof's ledge, clicked from the rock, starts the a
   h.tick(f);
   await ledge(f);
   for (let i = 0; i < 5 && !f.player.getPrivateArea(); i++) h.tick(f);
+  for (let i = 0; i < 5 && String(at(f)) !== "2952,3822,0"; i++) h.tick(f);
   const ambush = f.player.getPrivateArea(), spot = at(f);
   assert.equal(ambush !== null, true, "the ambush starts");
   assert.equal(held(f), true);
@@ -238,4 +239,21 @@ test("Ernest's machine keeps the tabs open, and nothing is dropped while it hold
   for (let i = 0; i < 50 && h.stage(f) !== 3; i++) await step(f);
   assert.equal(h.stage(f), 3);
   assert.deepEqual(f.tabs, { closed: [], back: [] });
+});
+
+// 3b14d17c t9632: the throw clears slot 2. Give the player an earlier spare as well.
+test("Black Knights' Fortress: throw the selected cabbage and keep the spare", async t => {
+  h.key = "black_knights_fortress";
+  const { CABBAGE, COINS } = h.core.ItemIdentifiers;
+  const f = h.actor(t, { at: [3031, 3506, 1], stage: 2, items: [CABBAGE, COINS, CABBAGE], done: [] });
+  try {
+    await h.dispatch(f, { type: "item_on_object", itemId: CABBAGE, slot: 2, widgetId: 149 << 16,
+      objectId: 2336, x: 3031, y: 3507 });
+    for (let i = 0; i < 5 && !held(f); i++) h.tick(f);
+    assert.equal(held(f), true);
+    assert.equal(f.player.getInventory().get(2).getId(), -1);
+    assert.equal(f.player.getInventory().get(0).getId(), CABBAGE);
+  } finally {
+    h.PM.emitPlayerLogout({ player: f.player, username: f.player.getUsername() });
+  }
 });

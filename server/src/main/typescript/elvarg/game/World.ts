@@ -1,4 +1,5 @@
 
+import { SharedAppearances } from "../net/SharedAppearances";
 import { Server } from '../Server';
 import { MobileList } from '../game/entity/impl/MobileList'
 import { ItemOnGround } from './entity/impl/grounditem/ItemOnGround';
@@ -64,6 +65,8 @@ export class World {
     private static items: ItemOnGround[] = [];
     private static playerArray: Player[] = []
     private static activeNpcsForUpdate: NPC[] = [];
+    /** Whether a region woke since activeNpcsForUpdate was made: it is made again when it is next read, not once per crossing. */
+    private static activeNpcsStale = false;
     private static npcsAddedSinceLastCollection = new Set<NPC>();
     private static combatActiveNpcs = new Set<NPC>();
     private static playerTileOccupants: Map<string, Player[]> = new Map();
@@ -149,12 +152,29 @@ export class World {
         return this.playerArray.find(player => player.id === id);
     }
 
+    /**
+     * The list slot a name was last found in, by the name as it was asked for. Scripts, plugins and panels look players
+     * up by name many times a tick, and going through everyone online for it, formatting each name, cost
+     * more the more players there were. An entry counts only while whoever stands in that slot has the
+     * same username, so logging out, a reused slot and a rename need no upkeep here, and it holds no player.
+     */
+    private static foundByName = new Map<string, { index: number; username: string }>();
+    private static readonly MAX_FOUND_NAMES = 16384;
+
     public static getPlayerByName(username: string): Player | undefined {
-        // The name as it is first: a bot's script looks up its own player at every read, hundreds of times a tick.
-        const exact = this.players.search(p => p.getUsername?.() === username);
-        if (exact) return exact;
-        const name = Misc.formatNameForProtocol(Misc.formatDisplayName(username));
-        return this.players.search(p => p && p.getUsername && Misc.formatNameForProtocol(p.getUsername()) === name);
+        const found = this.foundByName.get(username);
+        if (found) {
+            const player = this.players.get(found.index);
+            if (player?.getUsername() === found.username) return player;
+            this.foundByName.delete(username);
+        }
+        const name = Misc.formatNameForProtocol(username);
+        const player = this.players.search(p => p && p.getUsername && Misc.formatNameForProtocol(p.getUsername()) === name);
+        if (player && player.getIndex) {
+            if (this.foundByName.size >= this.MAX_FOUND_NAMES) this.foundByName.clear();
+            this.foundByName.set(username, { index: player.getIndex(), username: player.getUsername() });
+        }
+        return player;
     }
 
     public static isPlayerSessionConnected(player: Player): boolean {
@@ -262,7 +282,17 @@ export class World {
     }
 
     public static getActiveNpcsForUpdate(): NPC[] {
-        return this.activeNpcsForUpdate;
+        return World.currentActiveNpcs();
+    }
+
+    private static currentActiveNpcs(): NPC[] {
+        if (World.activeNpcsStale) World.recollectActiveNpcs();
+        return World.activeNpcsForUpdate;
+    }
+
+    private static recollectActiveNpcs(): void {
+        World.activeNpcsStale = false;
+        World.activeNpcsForUpdate = World.collectActiveNpcsForUpdate();
     }
 
     public static markNpcCombatActive(npc: NPC, active: boolean): void {
@@ -344,7 +374,7 @@ export class World {
             // A bot an administrator drives wakes the regions around it, as a player does.
             if ((player.isUnwatchedBot?.() ?? player.isPlayerBot?.()) !== true) {
                 World.refreshActiveRegions();
-                World.activeNpcsForUpdate = World.collectActiveNpcsForUpdate();
+                World.activeNpcsStale = true;
             }
             PluginManager.emitPlayerMapSquareChange({ player, previous: previousLocation, location: nextLocation });
         }
@@ -666,7 +696,7 @@ export class World {
         // Include them in this tick's normal sync, without giving them an extra AI turn or
         // rescanning every occupied region. Deregistration removes pending actors.
         if (World.npcsAddedSinceLastCollection.size > 0) {
-            const active = new Set(World.activeNpcsForUpdate);
+            const active = new Set(World.currentActiveNpcs());
             for (const npc of World.npcsAddedSinceLastCollection) {
                 const location = BoatManager.rootLocation(npc);
                 if (npc.isRegistered() && (!GameConstants.PROCESS_NPCS_BY_ACTIVE_REGIONS ||
@@ -685,7 +715,7 @@ export class World {
             }
             World.addToUpdateBucket(World.playerUpdateBuckets, player);
         });
-        for (const npc of World.activeNpcsForUpdate) {
+        for (const npc of World.currentActiveNpcs()) {
             if (!npc || !npc.isVisible?.()) {
                 continue;
             }
@@ -1075,14 +1105,14 @@ export class World {
         for (const index of [...World.boatSquares.keys()]) if (!seen.has(index)) World.boatSquares.delete(index);
         if (changed) {
             World.refreshActiveRegions();
-            World.activeNpcsForUpdate = World.collectActiveNpcsForUpdate();
+            World.activeNpcsStale = true;
         }
     }
 
     /** Wakes the regions of everyone who keeps one awake, and their NPCs: when a bot starts being watched (its frame tap), as at login. */
     public static wakeRegions(): void {
         World.refreshActiveRegions();
-        World.activeNpcsForUpdate = World.collectActiveNpcsForUpdate();
+        World.activeNpcsStale = true;
     }
 
     public static refreshActiveRegions(): void {
@@ -1311,8 +1341,9 @@ export class World {
     private static answerLogoutRequest(player: Player): void {
         if (World.removePlayerQueue.includes(player) || !World.isPlayerSessionConnected(player)) return;
         const refusal = PluginManager.emitCanLogout(player) ?? player.logoutRefusal();
-        if (refusal) {
-            player.getSession().refuseLogout(refusal);
+        if (refusal !== null) {
+            // An empty one refuses in silence (PluginCanLogoutEvent.reason).
+            if (refusal) player.getSession().refuseLogout(refusal);
             return;
         }
         // Content may hold the logout back ("logout:delay", Deadman's 7-second timer); it queues the request again when due.
@@ -1605,7 +1636,7 @@ export class World {
             // One pass per cycle: the collection scans every occupied bucket,
             // allocates a Set and sorts. Newly registered actors join sync below,
             // but their first mechanics turn waits until the next cycle.
-            World.activeNpcsForUpdate = World.collectActiveNpcsForUpdate();
+            World.recollectActiveNpcs();
             World.npcsAddedSinceLastCollection.clear();
             World.processNpcMechanics(World.activeNpcsForUpdate);
         });
@@ -1666,7 +1697,7 @@ export class World {
             });
         });
 
-        timed("flush_network_players", () => {
+        timed("flush_network_players", () => SharedAppearances.during(() => {
             World.players.forEach((player) => {
                 try {
                     if (World.shouldRunNetworkUpdates(player)) {
@@ -1677,7 +1708,7 @@ export class World {
                     player.requestLogout();
                 }
             });
-        });
+        }));
         timed("reset_player_updates", () => {
             // A bot can appear before its human observer in the player list. Keep
             // its flags until every observer has built this tick's sync frame.
@@ -1692,7 +1723,7 @@ export class World {
         });
 
         timed("reset_npcs", () => {
-            for (const npc of World.activeNpcsForUpdate) {
+            for (const npc of World.currentActiveNpcs()) {
                 try {
                     npc.resetUpdating();
                 } catch (e) {

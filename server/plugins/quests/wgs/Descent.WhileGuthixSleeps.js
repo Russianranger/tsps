@@ -9,6 +9,8 @@
  * spotanim slot 5, fov_clamp 3 and the camera); a tick later the screen comes back. 17 ticks into the fall it fades to
  * black, and three ticks after that the player is on 4075,4601,0 facing west, with synth 1792 and the camera back. The
  * screen, the minimap and the music come back two ticks later, and the player can move two ticks after that.
+ * `busy`, on since the creature was attracted, goes off with the screen (227/552 t14251, 227/1754 t19448), and here on
+ * every way out before that.
  *
  * On the first descent (stage 710) Movario turns to the player a tick after the last step, casts his light spell at them
  * a tick later, and the screen goes black two ticks after the cast. The stage moves on as they land, and their line
@@ -28,7 +30,6 @@ const FALL_LIGHT_SLOT = 5;
 const LAND_SOUND = 1792; // light_creature_down
 const FOV_CLAMP = 4606, FOV_FALL = 3;
 const MINIMAP_STATE = 6719, MINIMAP_OFF = 2;
-const SILENCE = 147;
 const SILENCE_FADES = { fadeOutDelay: 0, fadeOutSpeed: 50, fadeInDelay: 0, fadeInSpeed: 0 };
 const MUSIC_HOLD = "music:hold";
 /** Movario's light spell: human_caststrike, movario_light_casting, movario_light_travel and its synth. */
@@ -46,6 +47,7 @@ module.exports = function registerDescent({ api, isFirst, enter, inChasm, landed
   const descents = new WeakMap();
   const tile = ([x, y, z]) => new Location(x, y, z);
   const active = (player) => descents.has(player);
+  const endBusy = (player) => player.getPacketSender().sendVarbit(api.core.CacheDefinitions.getVarbitId("busy"), 0);
 
   function free(player) {
     const descent = descents.get(player);
@@ -61,6 +63,7 @@ module.exports = function registerDescent({ api, isFirst, enter, inChasm, landed
   /** Taken out of it (a death's respawn, an administrator's teleport): the client gets its screen, minimap and camera back. */
   function stop(player) {
     if (!free(player)) return;
+    endBusy(player);
     const sender = player.getPacketSender();
     sender.sendVarbit(FOV_CLAMP, 0);
     sender.sendVarbit(MINIMAP_STATE, 0);
@@ -71,6 +74,7 @@ module.exports = function registerDescent({ api, isFirst, enter, inChasm, landed
   /** A logout on the way down puts them back on the ledge; false when there was nothing to put back. */
   function logout(player) {
     const descent = free(player);
+    if (descent) endBusy(player);
     if (!descent || descent.landed) return false;
     player.setLocation(descent.exit.clone());
     return true;
@@ -97,6 +101,7 @@ module.exports = function registerDescent({ api, isFirst, enter, inChasm, landed
       release();
       player.moveTo(exit.clone());
       player.getMovementQueue().setBlockMovement(false);
+      endBusy(player);
       return;
     }
     const first = isFirst(player);
@@ -114,7 +119,7 @@ module.exports = function registerDescent({ api, isFirst, enter, inChasm, landed
         enter(player, expected.clone());
         player.setPositionToFace(tile([...DROP_FACE, DROP_TILE[2]]));
         player.getMovementQueue().setBlockMovement(true);
-        sender.sendSong(SILENCE, SILENCE_FADES);
+        Scenes.stopSong(player, SILENCE_FADES);
         descent.release();
         descent.release = () => {};
       },
@@ -140,6 +145,7 @@ module.exports = function registerDescent({ api, isFirst, enter, inChasm, landed
       [AT.back]() {
         sender.sendVarbit(MINIMAP_STATE, 0);
         descent.shown = true;
+        endBusy(player);
         player.setAttribute(MUSIC_HOLD, null);
         Scenes.fade(player, false);
         landed.back(player);

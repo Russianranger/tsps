@@ -33,6 +33,7 @@ before(async () => {
   const api = {
     core,
     persistAttribute() {},
+    onServerShutdown() {},
     onItemAction: (name, actions) => { for (const [op, fn] of Object.entries(actions)) chain(hooks.objects, name + ':' + op, fn); },
     onObjectInteraction: (name, actions) => { for (const [op, fn] of Object.entries(actions)) chain(hooks.objects, `${name}:${op}`, fn); },
     onNpcHitModify: (fn) => hooks.npcHit.push(fn),
@@ -97,6 +98,7 @@ function fakePlayer(at = new Location(3485, 3321, 0)) {
     getLocation: () => p.location, moveTo(l) { p.location = l; },
     getInventory: () => p.inventory, sendMessage: (m) => p.messages.push(m), performAnimation() {},
     getPacketSender: () => ({ sendSound() {}, sendInterfaceRemoval() {}, sendVarbit() {}, sendTypedMessage: (type, m) => p.messages.push(m) }),
+    getMovementQueue: () => ({ didMovePreviousCycle: () => false }),
     getDialogueManager: () => ({
       startDialogues(builder) { for (const page of builder.getDialogues().values()) if (page.getText) p.pages.push(page.getText()); },
       reset() {},

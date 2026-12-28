@@ -75,6 +75,7 @@ function harness(t, coins) {
   return { player, said, chat, tick, text, group, menu, choose, talk, op };
 }
 
+const HAND_OUT = 'The falconer gives you a large leather glove and brings one of the smaller birds over to land on it.';
 const GO = 'That sounds like fun; could I have a go?';
 const weapon = (player) => player.getEquipment().get(core.Equipment.WEAPON_SLOT).getId();
 
@@ -85,9 +86,20 @@ test('Talk-to "could I have a go?" then "Ok" takes 500 coins and lends a falcon'
   await f.choose(GO);
   await f.choose('Ok, that seems reasonable.');
   await f.menu();
-  assert.ok(f.chat.some((line) => line.startsWith("The falconer gives you a large leather glove")), JSON.stringify(f.chat));
+  assert.deepEqual(f.said.filter((line) => line.startsWith(HAND_OUT)), [HAND_OUT], 'one message box');
+  assert.ok(!f.chat.some((line) => /lends you|leather glove/.test(line)), JSON.stringify(f.chat));
   assert.equal(weapon(f.player), core.ItemIdentifiers.FALCONERS_GLOVE_2, 'a falcon lent');
   assert.equal(f.player.getInventory().getAmount(core.ItemIdentifiers.COINS), 500, 'the 500-coin fee taken once');
+});
+
+test('Quick-falcon hands the falcon over with the same message box (rsprox 242/920303 tick 17477)', async (t) => {
+  const f = harness(t, 1000);
+  await f.talk(f.op('Quick-falcon'));
+  assert.equal(f.group(), 229, 'a message box');
+  assert.match(f.player.getDialogueManager().getCurrent().getText(), /brings one of the<br>smaller birds/);
+  assert.equal(await f.menu(), null);
+  assert.deepEqual([f.said.map((line) => line.replace('<br>', ' ')), f.chat.filter((line) => /lends you|leather glove/.test(line))], [[HAND_OUT], []]);
+  assert.equal(weapon(f.player), core.ItemIdentifiers.FALCONERS_GLOVE_2);
 });
 
 test('an investor asking for a go is lent a falcon free', async (t) => {
@@ -102,8 +114,46 @@ test('an investor asking for a go is lent a falcon free', async (t) => {
   assert.equal(f.player.getInventory().getAmount(core.ItemIdentifiers.COINS), 1000, 'no fee');
 });
 
-test('a wielded weapon is put away first, and under 43 Hunter he lends none; neither pays', async (t) => {
+// Wiki (Falconry, 19 August 2026): weapon, shield and gloves come off by themselves if there is room for them.
+test('a weapon, shield and gloves go into the pack when he lends a falcon', async (t) => {
+  const I = core.ItemIdentifiers, E = core.Equipment;
+  const worn = [[E.WEAPON_SLOT, I.BRONZE_DAGGER], [E.SHIELD_SLOT, I.WOODEN_SHIELD], [E.HANDS_SLOT, I.LEATHER_GLOVES]];
+  for (const quick of [false, true]) {
+    const f = harness(t, 1000);
+    for (const [slot, id] of worn) f.player.getEquipment().set(slot, new core.Item(id, 1));
+    if (quick) await f.talk(f.op('Quick-falcon'));
+    else {
+      await f.talk(f.op('Talk-to'));
+      await f.choose('What is this place?');
+      await f.choose(GO);
+      await f.choose('Ok, that seems reasonable.');
+      await f.menu();
+    }
+    assert.equal(weapon(f.player), I.FALCONERS_GLOVE_2, `lent (quick: ${quick})`);
+    assert.equal(f.player.getEquipment().get(E.SHIELD_SLOT).getId(), -1);
+    assert.equal(f.player.getEquipment().get(E.HANDS_SLOT).getId(), -1);
+    for (const [, id] of worn) assert.equal(f.player.getInventory().getAmount(id), 1, `item ${id} is in the pack`);
+    assert.equal(f.player.getInventory().getAmount(I.COINS), 500);
+  }
+});
+
+test('with room for only some of it nothing comes off and nothing is paid', async (t) => {
+  const I = core.ItemIdentifiers, E = core.Equipment;
+  const f = harness(t, 1000);
+  f.player.getEquipment().set(E.WEAPON_SLOT, new core.Item(I.BRONZE_DAGGER, 1));
+  f.player.getEquipment().set(E.HANDS_SLOT, new core.Item(I.LEATHER_GLOVES, 1));
+  f.player.getInventory().add(new core.Item(I.LOGS, 26), false);
+  assert.equal(f.player.getInventory().getFreeSlots(), 1);
+  await f.talk(f.op('Quick-falcon'));
+  assert.ok(f.chat.includes('Remove your weapon, shield and gloves before borrowing a falcon.'), JSON.stringify(f.chat));
+  assert.equal(weapon(f.player), I.BRONZE_DAGGER);
+  assert.equal(f.player.getEquipment().get(E.HANDS_SLOT).getId(), I.LEATHER_GLOVES);
+  assert.equal(f.player.getInventory().getAmount(I.COINS), 1000);
+});
+
+test('with a full pack a wielded weapon is put away first, and under 43 Hunter he lends none; neither pays', async (t) => {
   const armed = harness(t, 1000);
+  armed.player.getInventory().add(new core.Item(core.ItemIdentifiers.LOGS, 27), false);
   armed.player.getEquipment().set(core.Equipment.WEAPON_SLOT, new core.Item(core.ItemIdentifiers.BRONZE_DAGGER, 1));
   await armed.talk(armed.op('Talk-to'));
   await armed.choose('What is this place?');

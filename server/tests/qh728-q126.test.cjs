@@ -62,6 +62,13 @@ function makePlayer() {
     moveTo: next => { location = next; moves.push([next.getX(), next.getY(), next.getZ()]); },
     performAnimation: noop,
     sendMessage: text => messages.push(text),
+    getArea: () => null,
+    setArea: () => {},
+    isPlayer: () => true,
+    getIndex: () => 0,
+    getAsPlayer() { return this; },
+    getMovementQueue: () => ({ reset() { return this; }, setBlockMovement() { return this; }, addCheckpoint() {}, process() {} }),
+    setUntargetable: () => {},
     isRegistered: () => true,
   };
 }
@@ -212,6 +219,7 @@ test('the registered hand-in completes on varbit 9653 = 900 and does not repeat 
   assert.equal(h.quest.completionValue, 900);
 
   line(h, p, 'And the world will be safe once more.', K.AKRISAE);
+  for (let i = 0; i < 170; i++) core.TaskManager.process();
   assert.equal(h.quest.getStage(p), 900, 'the final line completes the quest');
   assert.equal(h.quest.isComplete(p), true);
   assert.ok(p.log.some(entry => entry[0] === 'sendVarbit' && entry[1] === 9653 && entry[2] === 900),
@@ -269,8 +277,11 @@ function templePlayer() {
   };
   const sender = new Proxy({}, { get: (_target, prop) => (...args) => { log.push([String(prop), ...args]); return sender; } });
   const location = new core.Location(4061, 4466, 0);
+  const dialogues = [];
   return {
-    items, messages, log, attrs,
+    items, messages, log, attrs, dialogues,
+    getDialogueManager: () => ({ startDialogues: chain => dialogues.push(chain), getCurrent() {}, advance() {} }),
+    performAnimation() {}, performGraphic() {}, isRegistered: () => true,
     getAttribute: key => attrs.get(key),
     setAttribute: (key, value) => attrs.set(key, value),
     getInventory: () => inventory,
@@ -426,7 +437,8 @@ test('the temple skeleton search is capacity-safe, retryable and replaces a lost
   p.items.delete(30000);
   assert.equal(searchSkeleton(t, p), true);
   assert.equal(p.items.has(2958), false, 'one free slot cannot hold both the sickle and the pouch');
-  assert.ok(p.messages.includes('You need a free inventory space to take the druid pouch.'));
+  assert.equal(dialogueTexts(p).at(-1),
+    "You search the skeleton and find a blessed silver sickle and a druid pouch. However, you don't have enough room to take them.");
 
   p.items.delete(30001);
   assert.equal(searchSkeleton(t, p), true);
@@ -470,9 +482,12 @@ test('the eight dolmens open the temple door and advance to stage 800', () => {
       p.items.set(ingredient, 1);
       useItemOnObject(t, p, ingredient, recipe[1], x, y);
     }
+    // The dolmen comes 9 ticks on, under the held box (rsprox 226/01698 L115222-115348).
+    for (let tick = 0; tick < 9; tick++) core.TaskManager.process();
     assert.equal(p.items.get(recipe[2]), 1, 'completing a statue yields its dolmen');
     useItemOnObject(t, p, recipe[2], 54083, 4076, 4437);
   }
+  for (let i = 0; i < 10; i++) core.TaskManager.process();
   assert.equal(state.placed, 255, 'all eight dolmens are on the stone table');
   assert.ok(t.stages.includes(800), 'the huge door opens and the quest reaches stage 800');
   assert.ok(p.log.some(entry => entry[0] === 'sendVarbit' && entry[1] === 10815 && entry[2] === 0), 'the door varbit is cleared');
@@ -567,6 +582,14 @@ test('the lit floor wire is the next bookcase, and goes out when its lever is pu
   p.attrs.set('while-guthix-sleeps:wires', 7);
   h.events['quest:stage-changed'].forEach(fn => fn({ player: p, key: 'while_guthix_sleeps' }));
   assert.deepEqual([wire(p, 10769), wire(p, 10797)], [0, 1]);
+  // Live's path (1698: 53915, 53916, ...; the lit wire 10764, then 10765) lights its next bookcase, not the pull count's.
+  p.attrs.set('while-guthix-sleeps:lever-path', [1, 2, 1, 2, 1, 4]);
+  p.attrs.set('while-guthix-sleeps:wires', 1);
+  h.events['quest:stage-changed'].forEach(fn => fn({ player: p, key: 'while_guthix_sleeps' }));
+  assert.deepEqual([wire(p, 10764), wire(p, 10765), wire(p, 10797)], [0, 1, 0]);
+  p.attrs.set('while-guthix-sleeps:wires', 4);
+  h.events['quest:stage-changed'].forEach(fn => fn({ player: p, key: 'while_guthix_sleeps' }));
+  assert.deepEqual([wire(p, 10764), wire(p, 10765), wire(p, 10767)], [1, 0, 0]);
 });
 
 test('a login sends the saved progress again', () => {

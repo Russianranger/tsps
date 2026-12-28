@@ -498,7 +498,7 @@ test("native Dissolve confirms and returns only the clicked normal tentacle, rej
     assert.equal(MultiChatboxPrompt.getPending(pending.player), null);
   }
 
-  for (const itemId of [ItemIds.ABYSSAL_TENTACLE_2, ItemIds.ABYSSAL_TENTACLE_OR_, ItemIds.ABYSSAL_TENTACLE_OR__2,
+  for (const itemId of [ItemIds.ABYSSAL_TENTACLE_2, ItemIds.ABYSSAL_TENTACLE_OR__2,
     ItemIds.ABYSSAL_TENTACLE_3, ItemIds.ABYSSAL_TENTACLE_4]) {
     const excluded = actor(itemId);
     assert.equal(PluginManager.emitItemAction({ player: excluded.player, interfaceId: core.Inventory.INTERFACE_ID,
@@ -521,7 +521,7 @@ test("through the real attack path, the last charge's swing rolls with the tenta
   const player = createPlayer(tentacle);
   // No special armed, as a real Player has none until one is selected (Combat reads it for bypassing specials).
   Object.assign(player, { isNpc: () => false, isSpecialActivated: () => false, setSpecialActivated() {}, getCombatSpecial: () => undefined, getUpdateFlag: () => ({ flag() {} }) });
-  const target = { isNpc: () => false, getCombat: () => ({ getAttacker: () => player }) };
+  const target = { isNpc: () => false, isPlayer: () => false, getCombat: () => ({ getAttacker: () => player }) };
   const combat = new Combat(player);
   t.mock.method(CombatFactory, "canAttack", () => CanAttackResponse.CAN_ATTACK);
   const { WeaponInterfaceManager } = require("../dist/game/content/combat/WeaponInterfaceManager");

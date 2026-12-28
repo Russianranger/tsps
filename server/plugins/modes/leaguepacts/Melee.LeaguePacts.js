@@ -47,7 +47,7 @@
  *   weapon-slot item with a melee attack or strength bonus above its ranged attack bonus. No animation or graphic: none recorded.
  * - 71 talent_2h_melee_echos: a landed two-handed melee hit (accurate, damaging, not a special,
  *   not on a player) has a 5% chance to emit `league:pact-ranged-echo` { player, target, source:
- *   "melee" } (Ranged unit). The text makes the echo count as one from a bow, crossbow and thrown
+ *   "melee", hit } (Ranged unit). The text makes the echo count as one from a bow, crossbow and thrown
  *   weapon, so the crossbow echo pact's extra chance is added (ours: no capture of the sum).
  * - 66 talent_hit_restore_spec_energy: each melee hitsplat that deals damage restores N% energy.
  * - 26 talent_melee_distance_healing_chance: each melee attack (once per attack) and each Thorns
@@ -55,7 +55,8 @@
  * - 19 talent_thorns_damage (with a shield, on `onCombatHitResolved` of an NPC's hit on the
  *   player, once per hitsplat, also on 0), 84 talent_thorns_double_hit (a second hit of 50%) and 64
  *   talent_defence_recoil_scaling (+N% of the summed defence bonuses on Thorns, and on a recoil
- *   ring's or Vengeance's damage as it lands, `combat:damage-apply`). Thorns is reflected damage
+ *   ring's or Vengeance's damage as it lands, `combat:damage-apply`, and on the Flask of Fervour's
+ *   explosions, which ask `league:pact-recoil-bonus` { player, bonus }). Thorns is reflected damage
  *   (respects `combat:recoil-immune`) and never hits players, nor a task-only monster once the
  *   player is off task (`slayer:task-only`; rsprox 237/04091 t8386, 237/04092 t389-397, 237/04066
  *   t1137: their hits still land, with no Thorns hit and no XP). Each Thorns hit (the second one too)
@@ -81,6 +82,7 @@
  *   is not one.
  */
 const Common = require("./Common.LeaguePacts");
+const { attackWeaponId } = require("../../combat/effects/AttackWeapon");
 
 const EFFECTS = {
   meleeDamage: "talent_percentage_melee_damage",
@@ -144,6 +146,7 @@ const NOT_BLINDBAG_WEAPONS = new Set(["Dramen staff"]);
  */
 const RECOIL_ORIGINS = new Set(["recoil", "vengeance"]);
 const PACT_HEAL_EVENT = "league:pact-heal";
+const RECOIL_BONUS_EVENT = "league:pact-recoil-bonus";
 const RANGED_ECHO_EVENT = "league:pact-ranged-echo";
 
 let api;
@@ -173,6 +176,8 @@ function slotDefinition(player, slot) {
 }
 
 const weapon = (player) => slotDefinition(player, core.Equipment.WEAPON_SLOT);
+/** The weapon a landing hit was made with. */
+const attackDefinition = (hit, player) => definition({ getId: () => attackWeaponId(hit, player) });
 const isLight = (item) => item !== null && item.getWeight() < LIGHT_WEIGHT;
 const isHeavy = (item) => item !== null && item.getWeight() >= LIGHT_WEIGHT;
 const isTwoHanded = (item) => item !== null && item.isDoubleHanded();
@@ -443,7 +448,8 @@ function thornsExperience(player, attacker, damage) {
   const { Skill } = core;
   const rate = 4 * (attacker.getCombatXpMultiplier?.(player) ?? 1);
   const held = weapon(player);
-  const melee = player.getCombat().getAutocastSpell?.() == null && (held === null || isMeleeWeapon(held));
+  // A spell kept while no staff is wielded is only remembered (Autocasting.isActive), not autocast.
+  const melee = !core.Autocasting.isActive(player) && (held === null || isMeleeWeapon(held));
   const indices = melee ? player.getFightType().getStyle().skill(core.CombatType.MELEE) : [Skill.ATTACK.getIndex()];
   const skills = player.getSkillManager();
   for (const index of indices) skills.addExperience(Skill.values()[index], (damage * rate) / indices.length, true);
@@ -542,8 +548,8 @@ function meleeLanded(player, target, hit) {
   // The text makes the echo count as one from a bow, crossbow and thrown weapon: the crossbow
   // pact's extra chance applies to the two-handed melee echo too.
   const chance = Math.min(1, ECHO_CHANCE * echoes + value(player, "crossbowEcho") / 100);
-  if (!isTwoHanded(weapon(player)) || Math.random() >= chance) return;
-  api.emitCustomEvent(RANGED_ECHO_EVENT, { player, target, source: "melee" });
+  if (!isTwoHanded(attackDefinition(hit, player)) || Math.random() >= chance) return;
+  api.emitCustomEvent(RANGED_ECHO_EVENT, { player, target, source: "melee", hit });
 }
 
 function resolved({ attacker, target, hit }) {
@@ -596,6 +602,7 @@ module.exports = function attach(pluginApi) {
   api.onCombatHitResolved(resolved);
   api.onPlayerHitModify(hitModify);
   api.onCustomEvent("combat:damage-apply", damageApply);
+  api.onCustomEvent(RECOIL_BONUS_EVENT, (request) => { request.bonus += recoilBonus(request.player); });
 };
 
 module.exports._test = { meleeStrengthBonus, meleeMaxHit, distance, hasShield, hasTwoHandedShieldOrOffhand, isMeleeWeapon, heavyWeaponsCarried, thornsDamage, derived, MAX_BLINDBAG_CHAIN };

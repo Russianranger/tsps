@@ -84,15 +84,18 @@ function wielding(weapon, extra = {}) {
     flags: [],
     messages: [],
     isPlayer: () => true,
+    isNpc: () => false,
     getAsPlayer: () => player,
     getLocation: () => new Location(3200, 3200, 0),
     getEquipment: () => equipment,
     getSpecialPercentage: () => player.special,
+    isSpecialActivated: () => true,
     getBaseAttackSpeed: () => 5,
     getUpdateFlag: () => ({ flag: (flag) => player.flags.push(flag) }),
     sendMessage: (message) => player.messages.push(message),
     performAnimation() {},
     performGraphic() {},
+    performGraphicInSlot() {},
     ...extra,
   };
   return player;
@@ -178,6 +181,8 @@ test("Duality throws two knives that roll separately, for 25% energy and two kni
   assert.equal(method.canAttack(wielding(new Item(ItemIdentifiers.RUNE_KNIFE, 50)), target), false, "only dragon knives");
   method.start(player, target);
   const hits = method.hits(player, target);
+  assert.deepEqual(consumed, [], "the knives are paid once both are rolled");
+  method.finished(player, target);
 
   assert.deepEqual(drains, [25], "energy drains exactly once");
   assert.equal(player.special, 75);
@@ -289,6 +294,9 @@ test("Phantom Strike drains 50% once, uses one javelin and bleeds 75% of the hit
   const submitted = [];
   t.mock.method(TaskManager, "submit", (task) => submitted.push(task));
   t.mock.method(TaskManager, "cancelTasks", () => {});
+  t.mock.method(WeaponProfiles, "hitDelays", () => [2]);
+  const consumed = [];
+  t.mock.method(CombatFactory, "decrementAmmo", (player, pos, amount) => consumed.push(amount));
   require("../plugins/combat/specials/MorrigansJavelin.SpecialAttack")(specialApi);
   const special = CombatSpecial.getById("morrigans_javelin");
   assert.equal(special.getDrainAmount(), 50);
@@ -313,8 +321,9 @@ test("Phantom Strike drains 50% once, uses one javelin and bleeds 75% of the hit
   const method = special.getCombatMethod();
 
   method.start(player, victim);
+  method.finished(player, victim);
   assert.deepEqual(drains, [50]);
-  assert.equal(javelins.getAmount(), 4, "one javelin per throw");
+  assert.deepEqual(consumed, [1], "one javelin per throw");
 
   const hit = { isAccurate: () => true, getTotalDamage: () => 40, getAttacker: () => attacker, getTarget: () => victim };
   method.handleAfterHitEffects(hit);
@@ -609,9 +618,10 @@ test('Chainhit owns its projectile, sounds per hit and consumes only one axe', (
   });
   t.mock.method(CombatFactory, 'decrementAmmo', (...args) => ammunition.push(args));
   t.mock.method(Sounds, 'sendSound', (_player, sound) => sounds.push(sound.getId()));
-  scene.player.performGraphic = (graphic) => graphics.push(graphic);
+  scene.player.performGraphicInSlot = (slot, graphic) => graphics.push(graphic);
   scene.method.start(scene.player, scene.target);
   const hits = scene.method.hits(scene.player, scene.target);
+  scene.method.finished(scene.player, scene.target);
   assert.equal(projectiles.length, hits.length);
   assert.deepEqual(projectiles[0].args.slice(2), [258, 41, 71, 40, 36]);
   for (const projectile of projectiles) {

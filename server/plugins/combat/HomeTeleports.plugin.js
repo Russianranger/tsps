@@ -9,7 +9,7 @@
  */
 
 const { CacheDefinitions } = require("../../src/main/typescript/elvarg/game/cache/CacheDefinitions");
-const { startHomeTeleport, dateMinutes, TOGGLES_ATTRIBUTE } = require("./HomeTeleportSequence");
+const { startHomeTeleport, endCast, endCastOnInput, endCastOnJournal, dateMinutes, TOGGLES_ATTRIBUTE } = require("./HomeTeleportSequence");
 
 const COOLDOWN_CONFIG = "HomeTeleports:cooldownMinutes";
 const COOLDOWN_MINUTES = 30;
@@ -230,6 +230,9 @@ module.exports = {
     api.persistAttribute(TOGGLES_ATTRIBUTE, 1);
     api.onInterfaceActionClick(castHomeTeleport);
     api.onInterfaceActionClick(toggleAnimation);
+    api.onCustomEvent("player:interaction-cleared", endCast);
+    api.onCustomEvent("player:input", endCastOnInput.bind(null, core));
+    api.onCustomEvent("interface:opened", endCastOnJournal);
     api.onItemAction("Twisted teleport scroll", { Read: readScroll });
     api.onItemAction("Trailblazer teleport scroll", { Read: readScroll });
     api.onItemAction("Shattered teleport scroll", { Read: readScroll });

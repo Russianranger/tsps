@@ -39,7 +39,7 @@ No native playthrough recorded; natural completion pending.
   the journal does not call the player disguised yet, and the next talk with the slave offers the trade again.
   Ours too, for the same reason: a talk belongs to where it was begun, so a line continued by a player who was moved away or
   died does nothing; and a guard's call-out does not start while a scene holds the player, and ends as one begins.
-  Not reproduced: the private copy of the mine live uses for the cart and the ride. Covered by
+  Not reproduced: the private copy of the mine live uses for the cart that takes Ana away. Covered by
   `server/tests/tourist-trap-*.test.cjs`, real packets with every plugin loaded.
 
 - **fixed, replayed through the agent MCP** Ana's way out of the mine (23 December 2026). Dropping the barrel with her
@@ -62,7 +62,7 @@ No native playthrough recorded; natural completion pending.
   - Ours: the chance of a failed jump, 2 in 9, is an estimate from those recordings (8292afa5 tick 6245 and 002fadcb tick
     4259 fail, seven others land). Live counts a failed jump until the next ride (varbit 2806); that is not built. None
     shows Ana dropped, taken by the guards, teleported with or banked.
-  - Differs from live: each cart ride is a scene on the track there and only a fade here; the transcript's other failed
+  - The player's own cart ride is live's scene on the track (`CartRide.TouristTrap.js`); Ana's ride in her barrel, a scene there too, is not shown here; the transcript's other failed
     jump, a banged head, is not recorded and left out.
   - Covered by `server/tests/tourist-trap-escape.test.cjs`.
 
@@ -81,7 +81,7 @@ No native playthrough recorded; natural completion pending.
   the teleport route and the normal-guard control. Full natural playthrough remains pending.
 
 - **fixed, automated checks only** Al Shabim's seven missing-material branches now distinguish
-  all combinations of bronze bar, ten feathers and hammer. Finishing the plans conversation
+  all combinations of bronze bar, ten feathers and hammer. Any one kind of feather counts, coloured ones included (Wiki, Prototype dart); the ten come from the stack used on the tip. Finishing the plans conversation
   records tent permission (stage 13), with a fresh inventory check on continue. Showing the plans to the guard leaves them in the inventory and plays his usual response.
   The tent curtain opens briefly for a crossing and then closes. A player standing diagonally inside
   can leave in a single step. Exit remains available without permission; anvil use requires permission during

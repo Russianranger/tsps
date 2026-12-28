@@ -64,10 +64,33 @@ test("the machine shows its three discs and starts on one disc and two of their 
   assert.equal(varp(f, 3995), -1, "one disc is in one place");
   await put(f, RED_CIRCLE, 848, 20);
   await put(f, YELLOW_PENTAGON, 848, 21);
-  const cameras = [], sender = f.player.getPacketSender(), move = sender.sendCameraMoveTo.bind(sender);
+  const cameras = [], looks = [], resets = [], sender = f.player.getPacketSender();
+  const move = sender.sendCameraMoveTo.bind(sender), look = sender.sendCameraLookAt.bind(sender), reset = sender.sendCameraReset.bind(sender);
   sender.sendCameraMoveTo = (...args) => { cameras.push(args.slice(0, 3)); return move(...args); };
+  sender.sendCameraLookAt = (...args) => { looks.push(args.slice(0, 3)); return look(...args); };
+  sender.sendCameraReset = (...args) => { resets.push(args); return reset(...args); };
   await click(f, 848, 26);
-  assert.deepEqual(cameras[0], [2390, 9819, 370], "Dumpling's reveal");
+  // RSProx 1694 t3309-3328: the return establishing shot at the village is the
+  // only camera command until the reset 20 ticks after activation -- no move
+  // or look intervenes (the old schedule replaced it at +3 and +6).
+  const held = () => {
+    assert.deepEqual(cameras, [[2534, 3172, 200]], "the return shot holds");
+    assert.deepEqual(looks, [[2534, 3168, 100]]);
+  };
+  held();
+  h.ticks(f, 3);
+  held();
+  h.ticks(f, 3);
+  held();
+  h.ticks(f, 13);
+  assert.equal(resets.length, 0, "still held before the recorded reset");
+  held();
+  h.ticks(f, 1);
+  assert.equal(resets.length, 1, "camera released");
+  held();
+  h.ticks(f, 5);
+  assert.equal(resets.length, 1, "no second reset");
+  held();
   assert.equal(h.quest().getStage(f.player), 18);
   assert.deepEqual([VIOLET_TRIANGLE, RED_CIRCLE, YELLOW_PENTAGON].map((id) => amount(f, id)), [0, 0, 0]);
   assert.equal(f.player.getPacketSender().getVarbit(15288), 20, "live's stage for the creature found out");
@@ -101,4 +124,31 @@ test("the exchanger offers discs of the same worth and takes the old one only wh
   assert.equal(worth, 24);
   assert.ok(f.messages.some(({ text }) => text === "You collect some discs from the exchanger."));
   assert.equal(f.player.getInterfaceId(), 849, "it stays open for another");
+});
+
+test("a place clicked with no disc picked asks for one, on the machine and the exchanger (226/01694 ticks 3261-3297)", async (t) => {
+  const NO_DISC = "You need to select a disc first.";
+  const f = actor(t, [GREEN_SQUARE, INDIGO_SQUARE], { [TARGETS]: [GREEN_SQUARE, BLUE_CIRCLE, GREEN_SQUARE] });
+  const sounds = [], sender = f.player.getPacketSender(), sendSound = sender.sendSound.bind(sender);
+  sender.sendSound = (id, ...rest) => { sounds.push(id); return sendSound(id, ...rest); };
+  const said = () => f.messages.filter(({ text }) => text === NO_DISC).length;
+
+  use(f, MACHINE, "Operate");
+  await click(f, 848, 19);
+  assert.equal(said(), 1);
+  assert.deepEqual(sounds, [2277], "pillory_wrong");
+  assert.equal(varp(f, 3994), -1, "nothing is put in");
+  await put(f, GREEN_SQUARE, 848, 19);
+  assert.equal(varp(f, 3994), GREEN_SQUARE);
+  assert.equal(said(), 1, "a picked disc goes in without the message");
+  await click(f, 848, 20);
+  assert.equal(said(), 2, "the next place needs a disc picked again");
+  await click(f, 848, 27);
+
+  use(f, EXCHANGER, "Use");
+  await click(f, 849, 9);
+  assert.equal(said(), 3);
+  await put(f, INDIGO_SQUARE, 849, 9);
+  assert.equal(said(), 3);
+  assert.equal(amount(f, INDIGO_SQUARE), 1, "only put in, not taken");
 });

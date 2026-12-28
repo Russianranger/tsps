@@ -41,6 +41,7 @@ read from an item that is already in the inventory.
 | Bloody grimoire (22420) | book "Bloody Grimoire", 4 spreads | 391, ticks 2967 and 2982 |
 | Elixir of Everlasting (22422) | longscroll | 392, tick 523 |
 | Deed (22426) | messagescroll_handwriting_2, 12 lines | 391, tick 4736 |
+| Buried Alive (22424) | messagescroll_handwriting_2, text on lines 2-8, "~A" on 10 | none: the Wiki's transcript and its picture |
 
 Each book was read through to the spread where live hid the next-page button. The text in the
 data files is copied from those `if_settext` / `longscroll_setup` packets.
@@ -48,7 +49,9 @@ data files is copied from those `if_settext` / `longscroll_setup` packets.
 The Elixir uses the shared long scroll, so it sets busy (12393) as the rev 239 poem scroll capture
 does; the rev 231 Elixir capture (392 tick 523) sends no busy, which is the only difference.
 
-Not covered: Buried Alive (22424) has no capture of its Read, so it is not in the data yet.
+Buried Alive has no capture of its Read. The Wiki's picture (File:Buried Alive interface.png) shows the
+handwritten scroll with its line breaks: lines 20 pixels apart, the first just under 30 below the middle of
+the close button, which is interface 95 from its second line (222's lines are 21 to 24 apart).
 The deed's scroll arrived one tick after the click in its only capture (391); ours opens it on
 the click, like the long scroll (392, same tick).
 
@@ -81,6 +84,12 @@ Read is at tick 438, page turns and links at ticks 763-783 and 876-885.
   clicked; the other nine lead to the spread their chapter starts on.
 - **From the Wiki:** pages 19-20 and 25-28, which the player did not turn to. The text is the Wiki transcript's, and the line
   breaks and pictures follow its screenshots of those pages. The whole book matches the transcript word for word.
+
+## Farming manual (rsprox 243/974863)
+
+An indexed book (680, `plugins/quests/myarmsbigadventure/data/farming-manual.json`) of six spreads with three chapter links; My Arm's Big
+Adventure owns its Read, which opens it at any time. Pages 1-2 are as recorded (tick 11828). Pages 3-12 follow the Wiki's pictures of the
+book line by line, and the whole matches its transcript word for word.
 
 ## From the Wiki's transcripts
 

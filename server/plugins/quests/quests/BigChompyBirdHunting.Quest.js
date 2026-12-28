@@ -24,6 +24,7 @@ module.exports = function registerBigChompyBirdHuntingQuest(api) {
   const { Skill, Item, ItemIdentifiers, NpcIdentifiers, Animation, Graphic, Location, TaskManager, CountdownTask,
     ItemStatementDialogue, Sounds } = api.core;
   const { registerQuest, refreshQuestList, startTranscript } = require("../QuestRuntime");
+  const { hold: keepForLogin } = require("../../interface/WindowItems");
 
   const PAGE = "Big Chompy Bird Hunting";
   const RANTZ_PAGE = "Rantz";
@@ -163,6 +164,11 @@ module.exports = function registerBigChompyBirdHuntingQuest(api) {
   const COMPLETION_JINGLE = 154;
 
   const BAIT_HINT_TILE = { x: 2636, y: 2966, z: 0, height: 32 };
+  /** Rantz's hunting ground: ten tiles round him and the clearing's marked tile (the edges are ours; README, "Where a toad goes"). */
+  const RANTZ_GROUND = { minX: 2620, maxX: 2646, minY: 2956, maxY: 2991 };
+  /** The marsh by Castle Wars (Wiki: Chompy bird's map) and the Feldip Hills (the edges are ours). */
+  const OGRE_AREA = [{ minX: 2322, maxX: 2434, minY: 3029, maxY: 3077 }, { minX: 2435, maxX: 2680, minY: 2875, maxY: 3050 }];
+  const inBox = (at, box) => at.getX() >= box.minX && at.getX() <= box.maxX && at.getY() >= box.minY && at.getY() <= box.maxY;
   const BAIT_CAMERA_LOOK = { x: 2636, y: 2966, height: 25, rate: 7 };
   const BAIT_CAMERA_MOVE = { x: 2639, y: 2956, height: 900, rate: 2 };
   const SPIT_ROAST_TILE = { x: 2630, y: 2990, z: 0 };
@@ -553,7 +559,8 @@ module.exports = function registerBigChompyBirdHuntingQuest(api) {
 
   /**
    * The raw chompy back from a roast that lost its seasonings, never lost (review on #6201): the pack if it
-   * fits, else the player's tile, or the bank when logging out (the tile then if the bank can't take it).
+   * fits, else the player's tile, or the bank when logging out (the tile then if the bank can't take it). An Ultimate
+   * Ironman has no bank: theirs waits beside the pack for the next login (OpenWindowItems).
    * Ours: no capture shows a roast without its seasonings.
    */
   function refundRawChompy(player, loggingOut) {
@@ -564,6 +571,10 @@ module.exports = function registerBigChompyBirdHuntingQuest(api) {
     }
     if (loggingOut) {
       const { Bank } = api.core;
+      if (Bank && !Bank.takesDeliveries(player)) {
+        keepForLogin(player, [raw]);
+        return;
+      }
       const bank = Bank && player.getBank?.(Bank.getTabForItem(player, RAW_CHOMPY));
       const before = bank?.getAmount?.(RAW_CHOMPY) ?? 0;
       bank?.add?.(new Item(RAW_CHOMPY, 1), false);
@@ -903,6 +914,18 @@ module.exports = function registerBigChompyBirdHuntingQuest(api) {
     api.emitCustomEvent("chompy:killed", { player: killer, npc });
   }
 
+  /** Why a toad can't go down here, or null (Wiki: Transcript:Bloated toad, Transcript:Big Chompy Bird Hunting, Chompy bird's Trivia). */
+  function baitRefusal(player, stage) {
+    const at = player.getLocation();
+    if (!OGRE_AREA.some((box) => inBox(at, box))) return "You won't attract a chompy bird this far away from the ogre area.";
+    const onRantzGround = inBox(at, RANTZ_GROUND);
+    if (stage < STAGE_GIVEN_BOW && !onRantzGround) return "This is too far away for Rantz to shoot the chompy bird.";
+    if (stage >= STAGE_COMPLETE && onRantzGround) {
+      return "Rantz doesn't like it when you chompy hunt on his turf. But you can hunt for chompys in the rest of the ogre area.";
+    }
+    return null;
+  }
+
   /** Drop places bait; Release / Release All let the toads escape instead. */
   function handleItemAction(event) {
     const option = String(event.option ?? "").toLowerCase();
@@ -930,6 +953,11 @@ module.exports = function registerBigChompyBirdHuntingQuest(api) {
       return;
     }
     if (player.getInventory().getAmount(BLOATED_TOAD) <= 0) return;
+    const refusal = baitRefusal(player, stage);
+    if (refusal) {
+      player.sendMessage(refusal);
+      return;
+    }
     if (!hunt.place(player)) return;
     player.getInventory().deleteNumber(BLOATED_TOAD, 1);
     player.performAnimation(new Animation(PLACE_ANIMATION));
@@ -1010,8 +1038,9 @@ module.exports = function registerBigChompyBirdHuntingQuest(api) {
   function handleItemOnNpc(event) {
     const npcId = event.npcId ?? event.target?.getId?.();
     if (npcId === SWAMP_TOAD && [OGRE_BELLOWS_1, OGRE_BELLOWS_2, OGRE_BELLOWS_3].includes(event.itemId)) {
-      inflateToad({ ...event, npc: event.npc ?? event.target });
-      if (inflating.has(event.npc ?? event.target)) event.handled = true;
+      const toad = { ...event, npc: event.npc ?? event.target };
+      inflateToad(toad);
+      if (toad.handled || inflating.has(toad.npc)) event.handled = true;
       return;
     }
     if (!RANTZ_NPC_IDS.has(npcId)) return;
@@ -1355,6 +1384,7 @@ module.exports = function registerBigChompyBirdHuntingQuest(api) {
     scrollItemZoom: SCROLL_ITEM_ZOOM,
     scrollItemPosition: SCROLL_ITEM_POSITION,
     completionJingleId: COMPLETION_JINGLE,
+    completionJingleLengthMs: 5869,
     rewardItemLabel: "An Ogre Bow",
     otherRewards: ["Ability to make Ogre Arrows"],
     buildJournal,

@@ -32,8 +32,10 @@ const BloodEssence = require("./runecrafting/BloodEssence.Runecrafting");
 const Extracts = require("./runecrafting/Extracts.Runecrafting");
 const DarkEssence = require("./runecrafting/DarkEssence.Runecrafting");
 const BarkArmour = require("./runecrafting/BarkArmour.Runecrafting");
+const HatOfTheEye = require("./runecrafting/HatOfTheEye.Runecrafting");
 const { actionExperience } = require("./SkillActions");
 const { talkMaySetOff } = require("../world/LastClick");
+const ArriveDelay = require("../objects/ArriveDelay");
 let RUINS;
 /** The exit portal's sound (synth 200). */
 const EXIT_PORTAL_SOUND = 200;
@@ -68,6 +70,19 @@ const BLOOD_RIFT_UNLOCK_TEXT = "The power of the Dark Altar redirects the rift t
 const KOUREND_BLOOD_CRAFTED_ATTRIBUTE = "runecrafting:kourend-blood-crafted";
 /** Set once dark essence has redirected the blood rift. Exit-through (Kourend) then uses the blood talisman's altar tile. */
 const BLOOD_RIFT_UNLOCK_ATTRIBUTE = "runecrafting:blood-rift-kourend";
+/**
+ * Venerate at the Dark Altar (rsprox 3899, rev 235, world 367): the last step on tick 5468, facing the altar on 5469, then
+ * human_pray, synth 3423 and busy set on 5470 (the arrive delay); one already standing there prays at once.
+ */
+const VENERATE_ANIMATION = 645;
+const VENERATE_SOUND = 3423;
+const VENERATE_SOUND_DELAY = 15;
+/** Varbit busy: set with the prayer, cleared with the blocks (rsprox 3899 ticks 5470-5471, rsprox 970867 ticks 13314-13315). */
+const BUSY_VARBIT = 12393;
+/** The dense blocks turn the tick after the prayer, with the Prayer drain and Runecraft XP (same recording, tick 5471). */
+const VENERATE_TICKS = 1;
+/** rsprox 1672 (rev 226, world 481) ticks 422-423: Venerate without dense essence, in a box showing a dense essence block. */
+const DARK_ALTAR_NO_ESSENCE = "The Dark Altar ignores anyone who approaches it<br>without bringing suitable essence for it to infest.";
 /** Wiki (Skull (status)): the Abyss's skull "disappears 10 minutes after exiting the Abyss", and entering again resets it. */
 const ABYSS_SKULL_SECONDS = 10 * 60;
 /** Set while the player's skull waits for them to leave the Abyss: saved, so a logout inside doesn't start its 10 minutes. */
@@ -509,7 +524,8 @@ function craftOurania(player) {
   spam(player, OURANIA_CRAFT_MESSAGE);
   if (diary) spam(player, OURANIA_DIARY_MESSAGE);
   player.getSkillManager().addExperiences(Skill.RUNECRAFTING, actionExperience(pluginApi, player, "RUNECRAFTING", null, xp));
-  // The rift guardian rolls per essence at the altar's own base; each rune is reported for its colour.
+  pluginApi.emitCustomEvent("runecrafting:ourania", { player });
+  // The rift guardian rolls per essence at the altar's own base; each rune is reported for a new one's colour.
   for (const [rune, { essence, runeAmount, essenceIds, bonus }] of crafted) {
     pluginApi.emitCustomEvent("runecrafting:success", {
       player,
@@ -809,6 +825,12 @@ function matchesRuins(ruins, itemId, tiara) {
   return itemId === specific || itemId === shared;
 }
 
+/** Whether the player's worn head slot gets the ruins in: the matching tiara, or an attuned Hat of the Eye. */
+function matchesWornTiara(ruins, player, headId = player.getEquipment().getItems()[Equipment.HEAD_SLOT]?.getId()) {
+  return matchesRuins(ruins, headId, true)
+    || (HatOfTheEye.isHat(headId) && matchesRuins(ruins, HatOfTheEye.attunedTiara(player), true));
+}
+
 /** Wiki: a worn Runecraft cape (or a max cape) enters every altar without a talisman or tiara;
  * the ruins' varbits (rc_no_tally_required_*) all switch on, as for a tiara (rsprox captures). */
 function wearsRunecraftCape(player) {
@@ -822,7 +844,7 @@ function syncTiaraOptions({ player }) {
   const sender = player.getPacketSender();
   const cape = wearsRunecraftCape(player);
   for (const ruins of RUINS) {
-    const enabled = cape || matchesRuins(ruins, headId, true) ? 1 : 0;
+    const enabled = cape || matchesWornTiara(ruins, player, headId) ? 1 : 0;
     if (sender.getVarbit(ruins.varbit) !== enabled) sender.sendVarbit(ruins.varbit, enabled);
   }
 }
@@ -898,7 +920,7 @@ function handleEnterRuins({ player, objectId }) {
   const ruins = RUINS_BY_ID.get(objectId);
   if (!ruins) return false;
   const headId = player.getEquipment().getItems()[Equipment.HEAD_SLOT]?.getId();
-  if (!matchesRuins(ruins, headId, true) && !wearsRunecraftCape(player)) return false;
+  if (!matchesWornTiara(ruins, player, headId) && !wearsRunecraftCape(player)) return false;
   if (ruins.name === "Death" && !canEnterDeathAltar(player)) return true;
   enterRuins(player, ruins);
   return true;
@@ -1322,9 +1344,36 @@ function handleEnterRift(event) {
   return true;
 }
 
-/** The world Dark Altar converts every carried dense block, even at zero Prayer. */
+/**
+ * The world Dark Altar takes every carried dense block, even at zero Prayer: after the arrive delay, the prayer, then the
+ * blocks infested the next tick (the inventory as it is then). With none, it refuses in an item box.
+ */
 function convertDenseEssence(player) {
   if (!player || !pluginApi.core.WorldDefinition.isMembersWorld()) return;
+  ArriveDelay.afterArrival(pluginApi.core, player, () => venerate(player));
+}
+
+function venerate(player) {
+  const { DialogueChainBuilder, ItemStatementDialogue, Task, TaskManager } = pluginApi.core;
+  if (!player.getInventory().contains(ItemIdentifiers.DENSE_ESSENCE_BLOCK)) {
+    player.getDialogueManager().startDialogues(new DialogueChainBuilder()
+      .add(new ItemStatementDialogue(0, ItemIdentifiers.DENSE_ESSENCE_BLOCK, DARK_ALTAR_NO_ESSENCE)));
+    return;
+  }
+  player.performAnimation(new Animation(VENERATE_ANIMATION));
+  const sender = player.getPacketSender();
+  sender.sendSound(VENERATE_SOUND, 1, VENERATE_SOUND_DELAY);
+  sender.sendVarbit(BUSY_VARBIT, 1);
+  const task = new Task(VENERATE_TICKS, player, false);
+  task.execute = () => {
+    task.stop();
+    player.getPacketSender().sendVarbit(BUSY_VARBIT, 0);
+    infestDenseEssence(player);
+  };
+  TaskManager.submit(task);
+}
+
+function infestDenseEssence(player) {
   const inventory = player.getInventory();
   const replacements = [];
   for (const [slot, item] of inventory.getItems().entries()) {
@@ -1390,7 +1439,9 @@ module.exports = {
     api.onPlayerLogin(syncTiaraOptions);
     api.onPlayerDeath(cancelTravelOnDeath);
     api.onCustomEvent("equipment:changed", syncTiaraOptions);
+    api.onCustomEvent("runecrafting:hat-attuned", syncTiaraOptions);
     api.onCustomEvent("runecrafting:dark-altar-venerate", venerateDarkAltar);
+    ArriveDelay.ignoreInputWhenDue(api);
     api.onCustomEvent("player:skull-hold", holdAbyssSkull);
     api.onCustomEvent("player:died", endAbyssSkullHold);
     for (const [index] of ABYSSAL_BRACELETS.entries()) {
@@ -1417,6 +1468,7 @@ module.exports = {
     Extracts.attach(api);
     DarkEssence.attach(api);
     BarkArmour.attach(api);
+    HatOfTheEye.attach(api);
     api.onCustomEvent("runecrafting:altar-rune", answerAltarRune);
 
     for (const talisman of TALISMANS.values()) {

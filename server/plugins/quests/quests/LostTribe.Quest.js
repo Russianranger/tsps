@@ -50,9 +50,9 @@
  * transforms, varbits, placements) for all ids and tiles.
  *
  * Gaps / approximations:
- *  - The maze has no trap state here; the dirt tunnel is walkable end to end, so wrong
- *    paths cost nothing (no swamp gas, no pit) and the symbol rocks keep their default
- *    Look-at. The tunnel's darkness overlay is not drawn.
+ *  - The symbol rocks' Look-at is Misthalin.plugin.js's (the cave_goblin_markers picture, rsprox
+ *    rec 3182); the tunnel maze's traps are Maze.LostTribe.js (rsprox.net rec 3199: the ceiling
+ *    trap always evades there, so no damage case is simulated) and its darkness is Darkness.plugin.js.
  *  - 17 Mining, 13 Agility and 13 Thieving are checked at the start, and Sigmund's
  *    pickpocket re-checks 13 Thieving.
  *  - The H.A.M. trapdoor is opened by swapping 6434 -> 6435 (open trapdoor) for the
@@ -84,13 +84,13 @@ module.exports = function registerLostTribeQuest(api) {
     World,
   } = api.core;
   const questRuntime = require("../QuestRuntime");
-  const { ownsOnGround } = require("../OwnedItems.Quests");
   const { registerQuest, refreshQuestList, startTranscript } = questRuntime;
   const mining = require("../../skills/Mining.plugin.js");
 
   const treatyScene = require("../losttribe/Treaty.LostTribe")(api, completeTreaty);
   const cellarHole = require("../losttribe/Cellar.LostTribe")(api);
   const witnesses = require("../losttribe/Witness.LostTribe")(api);
+  const maze = require("../losttribe/Maze.LostTribe")(api);
 
   const PAGE = "The Lost Tribe";
 
@@ -177,7 +177,8 @@ module.exports = function registerLostTribeQuest(api) {
   const CHEST_OPEN_SOUND = 52;
 
   // The brooch lies 10 steps into the tunnel, at 3230,9610 (obj_add_specific, line 2418 of that
-  // capture's transcript; picked up at tick 262).
+  // capture's transcript; picked up at tick 262). An ordinary spawn for everyone: there before the rubble is dug (rsprox
+  // 242/920213 t5526), back in the tick it is taken (t5576) and still there after the quest (232/3199).
   const BROOCH_TILE = { x: 3230, y: 9610 };
   const CELLAR_WALL_TILES = new Set(["3219,9618", "3221,9618"]);
   const DEEP_HOLE_TILE = "3224,9601";
@@ -442,13 +443,6 @@ module.exports = function registerLostTribeQuest(api) {
 
   function localNpc(player, ids) {
     return [...(player.getLocalNpcs?.() ?? [])].find((npc) => ids.has(npc.getId())) ?? null;
-  }
-
-  function ensureBrooch(player) {
-    if (quest.getStage(player) !== STAGE_FIND_BROOCH) return;
-    if (held(player, ItemIdentifiers.BROOCH)) return;
-    if (ownsOnGround(api, player, ItemIdentifiers.BROOCH)) return;
-    api.getItemOnGroundManager().registerLocation(player, new Item(ItemIdentifiers.BROOCH, 1), new Location(BROOCH_TILE.x, BROOCH_TILE.y, 0));
   }
 
   // ==========================================================================
@@ -1161,7 +1155,6 @@ module.exports = function registerLostTribeQuest(api) {
       quest.setStage(player, STAGE_FIND_BROOCH);
       digItem.set(player, event.itemId);
       playVariant(player, SIGMUND_ID, "a-hole-in-the-wall-opening-the-tunnel");
-      ensureBrooch(player);
     }));
   }
 
@@ -1312,7 +1305,6 @@ module.exports = function registerLostTribeQuest(api) {
   function handleLogin({ player }) {
     witnessOf(player); // a save from before the witness was stored gets one now, for the client to be told
     refreshSideVarbits(player);
-    ensureBrooch(player);
     refreshQuestList(player);
   }
 
@@ -1467,6 +1459,8 @@ module.exports = function registerLostTribeQuest(api) {
     completionValue: STAGE_COMPLETE,
     varbitValue: nativeProgress,
     questPoints: 1,
+    completionJingleId: 154,
+    completionJingleLengthMs: 5869,
     xpRewards: [{ skillId: Skill.MINING.getIndex(), amount: 3000, label: "Mining" }],
     rewardItemId: ItemIdentifiers.RING_OF_LIFE,
     // The scroll as live words it, with the brooch on it (rsprox.com 30e858e7 tick 4197, d00b6958 tick 1690).
@@ -1501,7 +1495,12 @@ module.exports = function registerLostTribeQuest(api) {
   api.onObjectInteraction(handleObjectInteraction);
   api.onItemOnObject(digRubble, { noted: false });
   api.onItemOnObject(digTunnel, { noted: false });
+  api.registerDefinitionSource("ground_items", {
+    name: "lost-tribe",
+    load: () => [{ id: ItemIdentifiers.BROOCH, location: { ...BROOCH_TILE, z: 0 }, amt: 1, respawn: 1, members: true }],
+  });
   api.onGroundItemPickup(handleGroundItemPickup);
   api.onCustomEvent("quest:stage-changed", sequelChanged);
   api.onPlayerLogin(handleLogin);
+  api.onPlayerLocationChange(maze.moved);
 };

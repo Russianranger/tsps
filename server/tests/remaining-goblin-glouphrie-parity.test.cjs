@@ -306,6 +306,7 @@ function player(overrides = {}) {
         sendVarbit: (id, value) => { varbits.set(id, value); return packet; },
         getVarbit: (id) => varbits.get(id) ?? 0,
         getVarp: (id) => varbits.get(id) ?? 0,
+        getChatboxGroupId: () => -1,
         sendConfig: (id, value) => { varbits.set(id, value); return packet; },
         sendSubInterface: (...args) => { log.push(['sendSubInterface', ...args]); return packet; },
         mountSubInterface: (...args) => { log.push(['sendSubInterface', ...args]); return {}; },
@@ -412,6 +413,8 @@ test('LOTG early route walks 2 -> 4 -> 6 -> 8 through Zanik and Grubfoot', () =>
 test('LOTG potion needs no equipment and the temple route reaches freed Zanik', () => {
   const h = harness('LandOfTheGoblins');
   const p = player();
+  // The potion is drunk in the Goblin Cave: Wiki (Goblin potion), "usable only within the Goblin Cave and Goblin Temple".
+  p.moveTo(new core.Location(2582, 9849, 0));
   h.quest.setStage(p, 12);
   h.line(p, N.MAKEOVER_MAGE_2, 'Can you turn me into a goblin?');
   assert.equal(h.quest.getStage(p), 14);
@@ -501,6 +504,7 @@ test('LOTG a save that already asked the priest about Zanik goes on with his nex
 test('LOTG potion ignores empty equipment placeholders but refuses a real worn item', () => {
   const h = harness('LandOfTheGoblins');
   const empty = player();
+  empty.moveTo(new core.Location(2582, 9849, 0)); // in the Goblin Cave, where the potion is usable
   h.quest.setStage(empty, 16);
   empty.equipment.push(...Array.from({ length: 14 }, () => new core.Item(-1, 0)));
   empty.items.set(I.GOBLIN_POTION_4_, 1);
@@ -510,6 +514,7 @@ test('LOTG potion ignores empty equipment placeholders but refuses a real worn i
   assert.equal(h.quest.getStage(empty), 18, 'placeholder equipment does not block the potion');
 
   const worn = player();
+  worn.moveTo(new core.Location(2582, 9849, 0));
   h.quest.setStage(worn, 16);
   worn.equipment.push(new core.Item(I.GOBLIN_MAIL, 1));
   worn.items.set(I.GOBLIN_POTION_4_, 1);
@@ -521,6 +526,7 @@ test('LOTG potion ignores empty equipment placeholders but refuses a real worn i
 test('LOTG temple spawns and guard mail use the capture 1694 ids and tiles', () => {
   const h = harness('LandOfTheGoblins');
   const p = player();
+  p.moveTo(new core.Location(3744, 4320, 0)); // the temple's own NPCs are spawned while the player is in it
   h.quest.setStage(p, 34);
   h.login(p);
 
@@ -588,6 +594,7 @@ test('LOTG temple spawns and guard mail use the capture 1694 ids and tiles', () 
   assert.equal(p.flags.has('movement:ignore-clipping'), false, 'scoped clipping flag is restored');
 
   const done = player();
+  done.moveTo(new core.Location(3744, 4320, 0));
   h.quest.setStage(done, 56);
   h.login(done);
   assert.ok(h.npcs.some((entry) => entry.getId?.() === N.GUARD_155 && entry.owner === done),
@@ -616,6 +623,7 @@ test('LOTG temple staircase 43261 lets named goblins down and turns humans away'
 
   const named = () => {
     const p = player();
+    p.moveTo(new core.Location(2581, 9851, 0)); // a goblin logging in out of the caves is human again
     h.quest.setStage(p, 34);
     p.attrs.set('quest.land_of_the_goblins.bits', (1 << 6) | (1 << 7));
     h.login(p);
@@ -674,6 +682,7 @@ test('LOTG temple staircase 43261 lets named goblins down and turns humans away'
 test('LOTG guard pass restores scoped clipping on walk cancel and logout', () => {
   const h = harness('LandOfTheGoblins');
   const p = player();
+  p.moveTo(new core.Location(3744, 4320, 0));
   h.quest.setStage(p, 34);
   h.login(p);
   p.getEquipment = () => ({ get: () => ({ getId: () => I.WHITE_GOBLIN_MAIL }) });
@@ -695,6 +704,7 @@ test('LOTG guard pass restores scoped clipping on walk cancel and logout', () =>
 test('LOTG Bighead unlocks keys and the six keys open the crypt', () => {
   const h = harness('LandOfTheGoblins');
   const p = player();
+  p.moveTo(new core.Location(3744, 4320, 0));
   h.quest.setStage(p, 24);
   h.action(p, N.ZANIK_21, 'Z18uaI');
   assert.equal(h.quest.getStage(p), 28);
@@ -1136,7 +1146,7 @@ test('POG machine, creature and Longramble route uses the real stage values', ()
   assert.equal(h.quest.getStage(p), 28);
 });
 
-test('POG tree, sewer, birds and final cutscene complete at 50', () => {
+test('POG tree, sewer, birds and Hazelmere\'s last words complete at 50', () => {
   const h = harness('PathOfGlouphrie');
   const p = player();
   p.items.set(I.CRYSTAL_CHIME, 1);
@@ -1151,6 +1161,8 @@ test('POG tree, sewer, birds and final cutscene complete at 50', () => {
   (h.hooks.onObjectInteraction ?? []).forEach((fn) => fn({ player: p, objectId: tree, location: { x: 2339, y: 3111, z: 0 } }));
   assert.equal(h.quest.getStage(p), 36);
   useChime();
+  assert.equal(h.quest.getStage(p), 36, 'the quest waits for the tree to heal');
+  h.tick(24);
   assert.equal(h.quest.getStage(p), 38, 'the chime heals the tree through its transcript');
   assert.equal(p.manager.isActive(), true, 'chime on the spirit tree starts its transcript');
   h.action(p, N.HAZELMERE, 'QJ5K9p');
@@ -1177,13 +1189,7 @@ test('POG tree, sewer, birds and final cutscene complete at 50', () => {
     (h.hooks.onNpcDeath ?? []).forEach((fn) => fn({ npc, killer: p }));
   }
   assert.equal(h.quest.getStage(p), 46);
-  (h.hooks.onObjectInteraction ?? []).forEach((fn) => fn({ player: p, objectId: core.ObjectIdentifiers.HEAVY_DOOR_10, location: { x: 1521, y: 4319, z: 1 } }));
-  assert.equal(h.quest.getStage(p), 46);
-  assert.ok(p.log.some((row) => row[0] === 'sendCameraMoveTo' && row[1] === 1392 && row[2] === 4381 && row[3] === 420), 'final cutscene camera');
-  h.action(p, N.HAZELMERE, '5N6PuB');
-  assert.equal(h.quest.getStage(p), 48);
-  assert.deepEqual([p.getLocation().getX(), p.getLocation().getY(), p.getLocation().getZ()], [2678, 3086, 1], 'final action arrives at Hazelmere');
-  assert.ok(p.log.some((row) => row[0] === 'sendCameraReset'), 'final cutscene camera reset');
+  h.quest.setStage(p, 48); // the final scene: path-of-glouphrie-final-scene.test.cjs
   h.action(p, N.HAZELMERE, 'Lv5xyo');
   assert.equal(h.quest.getStage(p), 50);
   assert.equal(h.quest.isComplete(p), true);
@@ -1198,6 +1204,7 @@ test('POG tree, sewer, birds and final cutscene complete at 50', () => {
 test('LOTG relog restores goblin form and does not duplicate quest pickups', () => {
   const h = harness('LandOfTheGoblins');
   const p = player();
+  p.moveTo(new core.Location(3757, 4342, 0)); // in the temple, by the crate: a goblin is a goblin there after a relog
   h.quest.setStage(p, 20);
   p.attrs.set('quest.land_of_the_goblins.bits', (1 << 6) | (1 << 8) | (1 << 14) | (1 << 15));
   p.varbits.clear();
@@ -1411,26 +1418,6 @@ test('black mushrooms dispatch to LOTG only inside its cave and leave other plac
   h.object(p, 6311, 3495, 3088, 1, ['Pick']);
   assert.equal(p.items.get(I.BLACK_MUSHROOM), 1);
   assertPickBox(pick.take());
-});
-
-
-test('POG final cutscene logout clears camera, controls and pending timer work', () => {
-  const h = harness('PathOfGlouphrie');
-  const p = player();
-  h.quest.setStage(p, 46);
-  (h.hooks.onObjectInteraction ?? []).forEach((fn) => fn({ player: p, objectId: core.ObjectIdentifiers.HEAVY_DOOR_10, location: { x: 1521, y: 4319, z: 1 } }));
-  assert.ok(p.log.some((row) => row[0] === 'sendCameraMoveTo' && row[1] === 1392 && row[2] === 4381));
-  assert.equal(p.blocked, true);
-  for (const fn of h.hooks.onPlayerLogout ?? []) fn({ player: p });
-  assert.equal(p.blocked, false);
-  assert.ok(p.log.some((row) => row[0] === 'sendCameraReset'));
-  const before = p.log.length;
-  h.tick(12);
-  assert.equal(p.log.length, before, 'final cutscene timers stop on logout');
-  // Progress survives the relog and the scene can be started again.
-  h.quest.setStage(p, 46);
-  h.login(p);
-  assert.equal(h.quest.getStage(p), 46);
 });
 
 

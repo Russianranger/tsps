@@ -54,6 +54,10 @@ function areaClass() {
       return true;
     }
 
+    getMusicTrack() {
+      return require("./Chamber.Nex").songOf(this.instance?.fight);
+    }
+
     canAttack(attacker, target) {
       return require("./Chamber.Nex").canAttackIn(attacker, target);
     }
@@ -262,7 +266,6 @@ function bringIn(player, resolve) {
     instance.addPlayer(player);
     instance.area.enter(player);
     player.moveTo(instance.tile(chamber.entry));
-    player.getPacketSender().sendSong(Common.data.music.silence);
     instance.scheduleSpawn(Common.data.chamber.firstSpawnTicks);
   });
 }
@@ -360,9 +363,11 @@ function passPrivate({ player }) {
     return true;
   }
   const [startText, joinText, nothing] = texts.privateMenu;
+  // The menu comes first, then Ashuelot's check (rsprox 234/806 t43-t49).
+  const { ashuelotSpokenTo } = require("./Chamber.Nex");
   Common.api.sendMultiChatboxPrompt(player, "Select an option",
-    startText, () => start(player),
-    joinText, () => join(player),
+    startText, () => ashuelotSpokenTo(player) && start(player),
+    joinText, () => ashuelotSpokenTo(player) && join(player),
     nothing, () => player.getPacketSender().sendInterfaceRemoval());
   return true;
 }
