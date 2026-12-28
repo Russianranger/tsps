@@ -158,7 +158,7 @@ async function askForWebGpu(launcher) {
     await launcher.press("[role=radio][data-value=low]", "the choice of graphics", () => launcher.run("document.querySelector('[role=radio][data-value=low]').getAttribute('aria-checked') === 'true'"));
     const known = await launcher.run("Boolean(navigator.gpu)");
     assert.equal(await launcher.run("document.querySelector('[data-action=webgpu]').disabled"), !known, "only a web view that knows WebGPU can be asked for it");
-    if (known) await launcher.tap("[data-action=webgpu]");
+    if (known) await launcher.press("[data-action=webgpu]", "the switch for WebGPU", () => launcher.run("document.querySelector('[data-action=webgpu]').ariaChecked === 'true'"));
     else await launcher.run('window.tsps.request("save", { webgpu: true })');
     await sleep(1200);
     screenshot("launcher-webgpu");
@@ -276,14 +276,14 @@ async function main() {
     assert.deepEqual(trial.rows.map((row) => row.bots), [0, 25]);
 
     for (const tab of await launcher.run("window.tsps.tabs()")) {
-        await launcher.tap(`[data-tab=${tab}]`);
+        await launcher.press(`[data-tab=${tab}]`, "the tab", () => launcher.run(`document.querySelector("[data-tab=${tab}]").ariaSelected === "true"`));
         await sleep(1200);
         const listed = () => launcher.run("[...document.querySelectorAll('tbody tr')].map((row) => row.textContent.split(' ')[0])");
         if (tab === "bots") await until("the list of all bots", async () => (await listed()).length >= 70, 60_000);
         screenshot(`tab-${tab}`);
         if (tab === "bots") {
             // Without hunters: the choice is kept, the world hears of it, and those in a fight leave a minute later.
-            await launcher.tap("[data-action=hunters-less]");
+            await launcher.press("[data-action=hunters-less]", "a choice of no hunters", () => launcher.run("document.querySelector('[data-action=hunters-less]').ariaDisabled === 'true'"));
             await until("the hunters to leave", async () => { const names = await listed(); return names.length >= 45 && !names.includes("Hunter"); }, 150_000);
             say(`sent the hunters home: ${(await listed()).length} bots are left`);
         }

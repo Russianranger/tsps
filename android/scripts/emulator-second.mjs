@@ -3,7 +3,7 @@
  * the AYN Thor's lower one. The game has to show its side panels there, and touches there must leave the controller with it.
  */
 import assert from "node:assert/strict";
-import { Page, asApp, inFront, processOf, say, screenshot, shell, shellOr, sleep, until } from "./emulator.mjs";
+import { Page, inFront, processOf, say, screenshot, shell, shellOr, sleep, until } from "./emulator.mjs";
 import { playOnSecondScreen } from "./second-screen.mjs";
 
 const DISPLAY = "1240x1080/320";
@@ -30,7 +30,7 @@ export async function playOnTwoScreens(launcher, inTheGame) {
         (await Page.find(WINDOW, 30_000)).close();
         screenshot("second-screen-plugged-in");
         const before = processOf(":game");
-        asApp(`kill -9 ${before}`);
+        shell(`su 0 kill -9 ${before}`);
         await until("the end of the game", () => processOf(":game") !== before, 15_000, 300);
         await play();
         const game = await inTheGame();

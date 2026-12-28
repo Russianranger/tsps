@@ -8,6 +8,7 @@ import { APP, asApp, inFront, say, screenshot, shell, shellOr, sleep, until } fr
 
 export const NEW_NAME = "Sir Pixel";
 const DOWNLOADS = "/sdcard/Download";
+const FILE_PICKER = "Android's file picker";
 
 /** Touches something of another app, by the words on it or those that are read out for it. Says where that was. */
 async function touch(words, what, limitMs = 40_000) {
@@ -27,7 +28,6 @@ async function touch(words, what, limitMs = 40_000) {
  */
 async function pickBackup() {
     const file = /^TSPS-backup-.*\.zip/;
-    await until("Android's file picker", () => inFront("documentsui"), 20_000, 500);
     for (let tries = 1; ; tries++) {
         await touch(/^list view$/i, "the choice of a list", 6_000).then(() => sleep(1500), () => {}); // it may be one already
         const at = await touch(file, "Android's list of files", 12_000).catch(async () => {
@@ -68,7 +68,7 @@ export async function rename(launcher, name) {
 export async function backUp(launcher) {
     assert.deepEqual(files(), [], "there is no backup yet");
     await settings(launcher);
-    await launcher.tap("[data-action=backup]");
+    await launcher.press("[data-action=backup]", FILE_PICKER, () => inFront("documentsui"));
     await touch(/^save$/i, "Android's question where to put the backup");
     await noted(launcher, "Backup saved");
     const [file] = files();
@@ -82,13 +82,13 @@ export async function backUp(launcher) {
 export async function restore(launcher) {
     assert.deepEqual(await people(launcher), [], "nobody is left");
     await launcher.press("[data-action=restore]", "the choice of a backup", () => launcher.run("Boolean(document.querySelector('[data-action=choose]'))"));
-    await launcher.tap("[data-action=choose]");
+    await launcher.press("[data-action=choose]", FILE_PICKER, () => inFront("documentsui"));
     await pickBackup();
     await until("what is in the backup", () => launcher.run("Boolean(document.querySelector('[data-action=confirm]'))"), 30_000, 300);
     await sleep(800);
     screenshot("restore");
     assert.match(await launcher.run("document.querySelector('[data-modal]').innerText"), new RegExp(`1 character: ${NEW_NAME}`));
-    await launcher.tap("[data-action=confirm]");
+    await launcher.press("[data-action=confirm]", "the start of the restore", async () => !await launcher.run("Boolean(document.querySelector('[data-action=confirm]:enabled'))"));
     await noted(launcher, "The backup is in place");
     const found = await until("the characters", async () => { const all = await people(launcher); return all.length ? all : null; }, 15_000, 300);
     assert.deepEqual(found.map(({ login, name }) => [login, name]), [["Wayfarer", NEW_NAME]]);
