@@ -65,6 +65,9 @@ class GameActivity : PageActivity() {
                         return true
                     }
                 }
+                passing.webChromeClient = object : WebChromeClient() {
+                    override fun onCloseWindow(window: WebView) { window.post(window::destroy) }
+                }
                 (result.obj as WebView.WebViewTransport).webView = passing
                 result.sendToTarget()
                 return true
@@ -183,8 +186,13 @@ class GameActivity : PageActivity() {
     override fun onStart() {
         super.onStart()
         shown = true
-        second.inFront = true
         clock.postDelayed(::measure, MEASURE_EVERY_MS)
+    }
+
+    /** Not before: what has been chosen in the launcher meanwhile comes after the start (onNewIntent). */
+    override fun onResume() {
+        super.onResume()
+        second.inFront = true
     }
 
     override fun onStop() {

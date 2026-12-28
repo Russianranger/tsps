@@ -182,10 +182,11 @@ test("the second screen gets a window as soon as the page may open one, and neve
     waiting[0]();
     assert.deepEqual(said.splice(0), ["ready"]);
 
-    const windows = [null, window, "a window"];
+    const own = { close: () => said.push("closed by the page") };
+    const windows = [null, window, own];
     window.open = () => windows.shift();
     await second.onmessage({ data: "open" });
-    assert.deepEqual(shown, ["a window"]);
+    assert.deepEqual(shown, [own]);
     await second.onmessage({ data: JSON.stringify({ all: [{ username: "Miner 1", where: "Al Kharid mine", doing: "Mining", at: { x: 1 } }], mayTravel: true }) });
     assert.deepEqual(said.splice(0), ["bots", '[[{"name":"Miner 1","where":"Al Kharid mine","doing":"Mining"}],true]']);
     await second.onmessage({ data: "close" });
@@ -196,6 +197,12 @@ test("the second screen gets a window as soon as the page may open one, and neve
     await second.onmessage({ data: "close" });
     await opening;
     assert.deepEqual([shown, said], [[], []], "no longer wanted by then");
+    window.open = () => own;
+    const late = second.onmessage({ data: "open" });
+    await second.onmessage({ data: "close" });
+    await late;
+    assert.deepEqual([shown, said.splice(0)], [[], ["bots", "closed by the page"]], "nor by the time it is there");
+    window.open = () => window;
     await second.onmessage({ data: "open" });
     assert.deepEqual([shown, said], [[], ["failed"]], "a web view that never lets it");
 });

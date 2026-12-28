@@ -2,7 +2,7 @@
 export const STYLE = `
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 html, body, main { height: 100%; overflow: hidden; background: #211c16; color: #ff981f; touch-action: none; user-select: none; -webkit-user-select: none; }
-.second { position: relative; height: 100%; font: calc(var(--px) * 16) "OSRS Plain", "OSRS Small", sans-serif; }
+.second { position: relative; height: 100%; font: calc(var(--px) * 16) "OSRS Plain", sans-serif; }
 .second canvas { display: block; }
 .second [hidden] { display: none; }
 .second button { font: inherit; color: inherit; text-align: left; background: none; border: 0; }

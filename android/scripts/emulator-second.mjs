@@ -37,6 +37,7 @@ export async function playOnTwoScreens(launcher, inTheGame) {
         const second = await Page.find(WINDOW, 30_000);
         const ratio = await second.run("devicePixelRatio");
         assert.equal(await second.run("[innerWidth, innerHeight].map((side) => Math.round(side * devicePixelRatio)).join('x')"), DISPLAY.split("/")[0], "it has the whole display");
+        await until("the game's fonts", () => second.run("[...document.fonts].filter(({ status }) => status === 'loaded').length === 2"), 30_000, 500);
         const pixels = (at) => at.map((each) => Math.round(each * ratio)).join(" ");
         await playOnSecondScreen({
             run: (expression) => game.run(expression), until: (what, look, limitMs) => until(what, look, limitMs * 2, 400), say,

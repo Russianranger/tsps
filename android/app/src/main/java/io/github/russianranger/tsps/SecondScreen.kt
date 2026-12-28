@@ -14,7 +14,9 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowManager
+import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -95,6 +97,7 @@ class SecondScreen(private val activity: Activity, private val game: WebView, or
         if (shown != null && shown?.display?.displayId != display?.displayId) close()
         val page = player
         if (display == null || page == null) {
+            if (expected) page?.postMessage("close") // it may still be on its way
             expected = false
         } else if (shown == null && !expected) {
             expected = true
@@ -105,22 +108,29 @@ class SecondScreen(private val activity: Activity, private val game: WebView, or
     /** Puts the window that was expected on the second screen. False when it cannot be there after all. */
     fun take(result: Message): Boolean {
         expected = false
-        val display = find(activity) ?: return false
-        val panels = Panels(display)
-        try {
-            panels.show()
-        } catch (error: RuntimeException) { // makers have their own ideas about these screens, and the game goes on without
-            refused = true
-            tell("The second screen cannot be used: $error")
-            panels.page.discard()
+        val panels = find(activity)?.let(::panelsOn)
+        if (panels == null) {
+            player?.postMessage("close") // or it would try again
             return false
         }
         shown = panels
         (result.obj as WebView.WebViewTransport).webView = panels.page
         result.sendToTarget()
-        val size = size(display)
+        val size = size(panels.display)
         tell("[second screen] ${size.widthPixels}x${size.heightPixels}, density ${size.density}")
         return true
+    }
+
+    private fun panelsOn(display: Display): Panels? {
+        val panels = Panels(display)
+        return try {
+            panels.apply { show() }
+        } catch (error: RuntimeException) { // makers have their own ideas about these screens, and the game goes on without
+            refused = true
+            tell("The second screen cannot be used: $error")
+            panels.page.discard()
+            null
+        }
     }
 
     fun showBots(bots: JSONArray) {
@@ -148,6 +158,12 @@ class SecondScreen(private val activity: Activity, private val game: WebView, or
         override fun onCreate(savedInstanceState: Bundle?) {
             super.onCreate(savedInstanceState)
             page.setBackgroundColor(Color.BLACK)
+            page.webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                    if (message.messageLevel() >= ConsoleMessage.MessageLevel.WARNING) tell("[second screen] ${message.message().take(300)}")
+                    return true
+                }
+            }
             page.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
 

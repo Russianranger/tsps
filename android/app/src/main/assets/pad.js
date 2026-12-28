@@ -98,8 +98,9 @@
                     page = window.open("", "", "popup");
                 }
                 const made = await window.openSecondScreen(page, host);
-                if (mine === opened) handle = made;
-                else made.close(); // it was closed before it was there
+                if (mine === opened) return (handle = made);
+                made.close(); // it was closed before it was there
+                page.close();
             } else if (data === "close") {
                 opened++;
                 handle?.close();

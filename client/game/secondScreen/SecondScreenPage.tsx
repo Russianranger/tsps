@@ -244,16 +244,14 @@ function Person() {
     );
 }
 
-/** The fonts of the game's own page, whose window this is not. */
-function fontsOf(from: Document): string {
-    return [...from.styleSheets].flatMap((sheet) => {
-        try {
-            return [...sheet.cssRules].filter((rule) => rule.type === CSSRule.FONT_FACE_RULE)
-                .map(({ cssText }) => cssText.replace(/url\("?([^")]+)"?\)/g, (_, address) => `url("${new URL(address, sheet.href ?? from.baseURI)}")`));
-        } catch {
-            return []; // another host's
-        }
-    }).join("\n");
+/** The game's own fonts. They are given to the window as they are: not every web view lets it load them by itself. */
+const FONTS = { "OSRS Bold": new URL("../../media/RuneScape-Bold-12.ttf", import.meta.url), "OSRS Plain": new URL("../../media/RuneScape-Plain-12.ttf", import.meta.url) };
+
+function giveFonts({ document: paper, FontFace }: Window & typeof globalThis): void {
+    for (const [name, address] of Object.entries(FONTS)) {
+        void fetch(address).then((file) => file.arrayBuffer()).then((bytes) => new FontFace(name, bytes).load()).then((face) => paper.fonts.add(face))
+            .catch((error) => console.warn(`The second screen has no ${name}: ${error}`));
+    }
 }
 
 /** Puts the side panels, and who else is about, in `page`: the empty window of a second screen. */
@@ -261,7 +259,8 @@ export function showSecondScreen(client: OsrsClient, page: Window, host: SecondS
     const { document: paper } = page;
     paper.title = "Side panels";
     paper.head.innerHTML = `<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">`;
-    paper.head.append(Object.assign(paper.createElement("style"), { textContent: `${fontsOf(document)}\n${STYLE}` }));
+    paper.head.append(Object.assign(paper.createElement("style"), { textContent: STYLE }));
+    giveFonts(page as Window & typeof globalThis);
     const root = createRoot(paper.body.appendChild(paper.createElement("main")));
     let hear: SecondScreenHandle["others"] = () => {};
     root.render(<Page client={client} page={page} host={host} listen={(one) => { hear = one; }} />);
