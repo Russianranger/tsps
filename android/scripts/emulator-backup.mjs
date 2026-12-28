@@ -4,30 +4,42 @@
  * it back.
  */
 import assert from "node:assert/strict";
-import { APP, asApp, say, screenshot, shell, shellOr, sleep, until } from "./emulator.mjs";
+import { APP, asApp, inFront, say, screenshot, shell, shellOr, sleep, until } from "./emulator.mjs";
 
 export const NEW_NAME = "Sir Pixel";
 const DOWNLOADS = "/sdcard/Download";
 
-/**
- * Touches something of another app, by the words on it or those that are read out for it. A file's name can be half under
- * Android's own bar at the bottom, so the touch goes to the middle of what one can see of the whole card or button.
- */
+/** Touches something of another app, by the words on it or those that are read out for it. Says where that was. */
 async function touch(words, what, limitMs = 40_000) {
     const at = await until(what, () => {
         shellOr("uiautomator dump /sdcard/screen.xml");
-        const nodes = (shellOr("cat /sdcard/screen.xml").match(/<node [^>]*>/g) ?? []).map((node) => {
-            const [left, top, right, bottom] = /bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"/.exec(node).slice(1).map(Number);
-            return { node, left, top, right, bottom, area: (right - left) * (bottom - top) };
-        });
-        const named = nodes.find(({ node }) => ["text", "content-desc"].some((name) => words.test(new RegExp(` ${name}="([^"]*)"`).exec(node)?.[1] ?? "")));
-        if (!named) return null;
-        const around = nodes.filter((each) => / (clickable|focusable)="true"/.test(each.node) && each.left <= named.left && each.top <= named.top && each.right >= named.right && each.bottom >= named.bottom);
-        const { left, top, right, bottom } = around.sort((a, b) => a.area - b.area)[0] ?? named;
-        const seen = Math.min(bottom, Math.max(...nodes.map((each) => each.bottom)) * 0.93);
-        return { x: Math.round((left + right) / 2), y: Math.round((top + Math.max(top, seen)) / 2) };
+        const nodes = shellOr("cat /sdcard/screen.xml").match(/<node [^>]*>/g) ?? [];
+        const node = nodes.find((each) => ["text", "content-desc"].some((name) => words.test(new RegExp(` ${name}="([^"]*)"`).exec(each)?.[1] ?? "")));
+        return node && /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node).slice(1).map(Number);
     }, limitMs, 1000);
-    shell(`input tap ${at.x} ${at.y}`);
+    shell(`input tap ${Math.round((at[0] + at[2]) / 2)} ${Math.round((at[1] + at[3]) / 2)}`);
+    return at;
+}
+
+/**
+ * Chooses the backup in Android's file picker, which starts among the recent files, the downloads or where it was last. As
+ * a list, that is: as tiles a file's name can lie under the bar at the bottom, and a touch on its picture does nothing.
+ */
+async function pickBackup() {
+    const file = /^TSPS-backup-.*\.zip/;
+    await until("Android's file picker", () => inFront("documentsui"), 20_000, 500);
+    for (let tries = 1; ; tries++) {
+        await touch(/^list view$/i, "the choice of a list", 6_000).then(() => sleep(1500), () => {}); // it may be one already
+        const at = await touch(file, "Android's list of files", 12_000).catch(async () => {
+            await touch(/^show roots$/i, "Android's list of places");
+            await touch(/^downloads?$/i, "the downloads");
+            await sleep(1500);
+        });
+        const chosen = at && await until("the launcher", () => inFront("LauncherActivity"), 8_000, 500).catch(() => false);
+        if (chosen) return;
+        if (at) say(`touched the backup at ${at} in vain`);
+        if (tries === 5) throw new Error("The backup could not be chosen");
+    }
 }
 
 const settings = async (launcher) => {
@@ -71,12 +83,7 @@ export async function restore(launcher) {
     assert.deepEqual(await people(launcher), [], "nobody is left");
     await launcher.press("[data-action=restore]", "the choice of a backup", () => launcher.run("Boolean(document.querySelector('[data-action=choose]'))"));
     await launcher.tap("[data-action=choose]");
-    const file = /^TSPS-backup-.*\.zip/;
-    await touch(file, "Android's list of files", 15_000).catch(async () => {
-        await touch(/^show roots$/i, "Android's list of places");
-        await touch(/^downloads?$/i, "the downloads");
-        await touch(file, "the backup among the downloads");
-    });
+    await pickBackup();
     await until("what is in the backup", () => launcher.run("Boolean(document.querySelector('[data-action=confirm]'))"), 30_000, 300);
     await sleep(800);
     screenshot("restore");

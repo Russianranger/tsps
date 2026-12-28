@@ -9,7 +9,11 @@ export class DevTools {
     static async open(address) {
         const page = new this();
         page.socket = new WebSocket(address);
-        await new Promise((resolve, reject) => { page.socket.onopen = resolve; page.socket.onerror = () => reject(new Error("The page's developer tools refused")); });
+        await new Promise((resolve, reject) => {
+            const refused = () => reject(new Error("The page's developer tools refused"));
+            Object.assign(page.socket, { onopen: resolve, onerror: refused });
+            setTimeout(refused, 30_000).unref();
+        });
         page.socket.onmessage = ({ data }) => {
             const reply = JSON.parse(data);
             if (!reply.id) return page.onEvent(reply.method, reply.params);
