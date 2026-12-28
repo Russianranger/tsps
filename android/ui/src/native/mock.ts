@@ -1,9 +1,9 @@
 // A pretend device, so the interface can be built and looked at in a browser on a PC (npm run ui).
 // ?world=stopped|first|downloading|starting|running|stopping|failed  &bots=0..100 (of each kind)  &trial=running|done
-// &webgpu=no is a device whose web view has none, as that of the AYN Thor
+// &webgpu=no is a device whose web view has none, as that of the AYN Thor  &offer=file is a backup that has just been chosen
 
 import { defaultControls } from "../controls";
-import type { Bot, Command, Hello, NativePort, Population, Settings, Trial, TrialRow, World } from "./types";
+import type { Backup, Bot, Character, Command, Hello, NativePort, Population, Settings, Trial, TrialRow, World } from "./types";
 
 /** Name, place, script and what it fights: a monster, or another PKer. */
 const FOLK: Record<keyof Population, [name: string, x: number, y: number, script: string, foe?: string][]> = {
@@ -47,7 +47,15 @@ export function createMock(): NativePort {
     let folk: Population = { townsfolk: each, hunters: each, pkers: each };
     const total = () => folk.townsfolk + folk.hunters + folk.pkers;
     let bots = total();
-    let settings: Settings = { character: "Wayfarer", ownerPowers: true, tutorial: false, ...folk, xpRate: 1, heapMb: 2048, webgpu: false, controls: defaultControls };
+    let settings: Settings = { character: "Wayfarer", ownerPowers: true, tutorial: false, ...folk, xpRate: 1, heapMb: 2048, graphics: "auto", webgpu: false, controls: defaultControls };
+    const [HOUR, NOW] = [3_600_000, Date.now()];
+    const at = (hoursAgo: number) => new Date(NOW - hoursAgo * HOUR).toISOString();
+    let characters: Character[] = wanted === "first" ? [] : [
+        { login: "Wayfarer", name: "Wayfarer", level: 412, playedAt: at(0) }, { login: "Mossy", name: "Old Mossy", level: 96, playedAt: at(26) }, { login: "Third", name: "Bob the Bold", level: 33, playedAt: at(24 * 40) },
+    ];
+    const backup = (hoursAgo: number, more: Partial<Backup> = {}): Backup => ({ madeAt: NOW - hoursAgo * HOUR, version: "0.1.45", device: "AYN Thor", characters: characters.slice(0, 2), newer: false, ...more });
+    const copies = [backup(3, { reason: "update", file: "2" }), backup(80, { reason: "restore", file: "1" })];
+    let offer: Backup | null = query.has("offer") ? backup(30, { device: "AYN Odin3", characters: [{ login: "Hero", name: "Hero of Old", level: 1204 }] }) : null;
     let world: World = { state: "stopped" };
     let hasGameData = wanted !== "first" && wanted !== "downloading";
     let run = 0;
@@ -55,6 +63,8 @@ export function createMock(): NativePort {
     const tell = (message: unknown) => setTimeout(() => port.onmessage?.({ data: JSON.stringify(message) }), 0);
     const show = (patch: Partial<World>) => tell({ event: "world", data: (world = { ...world, ...patch }) });
     const log = (...lines: string[]) => tell({ event: "log", data: { fromStart: false, lines } });
+    const note = (text: string) => tell({ event: "note", data: { text, wrong: false } });
+    const suggest = (next: Backup | null) => tell({ event: "offer", data: (offer = next) });
     const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
     async function start() {
@@ -121,9 +131,28 @@ export function createMock(): NativePort {
                 version: "0.1.0", engine: { id: "18c3f0a9d2b47e61", commit: "cd426abb", cacheTarget: "osrs-243_2026-12-09", bytes: 204e6 }, hasGameData,
                 device: { model: "AYN Thor", android: "13", chip: "QCS8550", memoryMb: 11400, cores: 8 }, webView: "146.0.7680.31", webViewBits: 64,
             },
-            settings, world, lines: ["[Server] Offline world", "[Server] Loading plugins"],
+            settings, characters, offer, world, lines: ["[Server] Offline world", "[Server] Loading plugins"],
         }),
         save: (patch: Partial<Settings>) => (settings = { ...settings, ...patch }),
+        rename: ({ name }: { name: string }) => {
+            if (characters.some((each) => each.name === name)) throw new Error("Another character has that name");
+            characters = characters.map((each) => (each.login === settings.character ? { ...each, name } : each));
+            tell({ event: "characters", data: characters });
+            note(`Renamed to ${name}`);
+        },
+        create: ({ name }: { name: string }) => tell({ event: "settings", data: (settings = { ...settings, character: name }) }),
+        backup: () => note("Backup saved"),
+        copies: () => copies,
+        choose: ({ file }: { file?: string }) => suggest(copies.find((each) => each.file === file) ?? backup(30, { device: "AYN Odin3", characters: [{ login: "Hero", name: "Hero of Old", level: 1204 }] })),
+        decline: () => suggest(null),
+        restore: () => {
+            characters = offer!.characters;
+            settings = { ...settings, character: characters[0].login };
+            tell({ event: "settings", data: settings });
+            tell({ event: "characters", data: characters });
+            suggest(null);
+            note("The backup is in place");
+        },
         start: () => void start(),
         stop: () => { run++; show({ state: "stopping", phase: undefined }); setTimeout(() => show({ state: "stopped", metrics: undefined, bots: undefined }), 2500); },
         command,

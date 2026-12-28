@@ -103,7 +103,7 @@ class Hands {
     }
 
     async steer(x, y) {
-        for (let pushes = 0; pushes < 15; pushes++) {
+        for (const giveUp = Date.now() + 90_000; Date.now() < giveUp;) { // a push is only as exact as the emulator draws often
             const at = await this.mouse() ?? { x, y: y + 50 };
             const far = Math.hypot(x - at.x, y - at.y);
             if (far < 4) return;

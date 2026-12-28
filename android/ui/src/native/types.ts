@@ -112,15 +112,42 @@ export interface Controls {
     invertCamera: boolean;
 }
 
+/** How the game is drawn: one of its own presets, or `auto` to leave the choice to the game. */
+export type Graphics = "auto" | "low" | "medium" | "high";
+
 export interface Settings extends Population {
+    /** The `login` of whoever is played. */
     character: string;
     ownerPowers: boolean;
     tutorial: boolean;
     xpRate: number;
     heapMb: number;
+    graphics: Graphics;
     /** Whether the game is drawn with WebGPU. Otherwise it is WebGL, whatever the web view has. */
     webgpu: boolean;
     controls: Controls;
+}
+
+/** Somebody of the world who has been played. `login` is what he was made as and stays to the server; `name` is what he is called. */
+export interface Character {
+    login: string;
+    name: string;
+    /** All his skills' levels together. */
+    level?: number;
+    playedAt?: string;
+}
+
+/** What a backup says of itself (Backups.kt). */
+export interface Backup {
+    madeAt: number;
+    version: string;
+    device: string;
+    characters: Character[];
+    /** From a newer version of the app than this. */
+    newer: boolean;
+    /** Only the app's own copies have these: what each was made before, and what to ask for it by. */
+    reason?: "update" | "restore";
+    file?: string;
 }
 
 export interface About {
@@ -136,6 +163,9 @@ export interface About {
 export interface Hello {
     app: About;
     settings: Settings;
+    /** Null until the app has looked. */
+    characters: Character[] | null;
+    offer: Backup | null;
     world: World;
     lines: string[];
 }
@@ -150,6 +180,18 @@ export type Command =
 export interface Requests {
     hello: [args: void, result: Hello];
     save: [args: Partial<Settings>, result: Settings];
+    /** Gives the character that is played another name. */
+    rename: [args: { name: string }, result: null];
+    /** Plays a new character from now on. */
+    create: [args: { name: string }, result: null];
+    /** Makes a backup and asks where to put it. */
+    backup: [args: void, result: null];
+    /** The app's own copies of the world. */
+    copies: [args: void, result: Backup[]];
+    /** Opens one of those, or whatever file the person picks. It comes back as an `offer`, to `restore` or to `decline`. */
+    choose: [args: { file?: string }, result: null];
+    decline: [args: void, result: null];
+    restore: [args: void, result: null];
     start: [args: void, result: null];
     stop: [args: void, result: null];
     command: [args: Command, result: null];
@@ -163,6 +205,10 @@ export interface Requests {
 /** What the app says unasked. */
 export type News =
     | { event: "world"; data: World }
+    | { event: "settings"; data: Settings }
+    | { event: "characters"; data: Character[] }
+    | { event: "offer"; data: Backup | null }
+    | { event: "note"; data: { text: string; wrong: boolean } }
     | { event: "log"; data: { fromStart: boolean; lines: string[] } };
 
 /** The object Android puts on the page, or the pretend device of a PC browser (mock.ts). */

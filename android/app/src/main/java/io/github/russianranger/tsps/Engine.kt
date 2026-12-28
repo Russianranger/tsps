@@ -22,6 +22,10 @@ class Engine(private val context: Context) {
     val hasGameData: Boolean
         get() = File(worldFolder, "caches/${manifest.optString("cacheTarget")}/info.json").exists()
 
+    /** Whether a world's process still has the saves: one whose service Android has closed takes a moment to save and end. */
+    val inUse: Boolean
+        get() = runCatching { "tsps_node" in File("/proc/${File(worldFolder, "saves/${Characters.DATABASE}.pid").readText().trim()}/cmdline").readText() }.getOrDefault(false)
+
     /** The unpacked engine's folder, unpacking it first when this APK's is not there yet. */
     fun install(onProgress: (done: Long, total: Long) -> Unit): File {
         val folder = File(engines, manifest.getString("id"))
@@ -34,7 +38,7 @@ class Engine(private val context: Context) {
                 throw IOException("Unpacking the game needs ${total / MB} MB of free storage and ${partial.usableSpace / MB} MB is left")
             }
             onProgress(0, total)
-            unzip(context.assets.open("payload.zip"), partial) { onProgress(minOf(it, total), total) }
+            unzip(context.assets.open("payload.zip"), partial, onBytes = { onProgress(minOf(it, total), total) })
             deleteTree(folder)
             if (!partial.renameTo(folder)) throw IOException("The unpacked game could not be put in place")
         }

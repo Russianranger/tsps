@@ -24,7 +24,9 @@ const LOOKS = [
     ["bots", "world=running&screen=bots"], ["bots-none", "world=running&bots=0&screen=bots"], ["bots-many", "world=running&bots=75&screen=bots"], ["bots-stopped", "world=stopped&screen=bots"], ["trial-empty", "world=running&bots=25&screen=trial"],
     ["trial-running", "world=running&bots=50&screen=trial&trial=running"], ["trial-done", "world=running&bots=25&screen=trial&trial=done"],
     ["controls", "world=stopped&screen=controls"], ["controls-choosing", "world=stopped&screen=controls", '[data-button="l2"]'],
-    ["log", "world=running&screen=log"], ["settings", "world=stopped&screen=settings"], ["settings-old-webview", "world=running&webgpu=no&screen=settings"], ["licences", "world=stopped&screen=settings", '[data-action="licences"]'],
+    ["log", "world=running&screen=log"], ["settings", "world=stopped&screen=settings"], ["rename", "world=stopped&screen=settings", '[data-action="rename"]'],
+    ["characters", "world=stopped&screen=settings", '[data-action="characters"]'], ["restore", "world=stopped&screen=settings", '[data-action="restore"]'], ["offer", "world=running&screen=settings&offer=file"],
+    ["settings-old-webview", "world=running&webgpu=no&screen=settings"], ["licences", "world=stopped&screen=settings", '[data-action="licences"]'],
 ].filter(([name]) => !only || only.includes(name));
 
 const { base, browser, close } = await openLauncher();
@@ -46,6 +48,7 @@ for (const [size, [width, height, deviceScaleFactor]] of Object.entries(SIZES)) 
                 const dialog = each.closest("[data-modal]");
                 const scrolls = dialog ? dialog.querySelector(".scroll").contains(each) : each.closest(".scroll");
                 if (each.tagName === "H1" && box.height > parseFloat(getComputedStyle(each).fontSize) * 1.5) return true; // a title takes one line
+                if (each.matches(":focus-visible")) return false; // its gold corners stand outside it
                 return each.scrollWidth > each.clientWidth + 2 || box.right > innerWidth + 1 || box.left < -1 || (!scrolls && (box.bottom > innerHeight + 1 || box.top < -1));
             }).map((each) => `${each.tagName.toLowerCase()} "${each.textContent.slice(0, 40)}"`);
         });

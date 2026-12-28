@@ -9,7 +9,9 @@ import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
+import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 /**
  * Deletes a folder without following links. An installed engine links to the world's saves, so
@@ -31,14 +33,15 @@ fun deleteTree(folder: File) {
     })
 }
 
-/** Unpacks a zip into `target`, reporting the bytes written so far. */
-fun unzip(source: InputStream, target: File, onBytes: (Long) -> Unit) {
+/** Unpacks a zip into `target`, reporting the bytes written so far. Ends at the first file that `mayHold` says it cannot have. */
+fun unzip(source: InputStream, target: File, mayHold: (String) -> Boolean = { true }, onBytes: (Long) -> Unit = {}) {
     val root = target.canonicalFile
     val buffer = ByteArray(128 * 1024)
     var written = 0L
     ZipInputStream(source.buffered(buffer.size)).use { zip ->
         while (true) {
             val entry = zip.nextEntry ?: break
+            if (!mayHold(entry.name)) throw IOException("${entry.name} does not belong in it")
             val file = File(root, entry.name).canonicalFile
             if (!file.toPath().startsWith(root.toPath())) throw IOException("${entry.name} points outside its folder")
             if (entry.isDirectory) {
@@ -57,4 +60,29 @@ fun unzip(source: InputStream, target: File, onBytes: (Long) -> Unit) {
             onBytes(written)
         }
     }
+}
+
+/** Adds the files of `folder` to a zip, with `prefix` before their names. Links are left out. */
+fun ZipOutputStream.addTree(folder: File, prefix: String, keep: (String) -> Boolean = { true }) {
+    val files = folder.listFiles()?.sortedBy { it.name } ?: return
+    for (file in files) {
+        val name = "$prefix/${file.name}"
+        when {
+            Files.isSymbolicLink(file.toPath()) || !keep(file.name) -> Unit
+            file.isDirectory -> addTree(file, name, keep)
+            else -> {
+                putNextEntry(ZipEntry(name))
+                file.inputStream().use { it.copyTo(this) }
+                closeEntry()
+            }
+        }
+    }
+}
+
+/** Writes a file whole or not at all: whoever reads it meanwhile, or after a power cut, finds the old one. */
+fun writeWhole(file: File, write: (File) -> Unit) {
+    val partial = File(file.path + ".partial")
+    file.parentFile?.mkdirs()
+    write(partial)
+    if (!partial.renameTo(file)) throw IOException("${file.name} could not be put in place")
 }

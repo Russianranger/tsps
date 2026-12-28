@@ -70,3 +70,58 @@ test("the list says whom each bot fights", () => {
     ["Hunter 1", { name: "Cow", player: false }], ["Hunter 2", { name: "Pker 1", player: true }], ["Trader 1", null],
   ]);
 });
+
+/** The plugin on a server with one character in the world, whose names are kept as DisplayNames.ts keeps them. */
+function characters({ taken = [], saved = { saved: 1, failed: 0 } } = {}) {
+  const said = [];
+  const happened = [];
+  const hero = {
+    name: "Wayfarer", getDisplayName() { return this.name; }, setDisplayName(name) { this.name = name; }, sendMessage: (text) => said.push(text),
+  };
+  plugin.register({
+    core: {
+      ServerPerf: { beginTick() {}, endTick() {} },
+      World: { getPlayerByName: (login) => (login === "Wayfarer" ? hero : null), savePlayers: (reason) => { happened.push(`save ${reason}`); return saved; } },
+      DisplayNames: {
+        refusal: (login, name) => (taken.includes(name) ? "That name is not available." : null),
+        nameOf: (login) => login,
+        set: (login, name, now, holdMs) => happened.push(`${login} is ${name}, his old name held for ${holdMs} ms`),
+      },
+      Accounts: { flush: () => happened.push("accounts") },
+      GameConstants: { PLAYER_PERSISTENCE: { flush: async () => { happened.push("on disk"); } } },
+    },
+    onServerStartup() {},
+    emitCustomEvent: (event, { player, previous, name }) => happened.push(`${event}: ${player === hero ? "hero" : "?"} ${previous} ${name}`),
+  });
+  return { host: globalThis[Symbol.for("tsps.android.host")], hero, said, happened };
+}
+
+test("a character is renamed where everybody can see it, or while he is away", () => {
+  const { host, hero, said, happened } = characters({ taken: ["Pker 1"] });
+  assert.deepEqual(host.rename("Wayfarer", "Sir Pixel"), { login: "Wayfarer", name: "Sir Pixel" });
+  assert.equal(hero.name, "Sir Pixel");
+  assert.deepEqual(said, ["Your display name is now Sir Pixel."]);
+  assert.deepEqual(happened.splice(0), ["Wayfarer is Sir Pixel, his old name held for 0 ms", "display-names:changed: hero Wayfarer Sir Pixel"]);
+  assert.deepEqual(host.rename("Old Hero", "Bob"), { login: "Old Hero", name: "Bob" });
+  assert.deepEqual(happened.splice(0), ["Old Hero is Bob, his old name held for 0 ms"]);
+  assert.throws(() => host.rename("Wayfarer", "Pker 1"), /not available/);
+  assert.deepEqual(happened, []);
+});
+
+test("saving ends when everything is on disk, and fails when somebody could not be saved", async () => {
+  const { host, happened } = characters();
+  await host.save();
+  assert.deepEqual(happened, ["save backup", "accounts", "on disk"]);
+  await assert.rejects(characters({ saved: { saved: 0, failed: 1 } }).host.save(), /could not be saved/);
+});
+
+test("the server still has what renaming and saving need", () => {
+  const server = path.join(__dirname, "../../../server/src/main/typescript/elvarg");
+  const read = (file) => fs.readFileSync(path.join(server, file), "utf8");
+  const names = read("game/entity/impl/player/DisplayNames.ts");
+  assert.match(names, /public static refusal\(username: string, name: string, now/);
+  assert.match(names, /public static set\(username: string, name: string, now: number, holdMs: number\)/);
+  const core = read("plugins/PluginManager.ts");
+  for (const name of ["DisplayNames", "Accounts", "GameConstants", "World"]) assert.match(core, new RegExp(`^ +${name}: require`, "m"));
+  assert.match(fs.readFileSync(path.join(server, "../../../../plugins/commands/DisplayName.plugin.js"), "utf8"), /emitCustomEvent\("display-names:changed", \{ player, previous, name \}\)/);
+});

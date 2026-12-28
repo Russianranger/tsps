@@ -2,19 +2,20 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./kit/kit.css";
 import "./shell.css";
-import { Icon, Notes, complain, goBack, onBack } from "./kit";
+import { Icon, Notes, complain, goBack, onBack, say } from "./kit";
 import { enableControllerFocus } from "./kit/focus";
 import { appState, request, useApp } from "./native/bridge";
 import scimitar from "./pixel/scimitar.json";
 import { Sprite } from "./pixel/Sprite";
 import { TownView, pixelUnit, townFor } from "./pixel/TownView";
 import { screens } from "./screens";
+import { OfferedBackup } from "./screens/Backups";
 
 const HOME = screens[0].id;
 
 function Shell() {
     const [open, setOpen] = useState(() => new URLSearchParams(location.search).get("screen") ?? HOME);
-    const { ready, world, app } = useApp();
+    const { ready, world, app, note, offer } = useApp();
     const entry = screens.find((each) => each.id === open) ?? screens[0];
     const Screen = entry.screen;
 
@@ -25,6 +26,7 @@ function Shell() {
     useEffect(() => (entry.id === HOME ? undefined : onBack(() => setOpen(HOME))), [entry.id]);
     // The world tells of a command that failed; say it once, wherever the person is.
     useEffect(() => { if (world.notice) complain(world.notice.message); }, [world.notice?.at]);
+    useEffect(() => { if (note) (note.wrong ? complain : say)(note.text); }, [note]);
 
     if (!ready) return null;
     return (
@@ -45,6 +47,7 @@ function Shell() {
                 </header>}
                 {entry.bare ? <Screen /> : <div className="page"><Screen /></div>}
             </main>
+            {offer && <OfferedBackup backup={offer} />}
             <Notes />
         </div>
     );
@@ -55,5 +58,5 @@ setPixel();
 window.addEventListener("resize", setPixel);
 enableControllerFocus();
 window.tspsBack = goBack;
-window.tsps = { request, world: () => appState().world, about: () => appState().app, lines: () => appState().lines, get ready() { return appState().ready; } };
+window.tsps = { request, world: () => appState().world, about: () => appState().app, lines: () => appState().lines, characters: () => appState().characters, note: () => appState().note?.text, get ready() { return appState().ready; } };
 createRoot(document.getElementById("app")!).render(<Shell />);

@@ -163,9 +163,9 @@ h2 { font-weight: 600; font-size: 20px; line-height: 1.2; }
     appearance: none;
     border: 0;
     border-radius: 0;
-    min-width: 56px;
+    min-width: 50px;
     min-height: 44px;
-    padding: 6px 14px 8px;
+    padding: 6px 10px 8px;
     color: var(--bone);
     font: 500 18px/1.1 "Grenze", serif;
     font-variant-numeric: tabular-nums lining-nums;
@@ -220,6 +220,30 @@ h2 { font-weight: 600; font-size: 20px; line-height: 1.2; }
 
 .stepper button[aria-disabled="true"] { --face: #22313f; --high: #2b3b4a; --low: #1b2833; color: #65727c; cursor: default; }
 .stepper button:active:not([aria-disabled="true"]) { --high: var(--face); }
+
+.picks { display: grid; gap: 4px; }
+
+.pick {
+    appearance: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 14px;
+    min-height: 46px;
+    padding: 9px 16px 11px;
+    border: 0;
+    border-radius: 0;
+    color: var(--bone);
+    font: 400 17px/1.2 "Grenze", serif;
+    font-variant-numeric: lining-nums;
+    text-align: left;
+    cursor: pointer;
+}
+
+.pick b { font-size: 20px; font-weight: 600; }
+.pick span { color: var(--ash); }
+.pick[aria-checked="true"] { --face: var(--bone); --high: #fffaf0; --low: #b9ad93; color: #1a2430; }
+.pick[aria-checked="true"] span { color: #4a5157; }
 
 /* ---- a controller's buttons ---- */
 

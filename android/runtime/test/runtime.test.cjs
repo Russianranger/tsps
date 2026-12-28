@@ -12,6 +12,7 @@ const { test } = require("node:test");
 const { ensureCache } = require("../lib/cache.cjs");
 const { parseEvent, PREFIX } = require("../lib/protocol.cjs");
 const { prepareWorld, writeCacheManifest, keepWorldSettings, worldSettings, rotateLogs, LOG_LIMIT_BYTES } = require("../lib/prepare.cjs");
+const { copyWorld } = require("../lib/copy.cjs");
 const { runTrial, verdictOf } = require("../lib/trial.cjs");
 
 const TARGET = "osrs-243_2026-12-09";
@@ -40,7 +41,7 @@ test("a world outlives its engine: saves, logs and panel settings carry over an 
 
   const second = prepareWorld({ engineDir: engine(root, "engine-2"), dataDir, worldName: "Gielinor", xpRate: 10, tutorial: false });
   assert.equal(fs.readFileSync(path.join(second.serverDir, "data", "saves", "players.sqlite"), "utf8"), "hero");
-  const settings = JSON.parse(fs.readFileSync(second.engineSettingsFile, "utf8"));
+  const { pluginConfig: _, ...settings } = JSON.parse(fs.readFileSync(second.engineSettingsFile, "utf8"));
   assert.deepEqual(settings, { name: "Gielinor", experienceMultiplier: 10, plugins: { PvpMode: true, TutorialIsland: false } });
   // Starting the same engine again keeps the links as they are.
   prepareWorld({ engineDir: path.join(root, "engine-2"), dataDir, worldName: "Gielinor" });
@@ -58,9 +59,40 @@ test("existing saves are never replaced by an engine's seed files", (t) => {
 });
 
 test("the tutorial switch only touches its own plugin", () => {
-  assert.deepEqual(worldSettings({ plugins: { TutorialIsland: false, A: true } }, { tutorial: true }), { plugins: { A: true } });
-  assert.deepEqual(worldSettings(null, { tutorial: false }), { plugins: { TutorialIsland: false } });
-  assert.deepEqual(worldSettings({ experienceMultiplier: 3 }, { xpRate: null }), { experienceMultiplier: 3 });
+  const made = (saved, config) => { const { pluginConfig: _, ...settings } = worldSettings(saved, config); return settings; };
+  assert.deepEqual(made({ plugins: { TutorialIsland: false, A: true } }, { tutorial: true }), { plugins: { A: true } });
+  assert.deepEqual(made(null, { tutorial: false }), { plugins: { TutorialIsland: false } });
+  assert.deepEqual(made({ experienceMultiplier: 3 }, { xpRate: null }), { experienceMultiplier: 3 });
+});
+
+test("a name can be changed at any time, unless the world panel says otherwise", () => {
+  assert.deepEqual(worldSettings(null, {}).pluginConfig, { "DisplayName:cooldownDays": 0, "DisplayName:holdDays": 0 });
+  assert.deepEqual(worldSettings({ pluginConfig: { "DisplayName:cooldownDays": 28, other: 1 } }, {}).pluginConfig, { "DisplayName:cooldownDays": 28, "DisplayName:holdDays": 0, other: 1 });
+  const plugin = fs.readFileSync(path.join(__dirname, "../../../server/plugins/commands/DisplayName.plugin.js"), "utf8");
+  for (const name of ["DisplayName:cooldownDays", "DisplayName:holdDays"]) assert.ok(plugin.includes(`"${name}": {`), `the server still knows ${name}`);
+});
+
+test("the copy of a running world has all that is in its database, and stands on its own", (t) => {
+  const { DatabaseSync } = require("node:sqlite");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tsps-it's a copy-"));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  const world = prepareWorld({ engineDir: engine(root, "engine"), dataDir: path.join(root, "world") });
+  const database = new DatabaseSync(path.join(world.savesDir, "players.sqlite"));
+  t.after(() => database.close());
+  // As the server has it: with a journal beside the database, which nobody has yet written into it.
+  database.exec("PRAGMA journal_mode = WAL; CREATE TABLE player_saves (username TEXT PRIMARY KEY, save_json TEXT NOT NULL); INSERT INTO player_saves VALUES ('hero', '{}')");
+  assert.ok(fs.statSync(path.join(world.savesDir, "players.sqlite-wal")).size > 0);
+  fs.mkdirSync(path.join(world.savesDir, "recovery"));
+  for (const [name, text] of [["display-names.json", "{}"], ["recovery/hero.json", "1"], ["clans.json.tmp", "half"], ["players.sqlite.pid", "1"]]) fs.writeFileSync(path.join(world.savesDir, name), text);
+  const files = (folder) => fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => path.relative(folder, path.join(entry.parentPath, entry.name))).sort();
+  for (const round of ["the first", "the next, over it"]) {
+    const copy = copyWorld(world);
+    assert.deepEqual(files(copy), ["config/world.local.json", "saves/Bans.txt", "saves/display-names.json", "saves/players.sqlite", "saves/recovery/hero.json"], round);
+    const copied = new DatabaseSync(path.join(copy, "saves", "players.sqlite"), { readOnly: true });
+    assert.deepEqual(copied.prepare("SELECT username FROM player_saves").all().map((row) => row.username), ["hero"]);
+    copied.close();
+  }
+  database.exec("INSERT INTO player_saves VALUES ('villain', '{}')"); // the world goes on
 });
 
 test("caches.json is only written for a cache that is on disk", (t) => {

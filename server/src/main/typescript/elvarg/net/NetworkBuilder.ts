@@ -2212,7 +2212,8 @@ export class ClientConnection {
     this.send(
       encodeHandshake(
         player.getIndex(),
-        player.getUsername(),
+        // The name of the chat line, until the player's own appearance arrives and something draws it again.
+        player.getDisplayName(),
         PlayerRights.hasAdminRights(player),
         this.getPlayerAppearance(player),
         player.getChatIcons(),
@@ -2224,7 +2225,7 @@ export class ClientConnection {
     // stores; the client maps the standard mounts onto the chosen layout.
     // Mobile clients resolve to the stock mobile toplevel (601) instead.
     const layoutRoot = resolveGameframeRoot(player);
-    for (const packet of encodeGameframeBootstrap(player.getUsername(), layoutRoot, player.getAttribute(XPDROPS_ENABLED_ATTRIBUTE) === true, GameConstants.WORLD_TYPE.label, !dataOrbsHidden(player), World.getProcessCycle())) this.send(packet);
+    for (const packet of encodeGameframeBootstrap(player.getDisplayName(), layoutRoot, player.getAttribute(XPDROPS_ENABLED_ATTRIBUTE) === true, GameConstants.WORLD_TYPE.label, !dataOrbsHidden(player), World.getProcessCycle())) this.send(packet);
     player.getPacketSender()
       // Publish the saved spellbook before the remaining login state.
       .sendTabInterface(6, player.getSpellbook().getInterfaceId())

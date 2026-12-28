@@ -1,7 +1,7 @@
 "use strict";
 
-// The app's eyes and hands inside the game server: tick times, memory and who is online, and how
-// many bots of each kind the world has. It is added to the server's plugins only in the Android payload
+// The app's eyes and hands inside the game server: tick times, memory and who is online, how many
+// bots of each kind the world has, and the names and saves of its characters. It is added to the server's plugins only in the Android payload
 // (android/scripts/build-payload.mjs); host.cjs finds it through the global below.
 //
 // It decides nothing about bots: each kind is a shipped plan (plugins/bots/plans), and it asks
@@ -150,6 +150,36 @@ async function setPopulation(counts) {
   return busy;
 }
 
+/**
+ * Gives a character another name to go by, from the next tick on when he is in the world. What he was made as stays what the
+ * server knows him by (docs/display-names.md), so he keeps all he has. Unlike ::displayname this asks for no wait and no PIN:
+ * it comes from the owner of the world.
+ */
+function rename(login, name) {
+  const { DisplayNames, World } = api.core;
+  const now = Date.now();
+  const refusal = DisplayNames.refusal(login, name, now);
+  if (refusal) throw new Error(refusal);
+  const player = World.getPlayerByName(login);
+  const previous = player?.getDisplayName() ?? DisplayNames.nameOf(login);
+  DisplayNames.set(login, name, now, 0);
+  if (player) {
+    player.setDisplayName(name);
+    player.sendMessage(`Your display name is now ${name}.`);
+    api.emitCustomEvent("display-names:changed", { player, previous, name });
+  }
+  return { login, name };
+}
+
+/** Writes everybody's progress to disk, as a stop does. */
+async function save() {
+  const { World, GameConstants, Accounts } = api.core;
+  const { failed } = World.savePlayers("backup");
+  if (failed) throw new Error("A character could not be saved");
+  Accounts.flush();
+  await GameConstants.PLAYER_PERSISTENCE.flush();
+}
+
 function start() {
   const plans = control("plans");
   for (const kind of KINDS) {
@@ -163,12 +193,12 @@ function start() {
 function install(pluginApi) {
   api = pluginApi;
   watchTicks(api.core.ServerPerf);
-  globalThis[HOST] = { stats, bots, population, mixOf, setPopulation };
+  globalThis[HOST] = { stats, bots, population, mixOf, setPopulation, rename, save };
 }
 
 module.exports = {
   name: "AndroidHost",
-  description: "Reports tick time, memory and bots to the Android app, and sets how many bots of each kind the offline world has.",
+  description: "Reports tick time, memory and bots to the Android app, sets how many bots of each kind the offline world has, and renames and saves its characters.",
   register(pluginApi) {
     install(pluginApi);
     pluginApi.onServerStartup(start);

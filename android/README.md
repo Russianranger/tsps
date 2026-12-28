@@ -6,7 +6,8 @@ the first start. It is built to answer one question first: how many bots does a 
 Everything lives in `android/`. Outside it the app adds [`android.yml`](../.github/workflows/android.yml) and its bots'
 plans and scripts in [`server/plugins/bots`](../server/plugins/bots) with their tests. Of the server it changes a few lines
 only, so merging upstream stays easy: two tables that kept every bot who left in memory (`SkillingTimer.js`,
-`Wilderness.plugin.js`), and the search for a player by name, which every bot does hundreds of times a tick (`World.ts`).
+`Wilderness.plugin.js`), the search for a player by name, which every bot does hundreds of times a tick (`World.ts`), and the
+name a client gets at login, which is now the one the character goes by (`NetworkBuilder.ts`).
 The world is that of [RSPSApp/tsps](https://github.com/RSPSApp/tsps) as of 2026-12-25 (`a9932e7d`).
 
 ## Get the app
@@ -67,6 +68,39 @@ on the world map. The server also spares a developer: hits show on him and take 
 dies. `AndroidOwner.plugin.js` has him hurt and die like anyone, until he types `::mortal` or logs in again, and takes
 the rank back once the switch is off.
 
+## Names and characters
+
+A character is known to the server by the name it was made with, and shows another once it has been given one: the server's
+own [display names](../docs/display-names.md), in `saves/display-names.json`. *Rename* in Settings gives it one, and nothing
+else changes. A running world does that itself (`rename` in `runtime/host.cjs`), and everybody sees it at once. With the world
+stopped, `Characters.kt` writes the file by the same rules. OSRS lets a name change once in 28 days and keeps the old one from
+others for 35; here both are 0 (`runtime/lib/prepare.cjs`), for `::displayname` in the game too, unless the world panel says
+otherwise.
+
+*Characters* lists everybody who has been saved, from a copy of the server's database, and starts new ones. All of them have
+the same password, a random one that the launcher keeps. `AndroidNameWindow.plugin.js` moves the game's own window to change a
+name to where a small screen shows all of it.
+
+## Backups
+
+*Save a backup* in Settings makes one zip file, about 100 KB to begin with, and hands it to Android's file picker. In it are the
+world's `saves` and `config` and, first of all, `backup.json`: the launcher's settings with the characters' password, and what
+the launcher shows of a backup before it restores one. The game's data (215 MB) is not in it, and neither is what the client
+keeps for itself, such as its plugins' settings.
+
+- **A running world** makes the copy itself (`runtime/lib/copy.cjs`): it saves everybody, then copies the files, the database
+  with SQLite's `VACUUM INTO`. Copied as a file it would be nearly empty, for the server leaves what it writes in the journal
+  beside it.
+- **A restore** puts the whole of it in the place of the world, which has to be stopped. On another model of device the
+  settings for memory and graphics stay as they are there.
+- **By itself** the app keeps a copy of the world before another version of the app first starts it, and before a restore: the
+  last five, in `files/backups`. *Restore* lists them. They go with the app when it is uninstalled.
+
+`Backups.kt` does all of it but the asking, which is in `LauncherActivity.kt`.
+
+The server has a history of its own for each character: every save of the last day, one an hour for a week and one a day for a
+month. With Owner powers `::rollback Wayfarer 2h` goes back to one ([player saves](../docs/player-saves.md)).
+
 ## The interface
 
 `npm ci --prefix android`, then `npm run ui --prefix android` opens the launcher at http://localhost:5180 with a
@@ -74,12 +108,12 @@ pretend device, so it can be worked on in a browser. `?world=running&bots=50`, `
 `&screen=trial&trial=done` jump straight to a state (`ui/src/native/mock.ts`).
 
 - **A new screen** is a component in `ui/src/screens/` and one line in `screens/index.ts`.
-- **The kit** (`ui/src/kit`): `Button`, `Panel`, `Choice`, `Toggle`, `TextField`, `Meter`, `Table`, `RawText`, `Dialog`,
-  and `say`/`complain` for short notes. Surfaces, colours and the pixel size are variables at the top of `kit.css`.
+- **The kit** (`ui/src/kit`): `Button`, `Panel`, `Choice`, `Toggle`, `Pick`, `Meter`, `Table`, `RawText`, `Dialog`, `Ask` for
+  a line of text, and `say`/`complain` for short notes. Surfaces, colours and the pixel size are variables at the top of `kit.css`.
   Every control can be reached with a D-pad, and the shoulder buttons turn the tabs.
 - **Colour means something**: green is the way forward (one button a screen), gold is where you are, red warns.
-- **Something new from Android** is a case in `LauncherActivity.answer` and a line in `Requests` (`native/types.ts`);
-  a screen then calls `request("name", ...)`.
+- **Something new from Android** is a case in `LauncherActivity.answer`, or in `answerSlowly` when it reads or writes files,
+  and a line in `Requests` (`native/types.ts`); a screen then calls `request("name", ...)`.
 - **The town** (`ui/src/pixel/town.ts`) is the world's status: mist until the game data is there, night while stopped,
   dawn while starting, day with one figure a bot, dusk while saving, a storm after a failure. The windmill labours when
   ticks get long.
@@ -121,7 +155,15 @@ The client's bzip2 names 2 GB and runs twice, which left the game too little: it
 `scripts/wasm-memory.mjs` lowers that to 64 MB in `client/node_modules` before the client is built, and
 `build-payload.mjs` refuses a client with a module that names more. `scripts/client-32bit-test.mjs` plays in such a page.
 
-## WebGL and WebGPU
+## Graphics
+
+The client has four presets, in its Performance plugin (the wrench in the game): Auto, Low, Medium and High. On a handheld Auto
+means 30 frames a second, a scene at half the screen's resolution and a view of 12 tiles; Medium 60 frames, nearly the whole
+resolution and 20 tiles; High as many frames as the screen shows and 25 tiles. *Graphics* in Settings passes the choice on in
+the game's address, and `pad.js` puts it where the client keeps its own, before the client starts or while it runs. Auto leaves
+whatever has been chosen in the game.
+
+### WebGL and WebGPU
 
 The client can draw the game either way, and left to itself it takes WebGPU wherever a web view has it: from version 121 on,
 with [Android 12 and a Qualcomm or ARM graphics chip](https://developer.chrome.com/blog/new-in-webgpu-121). That is the newer
@@ -180,11 +222,14 @@ file by its checksum.
 1. Unit tests of the runtime, the app and the interface, and pictures of every launcher screen (`launcher-shots`).
 2. The server's own rules for bot scripts and plans, and the full world on a PC: boot, 0 to 150 bots, whether hunters and
    PKers find their fights, saving, a second start (`world-results`).
-3. The real client signing in with every other host out of reach, a fight to the death, a PKer attacking in the Wilderness,
-   the world drawn with WebGL and with WebGPU in a browser that has both, and a start without Owner powers (`client-shots`); then a round of ten towns in a 32-bit Chromium 109 with as much of its room taken as Android takes
-   (`client-shots-32bit`).
+3. The real client signing in with every other host out of reach, a new name while it plays, a fight to the death, a PKer
+   attacking in the Wilderness, the world drawn with WebGL and with WebGPU in a browser that has both, and a start of that
+   world's backup in another place, without Owner powers (`client-shots`); then a round of ten towns in a 32-bit Chromium 109
+   with as much of its room taken as Android takes (`client-shots-32bit`).
 4. The APK on Android 13 and 15 emulators: update from the test key, start, play by touch and with virtual controllers of
-   three makes, a crash of the page, the switch for WebGPU, trial, stop, swipe away (`emulator-shots-13` and `-15`).
+   three makes, a crash of the page, a new name, the switches for graphics, a backup through Android's file picker, trial,
+   stop, swipe away. Then the app is uninstalled and installed again, and the backup brings the world back
+   (`emulator-shots-13` and `-15`).
 
 ## Not there yet
 

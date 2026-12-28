@@ -64,6 +64,8 @@ function worldSettings(saved, config) {
     const { TutorialIsland: _shippedChoice, ...plugins } = settings.plugins;
     settings.plugins = plugins;
   }
+  // Whoever has a world to himself may change his name whenever he likes. OSRS has him wait for 28 days, and keeps the old name from others for 35.
+  settings.pluginConfig = { "DisplayName:cooldownDays": 0, "DisplayName:holdDays": 0, ...(settings.pluginConfig ?? {}) };
   return settings;
 }
 
@@ -74,6 +76,7 @@ function prepareWorld(config) {
     savesDir: path.join(config.dataDir, "saves"),
     cachesDir: path.join(config.dataDir, "caches"),
     logsDir: path.join(config.dataDir, "logs"),
+    copyDir: path.join(config.dataDir, "copy"),
     settingsFile: path.join(config.dataDir, "config", "world.local.json"),
     engineSettingsFile: path.join(serverDir, "data", "definitions", "world.local.json"),
     target: fs.readFileSync(path.join(serverDir, "target.txt"), "utf8").trim(),

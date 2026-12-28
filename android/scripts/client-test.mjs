@@ -2,9 +2,9 @@
 /**
  * Plays the packaged world with its real web client, in Chrome dressed as the app's WebView: loads the client from
  * the world's own file server, signs a new character in through the URL as the app does, and checks it is in the
- * world and saved, with no other host within reach: the game must work without internet. Then the character is hurt by
- * a monster and killed by a PKer in the Wilderness, sees the world drawn with WebGPU, and comes back to one without Owner
- * powers. Takes screenshots on the way.
+ * world and saved, with no other host within reach: the game must work without internet. Then the character is renamed as
+ * the launcher does it, hurt by a monster and killed by a PKer in the Wilderness, sees the world drawn with WebGPU, and comes
+ * back to a backup of that world, without Owner powers and with better graphics. Takes screenshots on the way.
  *
  *   node android/scripts/client-test.mjs --engine android/build/payload --data <folder> --shots <folder>
  */
@@ -24,6 +24,7 @@ const { KIT } = createRequire(import.meta.url)("../runtime/plugin/AndroidStarter
 /** The app's own part in the page (Camera.kt), with no stick to pass on. */
 const IN_PAGE = `globalThis.tspsPad = { postMessage() {} };\n${fs.readFileSync(new URL("../app/src/main/assets/pad.js", import.meta.url), "utf8")}`;
 const NAME = "Wayfarer";
+const NEW_NAME = "Sir Pixel";
 const LOGGED_IN = 30;
 const [WIDTH, HEIGHT] = [853, 480];
 /** Where scorpions walk that attack a new character on sight, in the mine of Al Kharid. */
@@ -38,7 +39,7 @@ const CHARACTER = `(() => {
     const { skillsMap, inventory, widgetManager, playerEcs, controlledPlayerServerId } = window.osrsClient;
     const me = playerEcs.getIndexForServerId(controlledPlayerServerId);
     return {
-        health: skillsMap.get(3)?.currentLevel, orb: widgetManager.getGroup(897)?.widgetsByUid.get((897 << 16) | 6)?.text,
+        name: playerEcs.getName(me), health: skillsMap.get(3)?.currentLevel, orb: widgetManager.getGroup(897)?.widgetsByUid.get((897 << 16) | 6)?.text,
         tile: [playerEcs.getX(me) >> 7, playerEcs.getY(me) >> 7].join(" "), pack: inventory.getSlots().filter((slot) => slot.itemId > 0).map((slot) => slot.quantity),
     };
 })()`;
@@ -88,8 +89,8 @@ const DRAWN = `(async () => {
     return { lit: pixels.filter((pixel) => pixel & 0xf0f0f0).length / pixels.length, colours: new Set(pixels).size, picture: paper.toDataURL("image/jpeg", 0.8).split(",")[1] };
 })()`;
 
-/** Starts the world, signs the character in as the app does, lets `play` do its part and stops the world again. */
-async function visit(name, config, play) {
+/** Starts the world in `data`, signs the character in as the app does, lets `play` do its part and stops the world again. */
+async function visit(name, data, config, play) {
     const lines = [];
     const world = startWorld({ engine, data, log: (line) => lines.push(line), config: { owner: NAME, tutorial: false, ...config } });
     let browser;
@@ -128,11 +129,11 @@ async function visit(name, config, play) {
             return client ? { game: client.gameState, message: client.loginState?.response1 ?? "", download: client.loginState?.downloadLabel ?? "" } : null;
         });
         const character = () => page.evaluate(CHARACTER);
-        /** Opens the game as the app does (LauncherActivity.play), to be drawn with "webgl" or "webgpu". */
-        const open = async (renderer) => {
+        /** Opens the game as the app does (LauncherActivity.play), to be drawn with "webgl" or "webgpu" and with one of the client's presets. */
+        const open = async (renderer, graphics = "auto") => {
             const started = Date.now();
             const before = console_.length;
-            await page.goto(`http://127.0.0.1:${ready.clientPort}/?username=${NAME}&password=correct-horse-9&renderer=${renderer}`, { waitUntil: "domcontentloaded" });
+            await page.goto(`http://127.0.0.1:${ready.clientPort}/?username=${NAME}&password=correct-horse-9&renderer=${renderer}&graphics=${graphics}`, { waitUntil: "domcontentloaded" });
             await until(state, (now) => now?.game >= 0, "The cache download", 180_000);
             await shoot(`${name}-1-loading-${renderer}`);
             await until(state, (now) => now?.game >= LOGGED_IN && now.game < 40, "The login", 240_000);
@@ -142,7 +143,7 @@ async function visit(name, config, play) {
         };
 
         try {
-            await open("webgl");
+            await open("webgl", config.graphics);
             assert.ok(await page.evaluate("navigator.gpu?.requestAdapter().then(Boolean)"), "with WebGPU there for the taking");
             await play({
                 page, world, shoot, character, open, said: () => console_,
@@ -153,7 +154,7 @@ async function visit(name, config, play) {
                 },
             });
         } finally {
-            await shoot(`${name}-9-last`).catch(() => {});
+            await shoot(`${name}-10-last`).catch(() => {});
             console.log(`Outside hosts asked for, in vain: ${[...outside].join(", ") || "none"}`);
             console.log(`Failed requests: ${[...new Set(failed)].slice(0, 12).join("\n  ") || "none"}`);
             const heard = [...new Set(console_)];
@@ -177,7 +178,13 @@ async function visit(name, config, play) {
     return JSON.parse(mine.json);
 }
 
-const owner = await visit("owner", { townsfolk: 25, hunters: 25, pkers: 25 }, async ({ page, world, shoot, character, open, said, until, say }) => {
+/** What the client's presets come to on a handheld: frames a second at most, and how far it draws. */
+const GRAPHICS = `(() => { const { renderer } = window.osrsClient; return [renderer.getEffectiveFpsLimit(), renderer.resolveEffectiveRenderDistanceTiles(renderer.stats?.frameCount ?? 0)]; })()`;
+/** The line of the chat box to type in, which begins with the player's name. */
+const CHAT_LINE = "window.osrsClient.widgetManager.getGroup(162).widgetsByUid.get((162 << 16) | 58).text";
+let copied = null;
+
+const owner = await visit("owner", data, { townsfolk: 25, hunters: 25, pkers: 25 }, async ({ page, world, shoot, character, open, said, until, say }) => {
     assert.deepEqual((await character()).pack, KIT.map(([, amount = 1]) => amount), "a new character has the basic equipment");
     await sleep(15_000);
     await shoot("owner-2-in-world");
@@ -189,12 +196,25 @@ const owner = await visit("owner", { townsfolk: 25, hunters: 25, pkers: 25 }, as
     assert.equal(metrics.players, 1, "the server sees one real player");
     console.log(`Server: ${metrics.players} player, ${metrics.bots} bots, tick avg ${metrics.tick.avg} p95 ${metrics.tick.p95} max ${metrics.tick.max} ms`);
 
+    assert.deepEqual(await page.evaluate(GRAPHICS), [30, 12], "left to itself, the client is careful with a handheld");
+    await page.evaluate("window.tspsGame.graphics('high')");
+    await sleep(1500);
+    assert.deepEqual(await page.evaluate(GRAPHICS), [240, 25], "graphics chosen in the launcher reach a game that is open");
+    await page.evaluate("window.tspsGame.graphics('auto')");
+
+    world.send({ cmd: "rename", login: NAME, name: NEW_NAME });
+    await until((now) => now?.name === NEW_NAME, "The new name", 20_000);
+    await say("What is my name");
+    await sleep(1500);
+    await shoot("owner-4-renamed");
+    console.log(`Renamed while he plays: the chat line says ${await page.evaluate(CHAT_LINE)}`);
+
     // What a hit shows is what it costs, and at 0 the character dies.
     await page.evaluate(NOTE_HITS);
     await say(`::tele ${SCORPIONS}`);
     await until((now) => now?.tile === SCORPIONS, "The owner's ::tele", 20_000);
     const hurt = await until((now) => now?.health < 10 && now.orb === String(now.health), "Losing health", 90_000);
-    await shoot("owner-4-hurt");
+    await shoot("owner-5-hurt");
     await say(`::tele ${PKERS}`);
     await until((now) => now?.tile === PKERS, "The way to the Wilderness", 20_000);
     let alive = true;
@@ -206,7 +226,7 @@ const owner = await visit("owner", { townsfolk: 25, hunters: 25, pkers: 25 }, as
             const { bots } = await world.waitFor((event) => event.type === "bots", 20_000, from);
             for (const bot of bots.filter(({ username, foe }) => foe?.name === NAME && !rivals.has(username))) {
                 rivals.set(bot.username, bot.script);
-                await shoot(`owner-5-attacked-${rivals.size}`);
+                await shoot(`owner-6-attacked-${rivals.size}`);
             }
         }
     })();
@@ -217,25 +237,41 @@ const owner = await visit("owner", { townsfolk: 25, hunters: 25, pkers: 25 }, as
     assert.ok(hits.reduce((sum, hit) => sum + hit, 0) >= 10, "the hits that were shown add up");
     assert.ok([...rivals.values()].includes("pk_trip"), "a PKer attacks who comes to the Wilderness");
     await sleep(1500);
-    await shoot("owner-6-dead");
+    await shoot("owner-7-dead");
     await until((now) => now?.health === 10 && now.pack.length === 3, "Coming back with the three things a death leaves", 30_000);
     await sleep(6000);
-    await shoot("owner-7-after-death");
+    await shoot("owner-8-after-death");
 
     // WebGPU switched on in the launcher with the game open: the app opens it anew and signs the character in again, as soon as
     // the world lets go of him: it keeps whoever leaves so soon after a fight for a while.
     await open("webgpu");
     await sleep(15_000);
     const { lit, colours, picture } = await page.evaluate(DRAWN);
-    fs.writeFileSync(path.join(shots, "owner-8-webgpu-world.jpg"), Buffer.from(picture, "base64"));
+    fs.writeFileSync(path.join(shots, "owner-9-webgpu-world.jpg"), Buffer.from(picture, "base64"));
     console.log(`Drawn with WebGPU: ${Math.round(lit * 100)}% of the world is lit, in ${colours} colours`);
     assert.ok(lit > 0.5 && colours > 500, "the world is there");
     assert.deepEqual(said().filter((line) => /^(error|pageerror).*webgpu/i.test(line)), [], "and WebGPU has nothing to complain about");
+
+    const from = world.events.length;
+    world.send({ cmd: "copy" });
+    copied = (await world.waitFor((event) => event.type === "copied" || event.type === "command-failed", 30_000, from)).folder;
+    assert.ok(copied, "a running world makes a copy of itself for a backup");
 });
 assert.equal(owner.rankId, 4, "the owner is a developer of the server");
 
-const plain = await visit("plain", { ownerPowers: false }, async ({ shoot }) => {
+// Another device, with nothing but the game's data and that backup (Backups.kt).
+const restored = path.join(data, "restored");
+fs.rmSync(restored, { recursive: true, force: true });
+fs.renameSync(copied, restored);
+fs.symlinkSync(path.join(data, "caches"), path.join(restored, "caches"));
+const plain = await visit("plain", restored, { ownerPowers: false, graphics: "medium" }, async ({ page, shoot, character }) => {
     await sleep(5000);
     await shoot("plain-2-in-world");
+    const { name, pack } = await character();
+    assert.equal(name, NEW_NAME);
+    assert.equal(pack.length, 3, "with what he had left");
+    assert.match(await page.evaluate(CHAT_LINE), new RegExp(NEW_NAME), "the chat line knows him by his new name from the start");
+    assert.deepEqual(await page.evaluate(GRAPHICS), [60, 20], "the launcher's graphics are there from the start");
+    console.log(`The backup of the running world was started in a new place: ${name} is there with his ${pack.length} things`);
 });
 assert.equal(plain.rankId, 0, "without Owner powers the character is a player like any other");

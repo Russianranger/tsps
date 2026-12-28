@@ -23,6 +23,24 @@
         client?.inputManager?.noteActivity?.();
     };
 
+    // The graphics chosen in the launcher ("low", "medium", "high"), or "auto" to leave them to the client. That keeps its own
+    // choice among the settings of its Performance plugin, which it reads as it starts and again when another tab changes them:
+    // ConfigManager.ts, ConfigProfiles.ts and PerformanceConfig.ts there. The mark says that the choice was made here, not in the game.
+    const [PRESETS, MARK] = [{ low: "Low", medium: "Medium", high: "High" }, "tsps.graphics"];
+    const graphics = (wanted) => {
+        const { active = "default" } = JSON.parse(localStorage.getItem("rl.profiles")) ?? {};
+        const key = `${active === "default" ? "rl.config." : `rl.profile.${active}.`}performance.mode`;
+        const preset = PRESETS[wanted];
+        if (!preset && !localStorage.getItem(MARK)) return;
+        const [oldValue, newValue] = [localStorage.getItem(key), preset ?? "Auto"];
+        if (preset) localStorage.setItem(MARK, wanted);
+        else localStorage.removeItem(MARK);
+        if (oldValue === newValue) return;
+        localStorage.setItem(key, newValue);
+        window.dispatchEvent(new StorageEvent("storage", { key, oldValue, newValue, storageArea: localStorage }));
+    };
+    try { graphics(new URLSearchParams(location.search).get("graphics")); } catch (error) { console.warn(`The graphics stay as they are: ${error}`); }
+
     // What a button can ask for that no key does in the mobile layout (controls.json, "game").
     const inGame = (act) => (...given) => {
         const client = window.osrsClient;
@@ -34,6 +52,8 @@
     // panes that takes (client/game/widgets/gameframePanes.ts), and where the client keeps which panel is open.
     const [MOBILE, FIRST_PANE, SWITCH_PANEL, MOBILE_PANES, OPEN_PANEL] = [601, 116, 914, 1745, 171];
     window.tspsGame = {
+        graphics,
+
         /** Opens a side panel by its number, or closes it when it is the open one, as its stone does. */
         panel: inGame((client, number) => {
             const { widgetManager, varManager, cs2Vm } = client;

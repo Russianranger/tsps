@@ -109,16 +109,18 @@ class GameActivity : PageActivity() {
         recreate()
     }
 
-    /** The game was open already and comes back, perhaps with other controls. To be drawn another way it has to be opened anew. */
+    /** The game was open already and comes back, perhaps with other controls or graphics. To be drawn another way it has to be opened anew. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val drawn = renderer()
+        val drawn = asked(RENDERER)
         setIntent(intent)
         useControls(intent)
-        if (renderer() != drawn) load()
+        if (asked(RENDERER) != drawn) load()
+        else page.evaluateJavascript("window.tspsGame?.graphics(${JSONObject.quote(asked(GRAPHICS))})", null)
     }
 
-    private fun renderer() = intent.data?.getQueryParameter(RENDERER)
+    /** What the launcher wants of the game, by its address. */
+    private fun asked(what: String) = intent.data?.getQueryParameter(what)
 
     private fun useControls(intent: Intent) {
         val controls = Controls(this)
@@ -189,6 +191,9 @@ class GameActivity : PageActivity() {
 
         /** What the client's address calls the way it draws: "webgl" or "webgpu". */
         const val RENDERER = "renderer"
+
+        /** What the app's own script (pad.js) reads there: the game's graphics preset, or "auto" to leave that to the game. */
+        const val GRAPHICS = "graphics"
         private const val ORIGIN = "http://127.0.0.1:43580"
         private const val MEASURE_EVERY_MS = 4_000L
         private const val TOLD_AT_MOST = 150

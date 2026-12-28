@@ -42,14 +42,14 @@ class FilesTest {
     @Test fun `unzips with progress`() {
         val target = folder.newFolder("target")
         var bytes = 0L
-        unzip(zip("a/b.txt" to "hello", "c.txt" to "you"), target) { bytes = it }
+        unzip(zip("a/b.txt" to "hello", "c.txt" to "you"), target, onBytes = { bytes = it })
         assertEquals("hello", File(target, "a/b.txt").readText())
         assertEquals(8, bytes)
     }
 
     @Test fun `refuses files that point outside`() {
         val target = folder.newFolder("safe")
-        assertThrows(IOException::class.java) { unzip(zip("../escape.txt" to "x"), target) {} }
+        assertThrows(IOException::class.java) { unzip(zip("../escape.txt" to "x"), target) }
         assertFalse(File(folder.root, "escape.txt").exists())
     }
 }

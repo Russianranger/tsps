@@ -28,6 +28,14 @@ class Settings(private val context: Context) {
         return write(settings)
     }
 
+    /** Takes over those of a backup, the password of its characters too. What suits another model of device stays there. */
+    fun restore(saved: JSONObject, sameModel: Boolean): JSONObject {
+        val settings = read()
+        for (key in saved.keys()) if ((key in EDITABLE && (sameModel || key !in OF_THE_DEVICE)) || key == "password") settings.put(key, saved.get(key))
+        settings.put("controls", controls.complete(settings.optJSONObject("controls")))
+        return write(settings)
+    }
+
     private fun write(settings: JSONObject): JSONObject {
         store.edit().putString("json", settings.toString()).apply()
         return settings
@@ -42,6 +50,7 @@ class Settings(private val context: Context) {
         .put("pkers", 25)
         .put("xpRate", 1)
         .put("heapMb", if (Device.memoryMb(context) >= 7_000) 2048 else 1536) // the world alone needs some 770, and each bot 5 or 6 more
+        .put("graphics", "auto")
         .put("webgpu", false)
 
     /** Settings of versions up to 0.1.32, which had one kind of bot and gave the world as much memory as that needed. */
@@ -51,7 +60,8 @@ class Settings(private val context: Context) {
     }
 
     companion object {
-        private val EDITABLE = setOf("character", "ownerPowers", "tutorial", "townsfolk", "hunters", "pkers", "xpRate", "heapMb", "webgpu", "controls")
+        private val EDITABLE = setOf("character", "ownerPowers", "tutorial", "townsfolk", "hunters", "pkers", "xpRate", "heapMb", "graphics", "webgpu", "controls")
+        private val OF_THE_DEVICE = setOf("heapMb", "graphics", "webgpu")
         private val NAME = Regex("[A-Za-z0-9][A-Za-z0-9 _-]{0,11}")
         private const val LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"
 

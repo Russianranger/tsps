@@ -44,6 +44,7 @@ class WorldState {
             "metrics" -> json.put("metrics", event).put("device", sample())
             "population" -> json.put("population", event)
             "bots" -> json.put("bots", event.getJSONArray("bots"))
+            "renamed", "copied" -> json.put(event.getString("type"), event)
             "trial" -> onTrial(event, sample)
             "stopping" -> json.put("state", STOPPING)
             "stop-failed" -> json.put("state", RUNNING).put("notice", notice(event))
@@ -91,7 +92,7 @@ class WorldState {
         }
     }
 
-    private fun notice(event: JSONObject) = JSONObject().put("message", event.optString("message")).put("at", event.optLong("at"))
+    private fun notice(event: JSONObject) = JSONObject().put("cmd", event.optString("cmd")).put("message", event.optString("message")).put("at", event.optLong("at"))
 
     private fun clearProgress() {
         for (key in listOf("phase", "done", "total")) json.remove(key)

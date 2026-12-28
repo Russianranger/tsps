@@ -16,7 +16,7 @@ page.on("pageerror", (error) => wrong.push(String(error)));
 await page.setViewport({ width: 768, height: 432, deviceScaleFactor: 1 });
 
 const press = async (...keys) => { for (const key of keys) await page.keyboard.press(key); };
-const focused = () => page.evaluate(() => { const now = document.activeElement; return now === document.body ? "nothing" : (now.dataset.action ?? now.dataset.tab ?? now.dataset.button ?? now.dataset.value ?? now.textContent.trim() ?? now.tagName); });
+const focused = () => page.evaluate(() => { const now = document.activeElement; return now === document.body ? "nothing" : (now.dataset.action ?? now.dataset.tab ?? now.dataset.button ?? now.dataset.pick ?? now.dataset.value ?? now.textContent.trim() ?? now.tagName); });
 /** The controls with the gold corners that show where a controller is. */
 const marks = () => page.evaluate(() => [...document.querySelectorAll("button, input, [tabindex]")].filter((each) => getComputedStyle(each, "::after").content !== "none").map((each) => each.dataset.action ?? each.dataset.tab ?? each.dataset.button ?? each.dataset.value ?? each.textContent));
 const heading = () => page.$eval("h1", (title) => title.textContent);
@@ -105,15 +105,74 @@ try {
 
     await tab(2);
     await until(() => document.querySelector("h1").textContent === "Settings");
-    const box = await page.$(".text-input");
-    const type = async (name) => { await box.click({ count: 3 }); await page.keyboard.type(name); };
-    await type("Sir!");
-    await has("letters, digits or spaces");
+    const called = (name) => until((wanted) => document.querySelector(".hero").textContent === wanted, name);
+    const box = async () => (await page.waitForSelector("[data-modal] .text-input"));
+    const shut = () => until(() => !document.querySelector("[data-modal]"));
+    await called("Wayfarer");
+    await page.focus('[data-action="rename"]');
     await press("Enter");
-    assert.equal(await box.evaluate((input) => input.value), "Wayfarer", "a name with a problem is not kept");
-    await type("Bob the Bold");
+    const name = await box();
+    assert.ok(await name.evaluate((input) => input === document.activeElement), "whoever is asked for a name can type it at once");
+    assert.ok(await page.$eval('[data-action="done"]', (button) => button.disabled), "the name there is now is no other name");
+    await page.keyboard.type("Sir!");
+    await has("letters, digits and spaces");
     await press("Enter");
-    assert.equal(await box.evaluate((input) => input.value), "Bob the Bold");
+    assert.ok(await page.$("[data-modal]"), "a name with a problem is not taken");
+    await page.keyboard.press("Backspace");
+    await page.keyboard.type(" Pixel");
+    await press("Enter");
+    await shut();
+    await called("Sir Pixel");
+    await has("Renamed to Sir Pixel");
+    await has("still know this character as Wayfarer");
+    assert.equal(await focused(), "rename", "and the controller is back where it was");
+
+    await press("ArrowRight", "Enter");
+    await until(() => document.querySelector("[data-modal] h2")?.textContent === "Characters");
+    assert.equal(await focused(), "Wayfarer", "the list starts at whoever is played");
+    assert.deepEqual(await page.$$eval("[data-pick] b", (all) => all.map((each) => each.textContent)), ["Sir Pixel", "Old Mossy", "Bob the Bold"]);
+    await has("Total level 96, played yesterday");
+    await press("ArrowDown", "Enter");
+    await shut();
+    await called("Old Mossy");
+    await page.click('[data-action="characters"]');
+    await (await page.waitForSelector('[data-action="create"]')).click();
+    await box();
+    await page.keyboard.type("Newcomer");
+    await page.click('[data-action="done"]');
+    await called("Newcomer");
+    await page.click('[data-action="characters"]');
+    await (await page.waitForSelector('[data-pick="Newcomer"]'));
+    await (await page.waitForSelector('[data-pick="Wayfarer"]')).click();
+    await called("Sir Pixel");
+
+    const graphics = (value) => page.click(`[role=radio][data-value="${value}"]`);
+    await has("30 frames a second");
+    await graphics("medium");
+    await has("60 frames a second");
+    assert.equal(await page.$eval('[data-value="medium"]', (each) => each.getAttribute("aria-checked")), "true");
+
+    await page.click('[data-action="backup"]');
+    await has("Backup saved");
+    // Restored while the world runs, which has to be saved and stopped first.
+    await page.click('[data-action="restore"]');
+    await until(() => document.querySelectorAll("[data-pick]").length === 2);
+    await has("Copy from before version 0.1.45: Wayfarer, Old Mossy"); // he had that name then
+    await page.click('[data-action="choose"]');
+    await has("Restore this backup?");
+    await has("on an AYN Odin3");
+    assert.equal(await back(), true, "Back says no");
+    await shut();
+    await page.click('[data-action="restore"]');
+    await (await page.waitForSelector('[data-action="choose"]')).click();
+    await has("Hero of Old");
+    await page.click('[data-action="confirm"]');
+    await has("Saving the world");
+    await has("The backup is in place");
+    await shut();
+    await called("Hero of Old");
+    assert.equal(await page.evaluate(() => window.tsps.world().state), "stopped");
+
     const webgpu = '[data-action="webgpu"]';
     const isOn = (on) => until((line, wanted) => document.querySelector(line).getAttribute("aria-checked") === String(wanted), webgpu, on);
     await isOn(false); // the game is drawn with WebGL until WebGPU is asked for
@@ -131,13 +190,26 @@ try {
     await until(() => !document.querySelector("[data-modal]")); // Back closes the dialog first
     assert.equal(await heading(), "Settings");
 
-    await page.evaluate(() => window.tsps.home());
+    await page.goto(`${base}?world=running&bots=25`, { waitUntil: "load" });
     await until(() => document.querySelector('[data-action="stop"]'));
     await page.click('[data-action="stop"]');
     assert.deepEqual(await marks(), [], "a finger leaves no mark");
     await has("Night is falling");
     await has("The town sleeps");
-    await has("Bob the Bold's progress");
+    await has("Wayfarer's progress");
+
+    // The app has just been installed on another device.
+    await page.goto(`${base}?world=first`, { waitUntil: "load" });
+    await page.waitForSelector('[data-action="restore"]');
+    await press("ArrowDown");
+    assert.equal(await focused(), "start", "a new player's way forward is the start all the same");
+    await press("ArrowDown", "Enter");
+    await until(() => document.querySelector("[data-modal] h2")?.textContent === "Restore a backup");
+    await page.click('[data-action="choose"]');
+    await has("Restore this backup?");
+    await page.click('[data-action="confirm"]');
+    await until(() => !document.querySelector("[data-modal]") && !document.querySelector('[data-action="restore"]'));
+    await has("Download and start");
 
     await page.goto(`${base}?world=stopped&webgpu=no&screen=settings`, { waitUntil: "load" });
     await has("which this device's web view does not have");

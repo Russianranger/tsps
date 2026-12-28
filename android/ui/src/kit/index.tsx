@@ -122,36 +122,24 @@ export function Toggle({ name, hint, on, onChange, disabled, action }: TogglePro
     );
 }
 
-interface TextFieldProps {
-    name: string;
-    hint?: string;
-    value: string;
-    maxLength?: number;
-    /** What is wrong with a value, or null. A value with a problem is not saved. */
-    check?: (value: string) => string | null;
-    onSave: (value: string) => void;
+interface PickProps {
+    /** Names it for tests. */
+    pick: string;
+    title: string;
+    /** What to know about it. */
+    children?: ReactNode;
+    /** Whether it is the one there is now; left out where none is. */
+    chosen?: boolean;
+    onPress: () => void;
 }
 
-/** Saves when the person is done with it (Enter, or moving on), not at every letter. */
-export function TextField({ name, hint, value, maxLength, check, onSave }: TextFieldProps) {
-    const id = useId();
-    const [draft, setDraft] = useState(value);
-    useEffect(() => setDraft(value), [value]);
-    const problem = draft === value ? null : check?.(draft) ?? null;
-    const save = () => {
-        if (problem) setDraft(value);
-        else if (draft !== value) onSave(draft);
-    };
+/** One line of a list to pick from. */
+export function Pick({ pick, title, children, chosen, onPress }: PickProps) {
     return (
-        <div className="field">
-            <label className="name" htmlFor={id}>{name}</label>
-            <input
-                id={id} className="text-input cut sunk" value={draft} maxLength={maxLength} autoComplete="off" autoCapitalize="words" spellCheck={false} enterKeyHint="done"
-                onChange={(event) => setDraft(event.target.value)} onBlur={save}
-                onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
-            />
-            {problem ? <span className="problem" role="alert">{problem}</span> : hint && <span className="hint">{hint}</span>}
-        </div>
+        <button type="button" role={chosen === undefined ? undefined : "radio"} aria-checked={chosen} className="pick cut focusable" data-pick={pick} onClick={onPress}>
+            <b>{title}</b>
+            {children && <span>{children}</span>}
+        </button>
     );
 }
 
@@ -229,10 +217,11 @@ export function Dialog({ title, onClose, actions, children }: DialogProps) {
     const id = useId();
     const veil = useRef<HTMLDivElement>(null);
     useEffect(() => onBack(onClose), [onClose]);
-    // Whoever came without a finger starts at what is chosen now, and is back where they were afterwards.
+    // Whoever came without a finger starts at what is chosen now, or at the box to type in, and is back where they were afterwards.
     useEffect(() => {
         const before = document.activeElement as HTMLElement | null;
-        (veil.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? veil.current?.querySelector("button"))?.focus();
+        const first = (what: string) => veil.current?.querySelector<HTMLElement>(what);
+        (first('[aria-checked="true"]') ?? first("input") ?? first("button"))?.focus();
         return () => before?.focus();
     }, []);
     return (
@@ -243,6 +232,45 @@ export function Dialog({ title, onClose, actions, children }: DialogProps) {
                 {actions && <div className="actions">{actions}</div>}
             </div>
         </div>
+    );
+}
+
+interface AskProps {
+    title: string;
+    name: string;
+    hint?: ReactNode;
+    value?: string;
+    maxLength?: number;
+    check: (value: string) => string | null;
+    /** What the button says. */
+    action: string;
+    onDone: (value: string) => void;
+    onClose: () => void;
+}
+
+/** Asks for a line of text. */
+export function Ask({ title, name, hint, value = "", maxLength, check, action, onDone, onClose }: AskProps) {
+    const id = useId();
+    const [draft, setDraft] = useState(value);
+    const text = draft.trim();
+    const problem = text && text !== value ? check(text) : null;
+    const ready = text !== "" && text !== value && !problem;
+    return (
+        <Dialog title={title} onClose={onClose} actions={<Button kind="forward" action="done" disabled={!ready} onPress={() => onDone(text)}>{action}</Button>}>
+            <div className="field">
+                <label className="name" htmlFor={id}>{name}</label>
+                <input
+                    id={id} className="text-input cut sunk" value={draft} maxLength={maxLength} autoComplete="off" autoCapitalize="words" spellCheck={false} enterKeyHint="done"
+                    onChange={(event) => setDraft(event.target.value)} onFocus={(event) => event.target.select()}
+                    onKeyDown={(event) => {
+                        if (event.key !== "Enter") return;
+                        event.preventDefault(); // or the button that gets the focus back would be pressed by the same key
+                        if (ready) onDone(text);
+                    }}
+                />
+                {problem ? <span className="problem" role="alert">{problem}</span> : hint && <span className="hint">{hint}</span>}
+            </div>
+        </Dialog>
     );
 }
 

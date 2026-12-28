@@ -2,7 +2,7 @@
 /**
  * Installs the APK on a running Android emulator (or a phone with USB debugging) and uses it as its owner would:
  * starts the world, waits for the bots, opens the real client, logs in, plays by touch and with a controller,
- * runs a short bot trial and stops.
+ * runs a short bot trial and stops. Then the app is uninstalled, and a backup brings the world back to a new one.
  *
  *   node android/scripts/emulator-test.mjs --apk <file> --shots <folder> [--before <file>] [--caches <world/caches>]
  *
@@ -14,6 +14,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { APP, Launcher, Page, adb, asApp, colourAt, processOf, say, screenshot, shell, shellOr, sleep, story, until } from "./emulator.mjs";
+import { NEW_NAME, backUp, copiesOfItsOwn, forgetVersion, rename, restore, uninstall } from "./emulator-backup.mjs";
 import { browseWithController, playWithController } from "./emulator-pad.mjs";
 import { closeWelcome } from "./welcome.mjs";
 import { option } from "./world.mjs";
@@ -36,6 +37,17 @@ function update() {
     assert.throws(() => adb("install", "-r", before), /INSTALL_FAILED_UPDATE_INCOMPATIBLE/, "the test key can still replace the app");
     asApp("rm files/world/from-before");
     say("updated from the test key to the app's own: it kept what it had stored, and the test key cannot replace it any more");
+}
+
+/** Puts the game's data into the app, when there is some on this computer: an installed app has none. */
+function giveGameData() {
+    if (!caches) return;
+    const target = fs.readdirSync(caches).find((name) => name.startsWith("osrs-"));
+    asApp(`mkdir -p files/world/caches/${target}`);
+    adb("push", path.join(caches, target), "/data/local/tmp/game-data");
+    for (const file of fs.readdirSync(path.join(caches, target))) shell(`cat /data/local/tmp/game-data/${file} | run-as ${APP} sh -c 'cat > files/world/caches/${target}/${file}'`);
+    shell("rm -r /data/local/tmp/game-data");
+    say(`copied the game data ${target}`);
 }
 
 /** Follows the world until it is in `state`, printing each phase it goes through. */
@@ -124,8 +136,11 @@ async function comeBack(game, launcher) {
     return again;
 }
 
+/** What the game was told of its graphics, by its own settings. */
+const preset = (game) => game.run("localStorage.getItem('rl.config.performance.mode')");
+
 /**
- * WebGPU is switched on with the game open, which must then be opened anew and signed in again. An emulator has no graphics chip that
+ * WebGPU is switched on with the game open, which must then be opened anew and signed in again, with the graphics chosen at the same time. An emulator has no graphics chip that
  * WebGPU may use, so the client says so and stays with WebGL; the web view of Android 13 does not even know it, and neither does Settings.
  */
 async function askForWebGpu(launcher) {
@@ -134,6 +149,7 @@ async function askForWebGpu(launcher) {
     assert.deepEqual([...new Set(await drawn())], ["using webgl"], "until then the game is drawn with WebGL");
     await launcher.tap("[data-tab=settings]");
     await until("the settings", () => launcher.run("Boolean(document.querySelector('[data-action=webgpu]'))"), 10_000, 300);
+    await launcher.tap("[role=radio][data-value=low]");
     const known = await launcher.run("Boolean(navigator.gpu)");
     assert.equal(await launcher.run("document.querySelector('[data-action=webgpu]').disabled"), !known, "only a web view that knows WebGPU can be asked for it");
     if (known) await launcher.tap("[data-action=webgpu]");
@@ -146,6 +162,7 @@ async function askForWebGpu(launcher) {
     const game = await Page.find(GAME);
     await until("opening the game anew", () => game.run("new URLSearchParams(location.search).get('renderer') === 'webgpu'").catch(() => false), 30_000, 300);
     await signedIn(game, 8 * 60_000);
+    assert.equal(await preset(game), "Low", "the launcher's choice of graphics reaches the game");
     game.close();
     shell("input keyevent KEYCODE_BACK");
     await until("the word that there is no WebGPU", async () => /^WebGPU requested but unavailable.*,using webgl$/.test((await drawn()).slice(-2).join()), 15_000, 500);
@@ -153,18 +170,40 @@ async function askForWebGpu(launcher) {
     await launcher.run('window.tsps.request("save", { webgpu: false })');
 }
 
+/** A new home: the app is uninstalled and installed again, and the backup brings back who lived there. */
+async function moveIn(launcher) {
+    uninstall();
+    adb("install", "-g", apk);
+    giveGameData();
+    await launcher.open();
+    await sleep(1500);
+    screenshot("installed-anew");
+    await restore(launcher);
+    await launcher.tap("[data-action=start]");
+    const world = await follow(launcher, "running", 10 * 60_000);
+    say(`the restored world is ready after ${(world.ready.bootMs / 1000).toFixed(1)} s`);
+    await launcher.tap("[data-action=play]");
+    const game = await Page.find(GAME);
+    await signedIn(game, 8 * 60_000);
+    assert.equal(await preset(game), "Low", "the settings came along too");
+    const name = await until("the character", () => game.run("(() => { const { playerEcs, controlledPlayerServerId } = window.osrsClient; return playerEcs.getName(playerEcs.getIndexForServerId(controlledPlayerServerId)); })()").catch(() => ""), 60_000);
+    assert.equal(name, NEW_NAME);
+    assert.deepEqual(await pack(game), KIT.map(([, amount = 1]) => amount), "with all he had");
+    await sleep(8000);
+    screenshot("game-restored");
+    say(`${name} is back in the world, with all he had`);
+    game.close();
+    shell("input keyevent KEYCODE_BACK");
+    await until("the launcher", () => launcher.run("Boolean(document.querySelector('[data-action=stop]'))"), 30_000);
+    await launcher.tap("[data-action=stop]");
+    await follow(launcher, "stopped", 90_000);
+}
+
 async function main() {
     say(`${shell("getprop ro.product.model")}, Android ${shell("getprop ro.build.version.release")}, ${shell("getprop ro.product.cpu.abi")}, GLES ${shell("getprop ro.opengles.version")}`);
     if (before) update();
     else adb("install", "-r", "-g", apk);
-    if (caches) {
-        const target = fs.readdirSync(caches).find((name) => name.startsWith("osrs-"));
-        asApp(`mkdir -p files/world/caches/${target}`);
-        adb("push", path.join(caches, target), "/data/local/tmp/game-data");
-        for (const file of fs.readdirSync(path.join(caches, target))) shell(`cat /data/local/tmp/game-data/${file} | run-as ${APP} sh -c 'cat > files/world/caches/${target}/${file}'`);
-        shell("rm -r /data/local/tmp/game-data");
-        say(`copied the game data ${target}`);
-    }
+    giveGameData();
     shell("settings put secure immersive_mode_confirmations confirmed"); // Android's own tip about full-screen apps
     shell("settings put global hide_error_dialogs 1"); // one of its steps is a crash
     landscape(false);
@@ -208,7 +247,9 @@ async function main() {
     say(`${metricsLine(world)}; the game says ${JSON.stringify(world.game)}`);
     await sleep(1000);
     screenshot("launcher-playing");
+    await rename(launcher, NEW_NAME);
     await askForWebGpu(launcher);
+    await backUp(launcher);
 
     // The game crashes, then the launcher too. Neither may take anything else down, the world least of all.
     const screens = processOf();
@@ -270,6 +311,10 @@ async function main() {
 
     // The second start has everything unpacked. This time with a controller; then the app is swiped away, which must
     // save and stop the world.
+    forgetVersion();
+    await rename(launcher, "Bob");
+    await rename(launcher, NEW_NAME);
+    await launcher.run("window.tsps.home()");
     shell("input gamepad keyevent KEYCODE_BUTTON_R1");
     await until("the next tab", () => launcher.run("document.querySelector('[aria-selected=true]').dataset.tab !== 'world'"), 5_000, 200);
     shell("input gamepad keyevent KEYCODE_BUTTON_L1");
@@ -283,11 +328,13 @@ async function main() {
     await until("starting by controller", async () => (await launcher.world()).state !== "stopped", 15_000, 200);
     world = await follow(launcher, "running", 5 * 60_000);
     say(`second start: ready after ${(world.ready.bootMs / 1000).toFixed(1)} s`);
+    await copiesOfItsOwn(launcher);
     const task = shell("am stack list").match(new RegExp(`taskId=(\\d+): ${APP.replaceAll(".", "\\.")}`))?.[1];
     assert.ok(task, "the app is among the recent ones");
     shell(`am stack remove ${task}`);
     await until("the world to stop with the app", () => shellOr("ps -A -o NAME | grep tsps_node") === "", 60_000);
     say("swiping the app away stopped the world");
+    await moveIn(launcher);
     const stuck = shellOr("logcat -b events -d | grep am_anr").split("\n").filter((line) => line.includes(APP));
     if (stuck.length) say(`Android found the app not responding ${stuck.length} times: ${stuck[0].slice(0, 300)}`); // a busy emulator can do that
     say("done");

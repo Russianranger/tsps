@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { createMock } from "./mock";
-import type { About, Hello, NativePort, News, Requests, Settings, World } from "./types";
+import type { About, Backup, Character, Hello, NativePort, News, Requests, Settings, World } from "./types";
 
 declare global {
     interface Window {
@@ -19,6 +19,11 @@ export interface AppState {
     ready: boolean;
     app: About | null;
     settings: Settings;
+    characters: Character[] | null;
+    /** A backup that is ready to take the world's place, if the person says so. */
+    offer: Backup | null;
+    /** What the app has to say, for a moment. */
+    note: { text: string; wrong: boolean } | null;
     world: World;
     lines: string[];
 }
@@ -31,7 +36,10 @@ let next = 0;
 let state: AppState = {
     ready: false,
     app: null,
-    settings: { character: "", ownerPowers: true, tutorial: false, townsfolk: 0, hunters: 0, pkers: 0, xpRate: 1, heapMb: 1536, webgpu: false, controls: { buttons: {}, cursorSpeed: 1, cameraSpeed: 1, invertCamera: false } },
+    settings: { character: "", ownerPowers: true, tutorial: false, townsfolk: 0, hunters: 0, pkers: 0, xpRate: 1, heapMb: 1536, graphics: "auto", webgpu: false, controls: { buttons: {}, cursorSpeed: 1, cameraSpeed: 1, invertCamera: false } },
+    characters: null,
+    offer: null,
+    note: null,
     world: { state: "stopped" },
     lines: [],
 };
@@ -59,7 +67,8 @@ function onNews(news: News): void {
         // The app says whether the game data is there only once, when the page opens; loading it settles the question.
         const { app } = state;
         if (app && !app.hasGameData && (news.data.phase === "loading" || news.data.state === "running")) change({ app: { ...app, hasGameData: true } });
-    } else change({ lines: [...(news.data.fromStart ? [] : state.lines), ...news.data.lines].slice(-KEPT_LINES) });
+    } else if (news.event === "log") change({ lines: [...(news.data.fromStart ? [] : state.lines), ...news.data.lines].slice(-KEPT_LINES) });
+    else change({ [news.event]: news.data });
 }
 
 port.onmessage = ({ data }) => {
@@ -75,6 +84,13 @@ export async function saveSettings(patch: Partial<Settings>): Promise<void> {
     change({ settings: await request("save", patch) });
 }
 
+const known = (login: string) => login.replaceAll("_", " ").toLowerCase();
+
+/** Whoever is played, as far as anything is known of him: a new character has not been in the world yet. */
+export function hero({ characters, settings: { character } }: AppState): Character {
+    return characters?.find(({ login }) => known(login) === known(character)) ?? { login: character, name: character };
+}
+
 export const appState = (): AppState => state;
 
 export function useApp(): AppState {
@@ -85,5 +101,5 @@ export function useApp(): AppState {
 }
 
 void request("hello").then((hello: Hello) =>
-    change({ ready: true, app: hello.app, settings: hello.settings, world: hello.world, lines: hello.lines }),
+    change({ ready: true, app: hello.app, settings: hello.settings, characters: hello.characters, offer: hello.offer, world: hello.world, lines: hello.lines }),
 );

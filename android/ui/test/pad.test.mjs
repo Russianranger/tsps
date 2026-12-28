@@ -6,10 +6,13 @@ import vm from "node:vm";
 
 const script = fs.readFileSync(new URL("../../app/src/main/assets/pad.js", import.meta.url), "utf8");
 
-function open(osrsClient) {
+/** `stored` is what the page has kept from before; it is changed as the page would change it. */
+function open(osrsClient, { graphics = "auto", stored = {} } = {}) {
     const page = {
         told: [], heard: [], navigator: {}, performance, Event, console: { warn: (text) => page.told.push(text) }, tspsPad: { postMessage: (text) => page.told.push(text) },
-        URLSearchParams, location: { search: "?username=Bob%20the%20Bold&password=secret&renderer=webgl" }, setInterval: (act) => { page.wait = act; },
+        URLSearchParams, location: { search: `?username=Bob%20the%20Bold&password=secret&renderer=webgl&graphics=${graphics}` }, setInterval: (act) => { page.wait = act; },
+        localStorage: { getItem: (key) => stored[key] ?? null, setItem: (key, value) => { stored[key] = String(value); }, removeItem: (key) => { delete stored[key]; } },
+        StorageEvent: class extends Event { constructor(type, given) { super(type); Object.assign(this, given); } },
     };
     page.window = { osrsClient, dispatchEvent: (event) => page.heard.push(event) };
     vm.runInNewContext(script, page);
@@ -122,4 +125,43 @@ test("the app signs its character in again while the world still keeps him", () 
     wait();
     assert.equal(signedIn.length, 2);
     open(undefined).wait(); // the client has yet to start
+});
+
+test("the launcher's graphics are there before the client is, and change while it runs", () => {
+    const [mode, stored] = ["rl.config.performance.mode", {}];
+    const { told, heard, window } = open(undefined, { graphics: "medium", stored });
+    assert.equal(stored[mode], "Medium");
+    assert.deepEqual(told, ["ready"]);
+    heard.length = 0;
+    window.tspsGame.graphics("high");
+    assert.equal(stored[mode], "High");
+    assert.deepEqual(heard.map(({ type, key, oldValue, newValue }) => [type, key, oldValue, newValue]), [["storage", mode, "Medium", "High"]], "as another tab would tell the client");
+    window.tspsGame.graphics("high");
+    assert.equal(heard.length, 1, "nothing changed");
+    window.tspsGame.graphics("auto");
+    assert.equal(stored[mode], "Auto", "what the launcher chose goes with its choice");
+    assert.deepEqual(Object.keys(stored), [mode]);
+});
+
+test("left to the game, the graphics stay as they were chosen there", () => {
+    const stored = { "rl.config.performance.mode": "High" };
+    const { heard, window } = open(undefined, { stored });
+    window.tspsGame.graphics("auto");
+    assert.deepEqual(stored, { "rl.config.performance.mode": "High" });
+    assert.equal(heard.length, 0);
+    const profile = { "rl.profiles": JSON.stringify({ active: "1-2-3-4", profiles: [{ id: "default", name: "Default" }, { id: "1-2-3-4", name: "Mine" }] }) };
+    open(undefined, { graphics: "low", stored: profile });
+    assert.equal(profile["rl.profile.1-2-3-4.performance.mode"], "Low", "the client's settings may be another profile's");
+    assert.deepEqual(open(undefined, { graphics: "low", stored: { "rl.profiles": "{" } }).told.length, 2, "and what cannot be read is no reason to do without the rest");
+});
+
+test("the client still keeps its graphics where the app puts them", () => {
+    const client = new URL("../../../client/", import.meta.url);
+    const read = (file) => fs.readFileSync(new URL(file, client), "utf8");
+    const profiles = read("runelite/client/config/ConfigProfiles.ts");
+    for (const line of ['CONFIG_PREFIX = "rl.config."', 'INDEX = "rl.profiles"', 'id === "default" ? CONFIG_PREFIX : "rl.profile." + id + "."']) assert.ok(profiles.includes(line), line);
+    const config = read("game/performance/PerformanceConfig.ts");
+    assert.match(config, /ConfigGroup\("performance", \{\s+mode: ConfigItem/);
+    for (const name of ["Auto", "Low", "Medium", "High"]) assert.match(config, new RegExp(`^ +${name}: PerformanceMode\\.${name.toUpperCase()},$`, "m"));
+    assert.match(read("runelite/client/config/ConfigManager.ts"), /addEventListener\("storage"/);
 });

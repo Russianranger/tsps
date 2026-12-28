@@ -6,9 +6,9 @@
 //
 //   stdin   one JSON command a line: {"cmd":"stop"} {"cmd":"population","townsfolk":50,"hunters":25,"pkers":0}
 //           {"cmd":"trial","steps":[0,25,75,150],"settleSeconds":20,"measureSeconds":60}
-//           {"cmd":"trial-cancel"} {"cmd":"bots"}
+//           {"cmd":"trial-cancel"} {"cmd":"bots"} {"cmd":"rename","login":"Wayfarer","name":"Sir Pixel"} {"cmd":"copy"}
 //   stdout  the server's own log, and lines starting with "@tsps " that hold one JSON event each
-//           (hello, phase, progress, ready, metrics, population, trial, bots, stopping, stopped, fatal)
+//           (hello, phase, progress, ready, metrics, population, trial, bots, renamed, copied, stopping, stopped, fatal)
 //
 // When stdin closes the app is gone, so the world saves and stops as if it had been told to.
 
@@ -20,6 +20,7 @@ const { emit, readCommands } = require("./lib/protocol.cjs");
 const { prepareWorld, writeCacheManifest, keepWorldSettings } = require("./lib/prepare.cjs");
 const { ensureCache } = require("./lib/cache.cjs");
 const { runTrial } = require("./lib/trial.cjs");
+const { copyWorld } = require("./lib/copy.cjs");
 
 const HOST = Symbol.for("tsps.android.host");
 const METRICS_EVERY_MS = 5_000;
@@ -160,6 +161,12 @@ async function main() {
       }
     },
     "trial-cancel": () => trial?.abort(),
+    rename: ({ login, name }) => emit({ type: "renamed", ...host().rename(login, name) }),
+    copy: async () => {
+      await host().save();
+      keepWorldSettings(world);
+      emit({ type: "copied", folder: copyWorld(world) });
+    },
   };
   readCommands(process.stdin, async (command) => {
     const run = commands[command.cmd];
