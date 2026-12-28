@@ -103,9 +103,10 @@ class SecondScreen(private val activity: Activity, private val game: WebView, or
         val panels = Panels(display)
         try {
             panels.show()
-        } catch (error: WindowManager.InvalidDisplayException) {
+        } catch (error: RuntimeException) { // makers have their own ideas about these screens, and the game goes on without
             refused = true
-            tell("The second screen cannot be used: ${error.message}")
+            tell("The second screen cannot be used: $error")
+            panels.page.discard()
             return false
         }
         shown = panels
@@ -179,18 +180,27 @@ class SecondScreen(private val activity: Activity, private val game: WebView, or
         private const val PLUGGED_IN = 2
         private const val WIRELESS = 3
         private val TYPE = runCatching { Display::class.java.getMethod("getType") }.getOrNull()
+        private fun type(display: Display) = runCatching { TYPE?.invoke(display) }.getOrNull()
 
         private const val SMALL_INCHES = 9f
         private const val WIDE = 1.5f
 
-        private fun others(context: Context) = context.getSystemService(DisplayManager::class.java).run {
-            (getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION) + displays).filter { it.displayId != Display.DEFAULT_DISPLAY && isForFingers(it) }
+        private fun all(context: Context) = context.getSystemService(DisplayManager::class.java).run {
+            (getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION) + displays).distinctBy { it.displayId }
         }
+
+        private fun others(context: Context) = all(context).filter { it.displayId != Display.DEFAULT_DISPLAY && isForFingers(it) }
+
+        /** The device's screens in words, for a problem report. */
+        fun list(context: Context) = JSONArray(all(context).sortedBy { it.displayId }.map {
+            val size = size(it)
+            "${it.displayId} ${it.name} ${size.widthPixels}x${size.heightPixels} at ${size.densityDpi} dpi, type ${type(it)}, flags ${it.flags}, state ${it.state}"
+        })
 
         /** Not a television or a monitor, which nobody works by touch and which is left to show what the first screen does. */
         private fun isForFingers(display: Display): Boolean {
             val size = size(display)
-            return when (runCatching { TYPE?.invoke(display) }.getOrNull()) {
+            return when (type(display)) {
                 BUILT_IN -> true
                 PLUGGED_IN, WIRELESS -> maxOf(size.widthPixels, size.heightPixels) < WIDE * minOf(size.widthPixels, size.heightPixels)
                 else -> hypot(size.widthPixels / size.xdpi, size.heightPixels / size.ydpi) < SMALL_INCHES

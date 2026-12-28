@@ -129,7 +129,7 @@ export function createMock(): NativePort {
         hello: (): Hello => ({
             app: {
                 version: "0.1.0", engine: { id: "18c3f0a9d2b47e61", commit: "cd426abb", cacheTarget: "osrs-243_2026-12-09", bytes: 204e6 }, hasGameData,
-                device: { model: "AYN Thor", android: "13", chip: "QCS8550", memoryMb: 11400, cores: 8, secondScreen: query.get("screens") !== "1" }, webView: "146.0.7680.31", webViewBits: 64,
+                device: { model: "AYN Thor", android: "13", chip: "QCS8550", memoryMb: 11400, cores: 8, secondScreen: query.get("screens") !== "1", screens: ["0 Built-in Screen 1920x1080 at 420 dpi", "4 Built-in Screen 1240x1080 at 320 dpi"] }, webView: "146.0.7680.31", webViewBits: 64,
             },
             settings, characters, offer, world, lines: ["[Server] Offline world", "[Server] Loading plugins"],
         }),

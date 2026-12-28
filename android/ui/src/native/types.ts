@@ -153,7 +153,7 @@ export interface About {
     version: string;
     engine: { id: string; commit: string; cacheTarget: string; bytes: number };
     hasGameData: boolean;
-    device: { model: string; android: string; chip: string; memoryMb: number; cores: number; secondScreen: boolean };
+    device: { model: string; android: string; chip: string; memoryMb: number; cores: number; secondScreen: boolean; screens: string[] };
     webView: string | null;
     /** How wide its pages' process is: in 32 bits they have 4 GB to live in, however much the device has. */
     webViewBits?: 32 | 64;

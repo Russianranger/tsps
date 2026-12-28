@@ -18,6 +18,7 @@ object Device {
         .put("memoryMb", memoryMb(context))
         .put("cores", Runtime.getRuntime().availableProcessors())
         .put("secondScreen", SecondScreen.exists(context))
+        .put("screens", SecondScreen.list(context))
 
     fun memoryMb(context: Context) = memory(context).totalMem / Engine.MB
 
