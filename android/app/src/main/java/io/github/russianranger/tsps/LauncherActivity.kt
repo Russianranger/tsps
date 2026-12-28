@@ -394,6 +394,7 @@ class LauncherActivity : PageActivity() {
         // A game already open comes back as it was left.
         startActivity(Intent(this, GameActivity::class.java).setData(address.build())
             .putExtra(GameActivity.CONTROLS, chosen.getJSONObject("controls").toString())
+            .putExtra(GameActivity.SECOND_SCREEN, chosen.getBoolean("secondScreen"))
             .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 

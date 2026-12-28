@@ -68,14 +68,11 @@ export interface Trial {
     finishedAt?: number;
 }
 
+/** `where` and `doing` are in words (runtime/lib/whereabouts.cjs). */
 export interface Bot {
     username: string;
-    at: { x: number; y: number };
-    script: string | null;
-    /** Who or what it fights right now. */
-    foe: { name: string; player: boolean } | null;
-    status: string | null;
-    error: string | null;
+    where: string;
+    doing: string;
 }
 
 /** How many bots of each kind. */
@@ -125,6 +122,8 @@ export interface Settings extends Population {
     graphics: Graphics;
     /** Whether the game is drawn with WebGPU. Otherwise it is WebGL, whatever the web view has. */
     webgpu: boolean;
+    /** Whether a handheld with two screens shows the side panels on the second. */
+    secondScreen: boolean;
     controls: Controls;
 }
 
@@ -154,7 +153,7 @@ export interface About {
     version: string;
     engine: { id: string; commit: string; cacheTarget: string; bytes: number };
     hasGameData: boolean;
-    device: { model: string; android: string; chip: string; memoryMb: number; cores: number };
+    device: { model: string; android: string; chip: string; memoryMb: number; cores: number; secondScreen: boolean };
     webView: string | null;
     /** How wide its pages' process is: in 32 bits they have 4 GB to live in, however much the device has. */
     webViewBits?: 32 | 64;

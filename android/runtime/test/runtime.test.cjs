@@ -14,6 +14,7 @@ const { parseEvent, PREFIX } = require("../lib/protocol.cjs");
 const { prepareWorld, writeCacheManifest, keepWorldSettings, worldSettings, rotateLogs, LOG_LIMIT_BYTES } = require("../lib/prepare.cjs");
 const { copyWorld } = require("../lib/copy.cjs");
 const { runTrial, verdictOf } = require("../lib/trial.cjs");
+const { placeOf, doing } = require("../lib/whereabouts.cjs");
 
 const TARGET = "osrs-243_2026-12-09";
 
@@ -282,4 +283,24 @@ test("a cut-short, damaged or missing download fails with a reason and leaves no
   const { base } = await archive(t, zip, [cacheEntry(7, "2026-12-09T10:00:00Z", { builds: [{ major: 240 }] })]);
   await assert.rejects(ensureCache({ cachesDir: path.join(root, "caches"), target: TARGET }, { base }), /no game data for revision 243/);
   await assert.rejects(ensureCache({ cachesDir: path.join(root, "caches"), target: TARGET }, { base: "http://127.0.0.1:1" }), /could not be downloaded/);
+});
+
+test("a bot is in or near a town, or on a level of the Wilderness", () => {
+  assert.equal(placeOf({ x: 3164, y: 3490 }), "Grand Exchange");
+  assert.equal(placeOf({ x: 3029, y: 3267 }), "Near Port Sarim");
+  assert.equal(placeOf({ x: 1200, y: 3000 }), "Far from town");
+  assert.equal(placeOf({ x: 3111, y: 9838 }), "Edgeville Dungeon");
+  assert.equal(placeOf({ x: 3090, y: 3519 }), "Edgeville", "south of the ditch");
+  assert.equal(placeOf({ x: 3090, y: 3524 }), "Wilderness, level 1");
+  assert.equal(placeOf({ x: 3336, y: 3692 }), "Wilderness, level 22");
+});
+
+test("what a bot does is said as people say it", () => {
+  const bot = { username: "Hunter 1000", script: "hunt_monsters", foe: null, error: null };
+  assert.equal(doing(bot), "Looking for prey");
+  assert.equal(doing({ ...bot, foe: { name: "Al Kharid warrior", player: false } }), "Fighting an Al Kharid warrior");
+  assert.equal(doing({ ...bot, foe: { name: "Pker 12", player: true } }), "Fighting Pker 12");
+  assert.equal(doing({ ...bot, username: "Miner 1", script: "gather" }), "Mining");
+  assert.equal(doing({ ...bot, script: "roam" }), "Walking about");
+  assert.equal(doing({ ...bot, error: "No path" }), "No path");
 });

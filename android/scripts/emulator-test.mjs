@@ -16,6 +16,7 @@ import path from "node:path";
 import { APP, Launcher, Page, adb, asApp, colourAt, processOf, say, screenshot, shell, shellOr, sleep, story, until } from "./emulator.mjs";
 import { NEW_NAME, backUp, copiesOfItsOwn, forgetVersion, rename, restore, uninstall } from "./emulator-backup.mjs";
 import { browseWithController, playWithController } from "./emulator-pad.mjs";
+import { playOnTwoScreens } from "./emulator-second.mjs";
 import { closeWelcome } from "./welcome.mjs";
 import { option } from "./world.mjs";
 
@@ -290,6 +291,12 @@ async function main() {
     say("been through the tabs");
     await launcher.run("window.tsps.home()");
     await sleep(500);
+    await playOnTwoScreens(launcher, async () => {
+        const game = await Page.find(GAME);
+        await signedIn(game, 8 * 60_000);
+        return game;
+    });
+    await launcher.run("window.tsps.home()");
 
     // The server's own panel, and the report on its way to another app.
     await launcher.run('window.tsps.request("panel")');

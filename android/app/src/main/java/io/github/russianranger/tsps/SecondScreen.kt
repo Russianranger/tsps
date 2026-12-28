@@ -1,0 +1,213 @@
+package io.github.russianranger.tsps
+
+import android.app.Activity
+import android.app.Presentation
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.hardware.display.DisplayManager
+import android.os.Bundle
+import android.os.Message
+import android.util.DisplayMetrics
+import android.view.Display
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.WindowManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.hypot
+
+/**
+ * The second screen of a handheld that has two, such as the AYN Thor. The game shows its side panels there, for the fingers,
+ * and keeps the first screen for the world. It opens a window of its own for them (client/game/secondScreen, by way of
+ * pad.js), and here that window gets its place. Nothing on that screen takes the focus, so the controller stays with the game.
+ */
+class SecondScreen(private val activity: Activity, private val game: WebView, origin: String, private val askForBots: () -> Unit, private val tell: (String) -> Unit) {
+    /** Whether the player wants it, and whether the game is on the first screen. */
+    var wanted = false
+        set(value) { field = value; update() }
+    var inFront = false
+        set(value) { field = value; update() }
+
+    /** Whether the player may go to others and have them come, which are commands of the world's owner. */
+    var mayTravel = false
+
+    /** Whether the next window that the game's page opens is the one for here. */
+    var expected = false
+        private set
+
+    /** The game's page, once it has something to show. */
+    private var player: JavaScriptReplyProxy? = null
+    private var botsAsked = false
+    private var refused = false
+    private var shown: Panels? = null
+
+    private val displays = activity.getSystemService(DisplayManager::class.java)
+    private val changes = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) = update()
+        override fun onDisplayRemoved(id: Int) = update()
+        override fun onDisplayChanged(id: Int) = update()
+    }
+
+    init {
+        // On a device with one screen nothing is different from what it was.
+        if (exists(activity) && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            game.settings.setSupportMultipleWindows(true)
+            game.settings.javaScriptCanOpenWindowsAutomatically = true
+            WebViewCompat.addWebMessageListener(game, "tspsSecond", setOf(origin)) { _, message, _, isMainFrame, reply ->
+                if (isMainFrame) when (message.data) {
+                    "ready" -> {
+                        close() // that of a page which has gone
+                        player = reply
+                        expected = false
+                        update()
+                    }
+                    "bots" -> {
+                        botsAsked = true
+                        askForBots()
+                    }
+                }
+            }
+            displays.registerDisplayListener(changes, null)
+        }
+    }
+
+    /** Puts the panels where they belong by now, or takes them away. */
+    fun update() {
+        val display = if (wanted && inFront && !refused) find(activity) else null
+        if (shown != null && shown?.display?.displayId != display?.displayId) close()
+        val page = player
+        if (display == null || page == null) {
+            expected = false
+        } else if (shown == null && !expected) {
+            expected = true
+            page.postMessage("open")
+        }
+    }
+
+    /** Puts the window that was expected on the second screen. False when it cannot be there after all. */
+    fun take(result: Message): Boolean {
+        expected = false
+        val display = find(activity) ?: return false
+        val panels = Panels(display)
+        try {
+            panels.show()
+        } catch (error: WindowManager.InvalidDisplayException) {
+            refused = true
+            tell("The second screen cannot be used: ${error.message}")
+            return false
+        }
+        shown = panels
+        (result.obj as WebView.WebViewTransport).webView = panels.page
+        result.sendToTarget()
+        val size = size(display)
+        tell("[second screen] ${size.widthPixels}x${size.heightPixels}, density ${size.density}")
+        return true
+    }
+
+    fun showBots(bots: JSONArray) {
+        if (shown == null || !botsAsked) return
+        botsAsked = false
+        player?.postMessage(JSONObject().put("all", bots).put("mayTravel", mayTravel).toString())
+    }
+
+    fun close() {
+        val panels = shown ?: return
+        shown = null
+        player?.postMessage("close")
+        panels.dismiss()
+        panels.page.discard()
+    }
+
+    fun destroy() {
+        displays.unregisterDisplayListener(changes)
+        close()
+    }
+
+    private inner class Panels(display: Display) : Presentation(activity, display) {
+        val page: WebView = context.localWebView()
+
+        override fun onCreate(savedInstanceState: Bundle?) {
+            super.onCreate(savedInstanceState)
+            page.setBackgroundColor(Color.BLACK)
+            page.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+
+                /** It has gone with the game's page, which comes back by itself (GameActivity). */
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    player = null
+                    close()
+                    return true
+                }
+            }
+            window?.run {
+                setBackgroundDrawable(ColorDrawable(Color.BLACK))
+                addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                fillScreen()
+            }
+            val frame = FrameLayout(context).apply { addView(page) }
+            // Bars that a device leaves there all the same take their room from the page instead of covering it.
+            ViewCompat.setOnApplyWindowInsetsListener(frame) { view, insets ->
+                val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                WindowInsetsCompat.CONSUMED
+            }
+            setContentView(frame)
+        }
+
+        /** Should a device send the controller to the screen that was touched last: it is the game's. */
+        override fun dispatchKeyEvent(event: KeyEvent) = activity.dispatchKeyEvent(event)
+
+        override fun dispatchGenericMotionEvent(event: MotionEvent) =
+            if (event.isFromSource(InputDevice.SOURCE_JOYSTICK)) activity.dispatchGenericMotionEvent(event) else super.dispatchGenericMotionEvent(event)
+    }
+
+    companion object {
+        // What Android calls the kinds of displays (Display.TYPE_INTERNAL and so on, which it does not document for apps).
+        private const val BUILT_IN = 1
+        private const val PLUGGED_IN = 2
+        private const val WIRELESS = 3
+        private val TYPE = runCatching { Display::class.java.getMethod("getType") }.getOrNull()
+
+        private const val SMALL_INCHES = 9f
+        private const val WIDE = 1.5f
+
+        private fun others(context: Context) = context.getSystemService(DisplayManager::class.java).run {
+            (getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION) + displays).filter { it.displayId != Display.DEFAULT_DISPLAY && isForFingers(it) }
+        }
+
+        /** Not a television or a monitor, which nobody works by touch and which is left to show what the first screen does. */
+        private fun isForFingers(display: Display): Boolean {
+            val size = size(display)
+            return when (runCatching { TYPE?.invoke(display) }.getOrNull()) {
+                BUILT_IN -> true
+                PLUGGED_IN, WIRELESS -> maxOf(size.widthPixels, size.heightPixels) < WIDE * minOf(size.widthPixels, size.heightPixels)
+                else -> hypot(size.widthPixels / size.xdpi, size.heightPixels / size.ydpi) < SMALL_INCHES
+            }
+        }
+
+        /** One that is on, and not the one to which the player may have moved the game itself. */
+        private fun find(activity: Activity): Display? {
+            @Suppress("DEPRECATION") // what replaced it needs Android 11
+            val own = activity.windowManager.defaultDisplay.displayId
+            return others(activity).firstOrNull { it.state != Display.STATE_OFF && it.displayId != own }
+        }
+
+        /** Whether the device has one, on or off. */
+        fun exists(context: Context) = others(context).isNotEmpty()
+
+        @Suppress("DEPRECATION") // what replaced it wants a window on that display
+        private fun size(display: Display) = DisplayMetrics().also(display::getRealMetrics)
+    }
+}

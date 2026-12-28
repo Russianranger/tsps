@@ -3,8 +3,9 @@
  * Plays the packaged world with its real web client, in Chrome dressed as the app's WebView: loads the client from
  * the world's own file server, signs a new character in through the URL as the app does, and checks it is in the
  * world and saved, with no other host within reach: the game must work without internet. Then the character is renamed as
- * the launcher does it, hurt by a monster and killed by a PKer in the Wilderness, sees the world drawn with WebGPU, and comes
- * back to a backup of that world, without Owner powers and with better graphics. Takes screenshots on the way.
+ * the launcher does it, played on a second screen, hurt by a monster and killed by a PKer in the Wilderness, sees the world
+ * drawn with WebGPU, and comes back to a backup of that world, without Owner powers and with better graphics. Takes screenshots
+ * on the way.
  *
  *   node android/scripts/client-test.mjs --engine android/build/payload --data <folder> --shots <folder>
  */
@@ -14,6 +15,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import puppeteer from "puppeteer-core";
+import { playOnSecondScreen } from "./second-screen.mjs";
 import { closeWelcome } from "./welcome.mjs";
 import { option, startWorld } from "./world.mjs";
 
@@ -21,8 +23,18 @@ const engine = path.resolve(option("engine", "android/build/payload"));
 const data = path.resolve(option("data", "android/build/world"));
 const shots = path.resolve(option("shots", "android/build/shots"));
 const { KIT } = createRequire(import.meta.url)("../runtime/plugin/AndroidStarterKit.plugin.js");
-/** The app's own part in the page (Camera.kt), with no stick to pass on. */
-const IN_PAGE = `globalThis.tspsPad = { postMessage() {} };\n${fs.readFileSync(new URL("../app/src/main/assets/pad.js", import.meta.url), "utf8")}`;
+/**
+ * The app's own part in the page (Camera.kt, SecondScreen.kt), with no stick to pass on. What it would do for a second screen
+ * is asked of `secondScreenSays`. The browser loads a new window once more to make a small touch screen of it, so it gets
+ * the time for that before anything is put in there.
+ */
+const IN_PAGE = `globalThis.tspsPad = { postMessage() {} };
+globalThis.tspsSecond = { postMessage: (message) => secondScreenSays(message) };
+{
+    let made;
+    Object.defineProperty(globalThis, "openSecondScreen", { set: (open) => { made = open; }, get: () => made && (async (...given) => { await new Promise((later) => setTimeout(later, 2000)); return made(...given); }) });
+}
+${fs.readFileSync(new URL("../app/src/main/assets/pad.js", import.meta.url), "utf8")}`;
 const NAME = "Wayfarer";
 const NEW_NAME = "Sir Pixel";
 const LOGGED_IN = 30;
@@ -99,12 +111,14 @@ async function visit(name, data, config, play) {
         browser = await puppeteer.launch({
             executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome", headless: "new",
             // It has WebGPU, like the web views of newer devices, and the client takes that wherever its address does not say otherwise.
-            args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", "--disable-gpu-watchdog", "--autoplay-policy=no-user-gesture-required",
+            args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", "--disable-gpu-watchdog", "--disable-popup-blocking", "--autoplay-policy=no-user-gesture-required",
                 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
         });
         const page = await browser.newPage();
         await page.setUserAgent("Mozilla/5.0 (Linux; Android 13; AYN Thor Build/TQ3A.230901.001; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/146.0.0.0 Mobile Safari/537.36");
         await page.setViewport({ width: WIDTH, height: HEIGHT, deviceScaleFactor: 1.5, isMobile: true, hasTouch: true, isLandscape: true });
+        const asked = [];
+        await page.exposeFunction("secondScreenSays", (message) => { asked.push(message); });
         await page.evaluateOnNewDocument(IN_PAGE);
         await page.evaluateOnNewDocument(OFF_SCREEN);
         const console_ = [];
@@ -129,6 +143,50 @@ async function visit(name, data, config, play) {
             return client ? { game: client.gameState, message: client.loginState?.response1 ?? "", download: client.loginState?.downloadLabel ?? "" } : null;
         });
         const character = () => page.evaluate(CHARACTER);
+        /** Shows the side panels in a window the size of the AYN Thor's second screen, plays there and closes it. */
+        const secondScreen = async () => {
+            await until(async () => asked.includes("ready"), Boolean, "The word that there is something to show", 10_000);
+            const popup = new Promise((resolve) => page.once("popup", resolve));
+            const tell = (data) => page.evaluate((data) => { void window.tspsSecond.onmessage({ data }); }, data);
+            await tell("open");
+            const second = await popup;
+            await second.setViewport({ width: 620, height: 540, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+            const answering = setInterval(async () => {
+                if (!asked.includes("bots")) return;
+                asked.length = 0;
+                const from = world.events.length;
+                world.send({ cmd: "bots" });
+                const { bots } = await world.waitFor((event) => event.type === "bots", 20_000, from);
+                await tell(JSON.stringify({ all: bots, mayTravel: true }));
+            }, 250);
+            const fingers = await second.createCDPSession();
+            const finger = (type, ...points) => fingers.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y]) => ({ x, y })) });
+            try {
+                await playOnSecondScreen({
+                    run: (expression) => page.evaluate(expression), say: console.log,
+                    until: (what, look, limitMs) => until(look, Boolean, what, limitMs),
+                    on: {
+                        run: (expression) => second.evaluate(expression),
+                        shoot: (shot) => second.screenshot({ path: path.join(shots, `${name}-${shot}.jpg`), type: "jpeg", quality: 70 }),
+                        async touch([x, y], { holdMs = 60, to } = {}) {
+                            await finger("touchStart", [x, y]);
+                            await sleep(holdMs);
+                            for (let step = 1; to && step <= 10; step++) {
+                                await finger("touchMove", [x + (to[0] - x) * step / 10, y + (to[1] - y) * step / 10]);
+                                await sleep(60);
+                            }
+                            await finger("touchEnd");
+                        },
+                    },
+                });
+            } finally {
+                clearInterval(answering);
+            }
+            await tell("close");
+            await second.close();
+            await page.bringToFront();
+        };
+
         /** Opens the game as the app does (LauncherActivity.play), to be drawn with "webgl" or "webgpu" and with one of the client's presets. */
         const open = async (renderer, graphics = "auto") => {
             const started = Date.now();
@@ -146,7 +204,7 @@ async function visit(name, data, config, play) {
             await open("webgl", config.graphics);
             assert.ok(await page.evaluate("navigator.gpu?.requestAdapter().then(Boolean)"), "with WebGPU there for the taking");
             await play({
-                page, world, shoot, character, open, said: () => console_,
+                page, world, shoot, character, open, secondScreen, said: () => console_,
                 until: (test, what, limitMs) => until(character, test, what, limitMs),
                 async say(text) {
                     await page.keyboard.type(text, { delay: 60 });
@@ -184,7 +242,7 @@ const GRAPHICS = `(() => { const { renderer } = window.osrsClient; return [rende
 const CHAT_LINE = "window.osrsClient.widgetManager.getGroup(162).widgetsByUid.get((162 << 16) | 58).text";
 let copied = null;
 
-const owner = await visit("owner", data, { townsfolk: 25, hunters: 25, pkers: 25 }, async ({ page, world, shoot, character, open, said, until, say }) => {
+const owner = await visit("owner", data, { townsfolk: 25, hunters: 25, pkers: 25 }, async ({ page, world, shoot, character, open, secondScreen, said, until, say }) => {
     assert.deepEqual((await character()).pack, KIT.map(([, amount = 1]) => amount), "a new character has the basic equipment");
     await sleep(15_000);
     await shoot("owner-2-in-world");
@@ -208,6 +266,9 @@ const owner = await visit("owner", data, { townsfolk: 25, hunters: 25, pkers: 25
     await sleep(1500);
     await shoot("owner-4-renamed");
     console.log(`Renamed while he plays: the chat line says ${await page.evaluate(CHAT_LINE)}`);
+
+    await secondScreen();
+    assert.deepEqual(said().filter((line) => /^pageerror/.test(line)), [], "and nothing goes wrong in the game");
 
     // What a hit shows is what it costs, and at 0 the character dies.
     await page.evaluate(NOTE_HITS);

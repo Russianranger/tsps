@@ -48,7 +48,7 @@ abstract class PageActivity : Activity() {
         keyboard = Keyboard(page) { mouse.meta = it }
         controller = Controller(mouse, keyboard, camera(), resources.displayMetrics.density)
         getSystemService(InputManager::class.java).registerInputDeviceListener(devices, null)
-        fillScreen()
+        window.fillScreen()
         page.requestFocus()
     }
 
@@ -77,7 +77,7 @@ abstract class PageActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) fillScreen() else controller.letGo()
+        if (hasFocus) window.fillScreen() else controller.letGo()
     }
 
     override fun onPause() {

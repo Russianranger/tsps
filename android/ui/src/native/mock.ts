@@ -1,17 +1,20 @@
 // A pretend device, so the interface can be built and looked at in a browser on a PC (npm run ui).
 // ?world=stopped|first|downloading|starting|running|stopping|failed  &bots=0..100 (of each kind)  &trial=running|done
 // &webgpu=no is a device whose web view has none, as that of the AYN Thor  &offer=file is a backup that has just been chosen
+// &screens=1 is a device with one screen
 
 import { defaultControls } from "../controls";
 import type { Backup, Bot, Character, Command, Hello, NativePort, Population, Settings, Trial, TrialRow, World } from "./types";
 
-/** Name, place, script and what it fights: a monster, or another PKer. */
-const FOLK: Record<keyof Population, [name: string, x: number, y: number, script: string, foe?: string][]> = {
-    hunters: [["Hunter", 3253, 3270, "hunt_monsters", "Cow"], ["Hunter", 3292, 3171, "hunt_monsters", "Al Kharid warrior"], ["Hunter", 3111, 9838, "hunt_monsters"], ["Hunter", 3336, 3692, "hunt_monsters", "Green dragon"]],
-    pkers: [["Pker", 3090, 3531, "pk_trip", "Pker 1000"], ["Pker", 3245, 3533, "pk_trip"], ["Pker", 3176, 3668, "pk_trip", "Hunter 1000"]],
+const FOLK: Record<keyof Population, [name: string, where: string, doing: string][]> = {
+    hunters: [
+        ["Hunter", "Lumbridge farms", "Fighting a Cow"], ["Hunter", "Al Kharid", "Fighting an Al Kharid warrior"], ["Hunter", "Edgeville Dungeon", "Looking for prey"],
+        ["Hunter", "Wilderness, level 22", "Fighting a Green dragon"],
+    ],
+    pkers: [["Pker", "Wilderness, level 2", "Fighting Pker 1000"], ["Pker", "Wilderness, level 2", "Looking for a fight"], ["Pker", "Wilderness, level 19", "Fighting Hunter 1000"]],
     townsfolk: [
-        ["Trader", 3165, 3487, "roam"], ["Squire", 3213, 3428, "roam"], ["Pilgrim", 3222, 3218, "roam"], ["Knight", 2964, 3380, "roam"], ["Scout", 3087, 3496, "roam"],
-        ["Logger", 3192, 3244, "gather"], ["Logger", 3086, 3237, "gather"], ["Angler", 3087, 3227, "gather"], ["Miner", 3286, 3368, "gather"], ["Miner", 3284, 3370, "gather"],
+        ["Trader", "Grand Exchange", "Walking about"], ["Squire", "Varrock", "Walking about"], ["Pilgrim", "Lumbridge", "Walking about"], ["Knight", "Falador", "Walking about"], ["Scout", "Edgeville", "Walking about"],
+        ["Logger", "Lumbridge woods", "Cutting trees"], ["Logger", "Draynor Village", "Cutting trees"], ["Angler", "Draynor Village", "Fishing"], ["Miner", "Varrock mine", "Mining"], ["Miner", "Varrock mine", "Mining"],
     ],
 };
 
@@ -47,7 +50,7 @@ export function createMock(): NativePort {
     let folk: Population = { townsfolk: each, hunters: each, pkers: each };
     const total = () => folk.townsfolk + folk.hunters + folk.pkers;
     let bots = total();
-    let settings: Settings = { character: "Wayfarer", ownerPowers: true, tutorial: false, ...folk, xpRate: 1, heapMb: 2048, graphics: "auto", webgpu: false, controls: defaultControls };
+    let settings: Settings = { character: "Wayfarer", ownerPowers: true, tutorial: false, ...folk, xpRate: 1, heapMb: 2048, graphics: "auto", webgpu: false, secondScreen: true, controls: defaultControls };
     const [HOUR, NOW] = [3_600_000, Date.now()];
     const at = (hoursAgo: number) => new Date(NOW - hoursAgo * HOUR).toISOString();
     let characters: Character[] = wanted === "first" ? [] : [
@@ -106,11 +109,8 @@ export function createMock(): NativePort {
     }
 
     const botList = (): Bot[] => (Object.keys(FOLK) as (keyof Population)[]).flatMap((kind) => Array.from({ length: folk[kind] }, (_, index) => {
-        const [name, x, y, script, foe] = FOLK[kind][index % FOLK[kind].length];
-        return {
-            username: `${name} ${1000 + ((index * 7919) % 9000)}`, at: { x: x + (index % 5), y: y + (index % 3) }, script,
-            foe: foe ? { name: foe, player: /\d/.test(foe) } : null, status: "running its script", error: null,
-        };
+        const [name, where, doing] = FOLK[kind][index % FOLK[kind].length];
+        return { username: `${name} ${1000 + ((index * 7919) % 9000)}`, where, doing };
     }));
 
     function command(asked: Command) {
@@ -129,7 +129,7 @@ export function createMock(): NativePort {
         hello: (): Hello => ({
             app: {
                 version: "0.1.0", engine: { id: "18c3f0a9d2b47e61", commit: "cd426abb", cacheTarget: "osrs-243_2026-12-09", bytes: 204e6 }, hasGameData,
-                device: { model: "AYN Thor", android: "13", chip: "QCS8550", memoryMb: 11400, cores: 8 }, webView: "146.0.7680.31", webViewBits: 64,
+                device: { model: "AYN Thor", android: "13", chip: "QCS8550", memoryMb: 11400, cores: 8, secondScreen: query.get("screens") !== "1" }, webView: "146.0.7680.31", webViewBits: 64,
             },
             settings, characters, offer, world, lines: ["[Server] Offline world", "[Server] Loading plugins"],
         }),

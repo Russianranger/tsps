@@ -46,6 +46,10 @@ export function SettingsScreen() {
                         name="Graphics" value={settings.graphics} options={GRAPHICS} onChange={(graphics) => set({ graphics })}
                         hint={`${GRAPHICS.find(({ value }) => value === settings.graphics)?.hint} Counts when you next press Play.`}
                     />
+                    {app?.device.secondScreen && <Toggle
+                        name="Second screen" action="second-screen" on={settings.secondScreen} onChange={(secondScreen) => set({ secondScreen })}
+                        hint="Your side panels and the bots, worked by touch while you play. Counts when you next press Play."
+                    />}
                     <Choice
                         name="Memory for the world" value={settings.heapMb} options={MEMORY.map((value) => ({ value, label: gigabytes(value) }))} onChange={(heapMb) => set({ heapMb })}
                         hint={app && `The most it may take. This device has ${gigabytes(app.device.memoryMb)}, and the game needs about 1\u00a0GB beside it.`}

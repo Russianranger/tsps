@@ -2,7 +2,8 @@
 /**
  * Plays for some minutes in the web view of a handheld like the AYN Thor: Chromium 109 as a 32-bit program. Its pages
  * have 4 GB of addresses to live in, however much memory the device has, and Android fills part of them. Goes round the
- * towns of the world and fails when the game runs out of room, or would before long.
+ * towns of the world, with the second screen of such a handheld on, and fails when the game runs out of room, or would
+ * before long.
  *
  *   docker build --platform linux/386 -t chromium-32bit - < android/scripts/chromium-32bit.Dockerfile
  *   node android/scripts/client-32bit-test.mjs --engine android/build/payload --data <folder> --shots <folder> [--stay 40]
@@ -14,6 +15,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { DevTools } from "./devtools.mjs";
+import { COLOURS } from "./second-screen.mjs";
 import { closeWelcome } from "./welcome.mjs";
 import { option, startWorld } from "./world.mjs";
 
@@ -95,14 +97,26 @@ function room() {
     return { used: mb(own.usedKb * 1024), free: mb(free), longest: mb(longest) };
 }
 
+/** The pages the browser has open. */
+const pages = () => fetch(`${BROWSER}/json/list`).then((answer) => answer.json()).then((all) => all.filter(({ type }) => type === "page"));
+
 async function openBrowser() {
     run("docker", "run", "-d", "--name", "chromium", "--network", "host", "--shm-size", "2g", option("image", "chromium-32bit"));
     for (let tries = 0; ; tries++) {
-        const page = await fetch(`${BROWSER}/json/list`).then((answer) => answer.json()).then((pages) => pages.find((each) => each.type === "page")).catch(() => null);
+        const [page] = await pages().catch(() => []);
         if (page) return DevTools.open(page.webSocketDebuggerUrl);
         if (tries === 60) throw new Error("The browser did not start");
         await sleep(1000);
     }
+}
+
+/** The second screen's window: another one of the same page, so what it takes counts too. */
+async function openSecondScreen(page) {
+    const before = (await pages()).map(({ id }) => id);
+    await page.send("Runtime.evaluate", { expression: `openSecondScreen(window.open("", "", "popup,width=620,height=540")).then(() => true)`, awaitPromise: true, userGesture: true });
+    const second = await DevTools.open((await pages()).find(({ id }) => !before.includes(id)).webSocketDebuggerUrl);
+    await second.send("Emulation.setDeviceMetricsOverride", { width: 620, height: 540, deviceScaleFactor: 2, mobile: true });
+    return second;
 }
 
 const world = startWorld({ engine, data, config: { owner: NAME, townsfolk: 25, hunters: 25, pkers: 25, tutorial: false, panelToken: TOKEN } });
@@ -129,7 +143,7 @@ try {
         await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     };
     const key = (type, name, code) => page.send("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code });
-    const shoot = async (name) => fs.writeFileSync(path.join(shots, `${name}.jpg`), Buffer.from((await page.send("Page.captureScreenshot", { format: "jpeg", quality: 70 })).data, "base64"));
+    const shoot = async (name, of = page) => fs.writeFileSync(path.join(shots, `${name}.jpg`), Buffer.from((await of.send("Page.captureScreenshot", { format: "jpeg", quality: 70 })).data, "base64"));
 
     const opened = Date.now();
     const since = () => Math.round((Date.now() - opened) / 1000);
@@ -150,8 +164,10 @@ try {
     console.log(`In the world after ${since()} s`);
     alive();
     await closeWelcome({ run: (expression) => page.run(expression), touch });
-    await sleep(3000);
+    const second = await openSecondScreen(page);
+    await sleep(5000);
     await shoot("32-bit-lumbridge");
+    await shoot("32-bit-second-screen", second);
 
     let least = Infinity;
     for (const [town, [x, y]] of Object.entries(TOWNS)) {
@@ -176,10 +192,13 @@ try {
         console.log(`${String(since()).padStart(4)} s  ${town.padEnd(15)} ${now.used} MB in use, ${now.free} MB of addresses free, ${now.longest} in one piece; ${JSON.stringify(await page.run(STATE))}`);
     }
     await page.run("drawing = true");
-    await sleep(8000);
+    await sleep(10_000);
     await shoot("32-bit-last-town");
+    await shoot("32-bit-second-screen-later", second);
     assert.ok(least >= ROOM_MB, `there were always ${ROOM_MB} MB of addresses free, and not ${least}`);
     assert.equal((await page.run(STATE)).state, 30, "still in the game");
+    const colours = await second.run(COLOURS);
+    assert.ok(colours > 200, `the second screen still shows the inventory, and not ${colours} colours`);
     console.log(`Never fewer than ${least} MB of addresses free`);
 } catch (error) {
     console.error(execFileSync("sh", ["-c", "docker logs chromium 2>&1 | grep -E '^\\[[0-9:]+/[0-9.]+:(ERROR|FATAL)' | grep -vE 'CONSOLE|bus.cc|ptrace|process_(memory|snapshot)' | tail -20"], { encoding: "utf8" }));

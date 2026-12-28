@@ -81,6 +81,33 @@
         }),
     };
 
+    // The second screen of a handheld that has two (SecondScreen.kt). The app says when to open a window for it, once there is a
+    // game to show the side panels of (client/game/secondScreen).
+    if (window.tspsSecond) {
+        let [handle, opened] = [undefined, 0];
+        const host = { askOthers: () => tspsSecond.postMessage("bots") };
+        tspsSecond.onmessage = async ({ data }) => {
+            if (data === "open") {
+                const [mine, page] = [++opened, window.open("", "", "popup")];
+                const made = page && await window.openSecondScreen(page, host);
+                if (mine === opened) handle = made;
+                else made?.close(); // it was closed before it was there
+            } else if (data === "close") {
+                opened++;
+                handle?.close();
+                handle = undefined;
+            } else {
+                const { all, mayTravel } = JSON.parse(data);
+                handle?.others(all.map(({ username, where, doing }) => ({ name: username, where, doing })), mayTravel);
+            }
+        };
+        const waiting = setInterval(() => {
+            if (!window.osrsClient || !window.openSecondScreen) return;
+            clearInterval(waiting);
+            tspsSecond.postMessage("ready");
+        }, 500);
+    }
+
     // The world keeps a character for up to a minute when its player goes in the middle of a fight, and turns away whoever
     // signs in as him until then. When the game is opened anew that is the app itself, so it asks again.
     const [LOGIN_SCREEN, ASK_AGAIN_MS] = [10, 3000];

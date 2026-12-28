@@ -1,10 +1,12 @@
 package io.github.russianranger.tsps
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -33,12 +35,14 @@ class GameActivity : PageActivity() {
     private var openedAt = 0L
     private var lastSeen = "nothing"
     private lateinit var gameCamera: Camera
+    private lateinit var second: SecondScreen
     private val controllers = LinkedHashSet<String>()
 
     override fun camera() = Camera(page, ORIGIN, keyboard).also { gameCamera = it }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        second = SecondScreen(this, page, ORIGIN, { link.command(JSONObject().put("cmd", "bots")) }, ::tell)
         useControls(intent)
         controller.onFirstUse = {
             controllers.add(it.description)
@@ -50,6 +54,22 @@ class GameActivity : PageActivity() {
         link.connect()
         page.setBackgroundColor(Color.BLACK)
         page.webChromeClient = object : WebChromeClient() {
+            /** Any other window than that of the second screen is a link out of the game. Where to shows only as it loads. */
+            override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, result: Message): Boolean {
+                if (second.expected) return second.take(result)
+                val passing = WebView(this@GameActivity)
+                passing.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                        openOutside(request.url)
+                        view.post(view::destroy)
+                        return true
+                    }
+                }
+                (result.obj as WebView.WebViewTransport).webView = passing
+                result.sendToTarget()
+                return true
+            }
+
             override fun onConsoleMessage(message: ConsoleMessage): Boolean {
                 val level = message.messageLevel()
                 val said = message.message()
@@ -84,7 +104,12 @@ class GameActivity : PageActivity() {
                 return true
             }
         }
+        useSecondScreen()
         load()
+    }
+
+    private fun useSecondScreen() {
+        second.wanted = intent.getBooleanExtra(SECOND_SCREEN, true)
     }
 
     private fun load() {
@@ -115,6 +140,7 @@ class GameActivity : PageActivity() {
         val drawn = asked(RENDERER)
         setIntent(intent)
         useControls(intent)
+        useSecondScreen()
         if (asked(RENDERER) != drawn) load()
         else page.evaluateJavascript("window.tspsGame?.graphics(${JSONObject.quote(asked(GRAPHICS))})", null)
     }
@@ -141,24 +167,35 @@ class GameActivity : PageActivity() {
     private fun onWorld(state: JSONObject) {
         if (state.optString("state") != WorldState.RUNNING) return finish()
         if (run == 0L && !Mouse.canClick) tell("This Android does not let the app press a mouse button: the controller cannot click")
+        second.mayTravel = state.optJSONObject("ready")?.optBoolean("ownerPowers") == true
+        state.optJSONArray("bots")?.let(second::showBots)
         val now = state.optLong("since")
         if (run != 0L && run != now) load() // the world was started again while the game was out of sight
         run = now
     }
 
+    /** One reason for it is that the game has been moved to the other screen. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        second.update()
+    }
+
     override fun onStart() {
         super.onStart()
         shown = true
+        second.inFront = true
         clock.postDelayed(::measure, MEASURE_EVERY_MS)
     }
 
     override fun onStop() {
         shown = false
+        second.inFront = false
         clock.removeCallbacksAndMessages(null)
         super.onStop()
     }
 
     override fun onDestroy() {
+        second.destroy()
         link.disconnect()
         super.onDestroy()
     }
@@ -188,6 +225,7 @@ class GameActivity : PageActivity() {
 
     companion object {
         const val CONTROLS = "controls"
+        const val SECOND_SCREEN = "secondScreen"
 
         /** What the client's address calls the way it draws: "webgl" or "webgpu". */
         const val RENDERER = "renderer"

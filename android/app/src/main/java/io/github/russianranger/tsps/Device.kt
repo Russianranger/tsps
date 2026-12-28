@@ -17,6 +17,7 @@ object Device {
         .put("chip", if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else Build.HARDWARE)
         .put("memoryMb", memoryMb(context))
         .put("cores", Runtime.getRuntime().availableProcessors())
+        .put("secondScreen", SecondScreen.exists(context))
 
     fun memoryMb(context: Context) = memory(context).totalMem / Engine.MB
 

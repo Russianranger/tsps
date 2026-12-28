@@ -34,7 +34,7 @@ going by the old one. Without the secret, as in a fork, a build has the test key
 ## How it fits together
 
 ```
-launcher (ui/, a web page)  ──┐ asks and is told              the game (client/, unchanged)
+launcher (ui/, a web page)  ──┐ asks and is told              the game (client/, as upstream has it)
 LauncherActivity              │                               GameActivity, a web view
                               ▼                                     │ http :43580, ws :43594
 WorldService, a foreground service in its own process               │ on 127.0.0.1 only
@@ -142,6 +142,27 @@ a panel or the world map, so `game` calls a function of `pad.js` for those inste
 If a stick or a trigger does nothing, look in *Log* for the line `Controller:`, or share a problem report: both say what
 the controller is, which axes it has, and which of them the app took for the right stick.
 
+## The second screen
+
+On a handheld with two screens, such as the AYN Thor, the other one shows the game's side panels for the fingers: the
+inventory always, beside it the panel chosen with the stones below, the gauges for health, prayer, run and special attack
+above them, and a list of the bots, where they are and what they do. A long touch opens the menu that a right click opens.
+The first screen keeps the world, the chat and the map, and all that was there before. *Second screen* in Settings switches it
+off; a device with one screen has neither the switch nor any of what follows.
+
+- [`SecondScreen.kt`](app/src/main/java/io/github/russianranger/tsps/SecondScreen.kt) finds a screen made for fingers: one that
+  is built in, or else small. A television is left alone. The window it puts there never takes the focus, so the controller
+  stays with the game.
+- What it shows is a window that the game's own page opens (`pad.js`), so both screens are one client with one connection.
+- [`client/game/secondScreen`](../client/game/secondScreen) is that window: `SecondScreenPage.tsx` the page, `SecondScreen.ts`
+  the panels in it. These are the game's own panels, drawn by its own widget renderer on a second canvas, and only when
+  something in them has changed. Touches go through the client's own handling of clicks, with a pointer of their own. One line
+  in `client/index.tsx` brings it in; the client has no other change.
+- `SecondScreen.ts` reaches into the client's widget classes, so an update from upstream can break it.
+  `scripts/client-test.mjs` says so: it wields, switches, drags and opens menus there and looks at what became of it.
+
+To try it on one screen, sign in with a desktop browser and run `openSecondScreen(window.open("", "", "popup"))` in its console.
+
 ## Room for the game's page
 
 Plenty of 64-bit devices run web pages in a 32-bit process, because *Android System WebView* asks for one: the version
@@ -222,12 +243,12 @@ file by its checksum.
 2. The server's own rules for bot scripts and plans, and the full world on a PC: boot, 0 to 150 bots, whether hunters and
    PKers find their fights, saving, a second start (`world-results`).
 3. The real client signing in with every other host out of reach, a new name while it plays, a fight to the death, a PKer
-   attacking in the Wilderness, the world drawn with WebGL and with WebGPU in a browser that has both, and a start of that
-   world's backup in another place, without Owner powers (`client-shots`); then a round of ten towns in a 32-bit Chromium 109
-   with as much of its room taken as Android takes (`client-shots-32bit`).
+   attacking in the Wilderness, the second screen's panels in a second window, the world drawn with WebGL and with WebGPU in a
+   browser that has both, and a start of that world's backup in another place, without Owner powers (`client-shots`); then a
+   round of ten towns in a 32-bit Chromium 109 with as much of its room taken as Android takes (`client-shots-32bit`).
 4. The APK on Android 13 and 15 emulators: update from the test key, start, play by touch and with virtual controllers of
-   three makes, a crash of the page, a new name, the switches for graphics, a backup through Android's file picker, trial,
-   stop, swipe away. Then the app is uninstalled and installed again, and the backup brings the world back
+   three makes, on two screens, a crash of the page, a new name, the switches for graphics, a backup through Android's file
+   picker, trial, stop, swipe away. Then the app is uninstalled and installed again, and the backup brings the world back
    (`emulator-shots-13` and `-15`).
 
 ## Not there yet

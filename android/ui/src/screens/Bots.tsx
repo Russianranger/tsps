@@ -2,8 +2,7 @@ import { useEffect } from "react";
 import { Panel, Stepper, Table, complain } from "../kit";
 import { plural } from "../format";
 import { request, saveSettings, useApp } from "../native/bridge";
-import type { Bot, Population } from "../native/types";
-import { placeOf } from "../places";
+import type { Population } from "../native/types";
 
 const STEP = 25;
 const MOST = 100;
@@ -15,16 +14,6 @@ const KINDS: { kind: keyof Population; name: string; hint: string }[] = [
     { kind: "hunters", name: "Hunters", hint: "Kill monsters all over the world." },
     { kind: "pkers", name: "PKers", hint: "Attack you too, in the Wilderness." },
 ];
-
-/** What someone does who is not in a fight. The trade of a townsperson is in the name; what the script is called says less. */
-const TRADES: Record<string, string> = { Logger: "Cutting trees", Angler: "Fishing", Miner: "Mining" };
-const IDLE: Record<string, string> = { gather: "Gathering", hunt_monsters: "Looking for prey", pk_trip: "Looking for a fight" };
-
-function doing({ username, script, foe, error }: Bot): string {
-    if (error) return error;
-    if (foe) return `Fighting ${foe.player ? "" : /^[aeiou]/i.test(foe.name) ? "an " : "a "}${foe.name}`;
-    return TRADES[username.split(" ")[0]] ?? IDLE[script ?? ""] ?? "Walking about";
-}
 
 export function BotsScreen() {
     const { world, settings } = useApp();
@@ -62,7 +51,7 @@ export function BotsScreen() {
                     ? <div className="scroll focusable list" tabIndex={0}>
                         <Table
                             label="Bots" rows={world.bots} rowKey={(bot) => bot.username}
-                            columns={[{ name: "Name", cell: (bot) => bot.username }, { name: "Where", cell: (bot) => placeOf(bot.at) }, { name: "Doing", cell: doing }]}
+                            columns={[{ name: "Name", cell: (bot) => bot.username }, { name: "Where", cell: (bot) => bot.where }, { name: "Doing", cell: (bot) => bot.doing }]}
                         />
                     </div>
                     : <p className="empty">{!running ? "The world is not running, so nobody is about." : world.bots ? "Nobody is about." : "Looking who is about."}</p>}

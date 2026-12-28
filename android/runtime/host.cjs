@@ -21,6 +21,7 @@ const { prepareWorld, writeCacheManifest, keepWorldSettings } = require("./lib/p
 const { ensureCache } = require("./lib/cache.cjs");
 const { runTrial } = require("./lib/trial.cjs");
 const { copyWorld } = require("./lib/copy.cjs");
+const { inWords } = require("./lib/whereabouts.cjs");
 
 const HOST = Symbol.for("tsps.android.host");
 const METRICS_EVERY_MS = 5_000;
@@ -150,7 +151,7 @@ async function main() {
   const commands = {
     stop: () => stop("asked to stop"),
     population: async ({ cmd: _, ...counts }) => emit({ type: "population", ...(await host().setPopulation(counts)) }),
-    bots: () => emit({ type: "bots", bots: host().bots() }),
+    bots: () => emit({ type: "bots", bots: host().bots().map(inWords) }),
     trial: async (options) => {
       if (trial) throw new Error("A bot trial is already running");
       trial = new AbortController();
@@ -193,7 +194,7 @@ async function main() {
   enter("opening");
   await Promise.all([waitForPort(config.gamePort, "The game server", 30_000), waitForPort(config.clientPort, "The client's file server", 30_000)]);
   life.ready = true;
-  emit({ type: "ready", bootMs: sinceStart(), gamePort: config.gamePort, clientPort: config.clientPort, panelPort: config.panelPort });
+  emit({ type: "ready", bootMs: sinceStart(), gamePort: config.gamePort, clientPort: config.clientPort, panelPort: config.panelPort, ownerPowers: config.ownerPowers });
 
   const { townsfolk, hunters, pkers } = config;
   await commands.population({ townsfolk, hunters, pkers }).catch((error) => emit({ type: "command-failed", cmd: "population", message: error.message }));

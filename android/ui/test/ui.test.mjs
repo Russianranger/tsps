@@ -22,17 +22,6 @@ test("a D-pad goes to the nearest control straight ahead", async () => {
     assert.ok(distance(from, box(300, 300, 50, 40), [1, 0]) !== null, "and leaves it when it must");
 });
 
-test("a place is named by the town it is in or near, or by its level of the Wilderness", async () => {
-    const { placeOf } = await load("places.ts");
-    assert.equal(placeOf({ x: 3164, y: 3490 }), "Grand Exchange");
-    assert.equal(placeOf({ x: 3029, y: 3267 }), "Near Port Sarim");
-    assert.equal(placeOf({ x: 1200, y: 3000 }), "Far from town");
-    assert.equal(placeOf({ x: 3111, y: 9838 }), "Edgeville Dungeon");
-    assert.equal(placeOf({ x: 3090, y: 3519 }), "Edgeville", "south of the ditch");
-    assert.equal(placeOf({ x: 3090, y: 3524 }), "Wilderness, level 1");
-    assert.equal(placeOf({ x: 3336, y: 3692 }), "Wilderness, level 22");
-});
-
 test("a day is said as people say it", async () => {
     const { day } = await load("format.ts");
     const now = new Date(2026, 11, 28, 0, 30);
