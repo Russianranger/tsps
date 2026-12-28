@@ -20,6 +20,7 @@ const heapMb = Number(option("heap", "1536"));
 const out = option("out", null);
 const mb = (bytes) => Math.round(bytes / 1048576);
 
+const began = new Date().toISOString();
 const lines = [];
 const log = (line) => lines.push(line);
 const tail = (count) => lines.slice(-count).join("\n");
@@ -116,6 +117,12 @@ const second = await secondRun();
 const problems = lines.filter((line) => /\berror\b|failed to initialize/i.test(line) && !/\b0 errors?\b/i.test(line));
 console.log(`\n${lines.length} log lines, ${problems.length} mention an error`);
 for (const line of [...new Set(problems.map((each) => each.slice(0, 200)))].slice(0, 15)) console.log(`  ${line}`);
+
+// What goes wrong in every blow of every fight does no harm that anybody sees, but it fills the device with its log.
+const errors = fs.readFileSync(path.join(data, "logs/server.log"), "utf8").split("\n").filter((line) => line >= began && /^\S+ \[ERROR\]/.test(line));
+const kinds = Map.groupBy(errors, (line) => line.replace(/^\S+ /, "").replace(/\d+/g, "N").slice(0, 200));
+console.log(`The server's log has ${errors.length} errors`);
+for (const [kind, { length }] of [...kinds].sort(([, a], [, b]) => b.length - a.length).slice(0, 15)) console.log(`${String(length).padStart(6)} times ${kind}`);
 if (out) {
     fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
     fs.writeFileSync(out, `${JSON.stringify({ heapMb, bootMs: first.ready.bootMs, secondBootMs: second.bootMs, npcs: second.npcs, trial: first.result, bots: first.bots }, null, 2)}\n`);
@@ -126,3 +133,4 @@ if (process.env.GITHUB_STEP_SUMMARY) {
     fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, ["## Bot trial on the Actions runner", "", `First start ${(first.ready.bootMs / 1000).toFixed(1)} s, second ${(second.bootMs / 1000).toFixed(1)} s, ${second.npcs} NPCs.`, "",
         "| Bots | Tick avg (ms) | p95 | max | CPU (cores) | Peak RSS (MB) | Heap (MB) | |", "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |", ...rows, ""].join("\n"));
 }
+assert.ok(errors.length <= 50, "the server's log is not flooded with errors");

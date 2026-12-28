@@ -54,6 +54,7 @@ async function runTrial({ steps = DEFAULT_STEPS, settleSeconds = 20, measureSeco
       await pause(settleSeconds * 1000, signal);
 
       const from = now();
+      const cpu = process.cpuUsage();
       const lengthMs = measureSeconds * 1000;
       let peakRss = 0;
       while (now() - from < lengthMs) {
@@ -61,10 +62,11 @@ async function runTrial({ steps = DEFAULT_STEPS, settleSeconds = 20, measureSeco
         peakRss = Math.max(peakRss, process.memoryUsage.rss());
         say("step", { index, target, phase: "measuring", progress: Math.min(1, (now() - from) / lengthMs), bots: host.population().bots });
       }
+      const used = process.cpuUsage(cpu); // in µs; what stats() says goes for the time since it was last asked, by anyone
       const stats = host.stats(from);
       const failing = host.bots().filter((bot) => bot.error);
       const row = {
-        target, bots: stats.bots, players: stats.players, seconds: measureSeconds, tick: stats.tick, cpu: stats.cpu,
+        target, bots: stats.bots, players: stats.players, seconds: measureSeconds, tick: stats.tick, cpu: Number(((used.user + used.system) / 1000 / (now() - from)).toFixed(2)),
         memory: { ...stats.memory, peakRss }, failing: failing.length, errors: [...new Set(failing.map((bot) => bot.error))].slice(0, 5),
         verdict: verdictOf(stats.tick),
       };

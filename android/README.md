@@ -6,9 +6,8 @@ the first start. It is built to answer one question first: how many bots does a 
 Everything lives in `android/`. Outside it the app adds [`android.yml`](../.github/workflows/android.yml) and its bots'
 plans and scripts in [`server/plugins/bots`](../server/plugins/bots) with their tests. Of the server it changes a few lines
 only, so merging upstream stays easy: two tables that kept every bot who left in memory (`SkillingTimer.js`,
-`Wilderness.plugin.js`), the search for a player by name, which every bot does hundreds of times a tick (`World.ts`), and the
-name a client gets at login, which is now the one the character goes by (`NetworkBuilder.ts`).
-The world is that of [RSPSApp/tsps](https://github.com/RSPSApp/tsps) as of 2026-12-25 (`a9932e7d`).
+`Wilderness.plugin.js`), and the name a client gets at login, which is now the one the character goes by (`NetworkBuilder.ts`).
+The world is that of [RSPSApp/tsps](https://github.com/RSPSApp/tsps) as of 2026-12-28 (`44797fcd`).
 
 ## Get the app
 
