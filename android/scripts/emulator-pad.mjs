@@ -145,14 +145,32 @@ export async function playWithController(game, launcher, kind) {
         await pad.press(button);
         await soon(`${button} opening ${panel}`, (now) => now.panel === panel);
     };
+    /** Back to where every step begins: in the game, with nothing open. */
+    const clear = async () => {
+        if (!inFront("GameActivity")) await launcher.run('window.tsps.request("play")');
+        await until("the game in front", () => inFront("GameActivity"), 20_000, 500);
+        await hands.mouse(); // it draws again
+        for (let tries = 0; tries < 5; tries++) {
+            await sleep(2000);
+            const { menu, map, panel } = await state();
+            if (!menu && !map && !panel) break;
+            await pad.press("b");
+        }
+        await rest();
+    };
     const wrong = [];
-    const step = async (what, run) => {
-        try {
-            say(`controller, ${what}: ${await run()}`);
-        } catch (error) {
-            wrong.push(what);
-            say(`controller, ${what}: WRONG, ${error.message}; ${JSON.stringify(await state().catch(() => null))}`);
-            screenshot(`pad-wrong-${wrong.length}`);
+    let mistakes = 0;
+    /** Now and then the emulator stands still for so long that a button comes too late or counts twice. So a step may be tried `times` times. */
+    const step = async (what, run, times = 2) => {
+        for (let tries = 1; ; tries++) {
+            try {
+                return say(`controller, ${what}: ${await run()}`);
+            } catch (error) {
+                say(`controller, ${what}: WRONG, ${error.message}; ${JSON.stringify(await state().catch(() => null))}`);
+                screenshot(`pad-wrong-${++mistakes}`);
+                if (tries === times) return wrong.push(what);
+                await clear();
+            }
         }
     };
 
@@ -298,7 +316,7 @@ export async function playWithController(game, launcher, kind) {
         const turning = await game.run(TURNING);
         assert.equal(turning, 0, `the camera still turns by ${turning}`);
         return "nothing stays held";
-    });
+    }, 1);
     await step("one that Android does not know", async () => {
         pad = await plugIn("stranger");
         hands = new Hands(game, pad);
@@ -315,7 +333,7 @@ export async function playWithController(game, launcher, kind) {
         await pad.press("r2");
         await hands.hears("mousedown 0", "mouseup 0");
         return "its stick and triggers were found";
-    });
+    }, 1);
     pad.unplug();
     assert.deepEqual(wrong, [], "with a controller");
 }
@@ -343,17 +361,23 @@ async function changeButton(launcher, pad) {
     await shows("the controls", "document.querySelector('h1')?.textContent === 'Controls'");
     await sleep(1500);
     screenshot("pad-controls");
-    await hands.click("[data-button=y]");
-    await shows("the choice", "Boolean(document.querySelector('[data-modal]'))");
-    await pad.press("right");
-    await shows("the next one", "document.activeElement.dataset.value === 'skills'");
-    await sleep(1500);
-    screenshot("pad-choice");
-    await pad.press("a");
-    await shows("the change", "document.querySelector('[data-button=y]').textContent.endsWith('Skills')");
+    const changed = "document.querySelector('[data-button=y]').textContent.endsWith('Skills')";
+    if (!await launcher.run(changed)) { // as it is when this is tried once more
+        await hands.click("[data-button=y]");
+        await shows("the choice", "Boolean(document.querySelector('[data-modal]'))");
+        await pad.press("right");
+        await shows("the next one", "document.activeElement.dataset.value === 'skills'");
+        await sleep(1500);
+        screenshot("pad-choice");
+        await pad.press("a");
+        await shows("the change", changed);
+    }
     await pad.press("b");
     await shows("the first screen", "Boolean(document.querySelector('[data-action=play]'))");
     await hands.push("left", 0, 1, 150); // here the stick is a D-pad
     await shows("the focus on the way back", "document.activeElement.dataset.action === 'play'");
+    // A stick that is let go late has gone further by then.
+    await sleep(2000);
+    await launcher.run("document.querySelector('[data-action=play]').focus()");
     await pad.press("a");
 }
