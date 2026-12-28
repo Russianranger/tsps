@@ -77,9 +77,16 @@ export class Page extends DevTools {
         }
     }
 
-    /** Touches the screen where the element is, as a finger would. */
+    /** Touches the screen where the element is, as a finger would: once the page has drawn itself there, if it had to scroll. */
     async tap(selector) {
-        const at = await this.run(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: (r.x + r.width / 2) * devicePixelRatio, y: (r.y + r.height / 2) * devicePixelRatio }; })()`);
+        const at = await this.run(`(async () => {
+            const element = document.querySelector(${JSON.stringify(selector)});
+            if (!element) return null;
+            element.scrollIntoView({ block: "center" });
+            await Promise.race([new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))), new Promise((late) => setTimeout(late, 2000))]);
+            const { x, y, width, height } = element.getBoundingClientRect();
+            return { x: (x + width / 2) * devicePixelRatio, y: (y + height / 2) * devicePixelRatio };
+        })()`);
         assert.ok(at, `${selector} is on the page`);
         shell(`input tap ${Math.round(at.x)} ${Math.round(at.y)}`);
     }
@@ -138,5 +145,23 @@ export class Launcher {
     async tap(selector) {
         await this.world(); // there, or there again
         await this.page.tap(selector);
+    }
+
+    /** Touches the element until that has had its effect: an emulator that stands still for seconds, as this one does, lets a touch go. */
+    async press(selector, what, done, limitMs = 20_000) {
+        for (let tries = 1; ; tries++) {
+            await this.tap(selector);
+            try {
+                return await until(what, done, limitMs, 300);
+            } catch (error) {
+                if (tries === 3) throw error;
+                say(`touched ${selector} in vain; once more`);
+            }
+        }
+    }
+
+    /** Opens the game, or brings it back. */
+    play() {
+        return this.press("[data-action=play]", "the game in front", () => /ResumedActivity.*GameActivity/.test(shellOr("dumpsys activity activities")));
     }
 }

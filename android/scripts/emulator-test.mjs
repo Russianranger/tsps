@@ -62,6 +62,12 @@ async function follow(launcher, state, limitMs) {
     }, limitMs, 500);
 }
 
+const start = (launcher) => launcher.press("[data-action=start]", "the start", async () => (await launcher.world()).state !== "stopped");
+async function stop(launcher) {
+    await launcher.press("[data-action=stop]", "the stop", async () => (await launcher.world()).state !== "running");
+    await follow(launcher, "stopped", 90_000);
+}
+
 const metricsLine = ({ metrics, device }) => `${metrics.bots} bots, ${metrics.players} players, tick avg ${metrics.tick.avg} p95 ${metrics.tick.p95} max ${metrics.tick.max} ms, rss ${Math.round(metrics.memory.rss / 1048576)} MB, device ${device.freeMb} MB free`;
 
 /** What Android knows about a failure: which screen is in front, why the app's processes ended, crashes, the world's log. */
@@ -147,9 +153,8 @@ async function askForWebGpu(launcher) {
     /** What the client has said about the way it draws, by the log. */
     const drawn = async () => (await launcher.run("window.tsps.lines()")).filter((line) => line.includes("[renderer]")).map((line) => line.replace(/^.*\[renderer\] /, ""));
     assert.deepEqual([...new Set(await drawn())], ["using webgl"], "until then the game is drawn with WebGL");
-    await launcher.tap("[data-tab=settings]");
-    await until("the settings", () => launcher.run("Boolean(document.querySelector('[data-action=webgpu]'))"), 10_000, 300);
-    await launcher.tap("[role=radio][data-value=low]");
+    await launcher.press("[data-tab=settings]", "the settings", () => launcher.run("Boolean(document.querySelector('[data-action=webgpu]'))"));
+    await launcher.press("[role=radio][data-value=low]", "the choice of graphics", () => launcher.run("document.querySelector('[role=radio][data-value=low]').getAttribute('aria-checked') === 'true'"));
     const known = await launcher.run("Boolean(navigator.gpu)");
     assert.equal(await launcher.run("document.querySelector('[data-action=webgpu]').disabled"), !known, "only a web view that knows WebGPU can be asked for it");
     if (known) await launcher.tap("[data-action=webgpu]");
@@ -157,8 +162,8 @@ async function askForWebGpu(launcher) {
     await sleep(1200);
     screenshot("launcher-webgpu");
     await launcher.run("window.tsps.home()");
-    await launcher.tap("[data-action=play]");
     const from = Date.now();
+    await launcher.play();
     const game = await Page.find(GAME);
     await until("opening the game anew", () => game.run("new URLSearchParams(location.search).get('renderer') === 'webgpu'").catch(() => false), 30_000, 300);
     await signedIn(game, 8 * 60_000);
@@ -179,10 +184,10 @@ async function moveIn(launcher) {
     await sleep(1500);
     screenshot("installed-anew");
     await restore(launcher);
-    await launcher.tap("[data-action=start]");
+    await start(launcher);
     const world = await follow(launcher, "running", 10 * 60_000);
     say(`the restored world is ready after ${(world.ready.bootMs / 1000).toFixed(1)} s`);
-    await launcher.tap("[data-action=play]");
+    await launcher.play();
     const game = await Page.find(GAME);
     await signedIn(game, 8 * 60_000);
     assert.equal(await preset(game), "Low", "the settings came along too");
@@ -195,8 +200,7 @@ async function moveIn(launcher) {
     game.close();
     shell("input keyevent KEYCODE_BACK");
     await until("the launcher", () => launcher.run("Boolean(document.querySelector('[data-action=stop]'))"), 30_000);
-    await launcher.tap("[data-action=stop]");
-    await follow(launcher, "stopped", 90_000);
+    await stop(launcher);
 }
 
 async function main() {
@@ -216,8 +220,7 @@ async function main() {
     await sleep(2500);
     screenshot("launcher-stopped");
 
-    await launcher.tap("[data-action=start]");
-    await until("starting", async () => (await launcher.world()).state !== "stopped", 15_000, 200);
+    await start(launcher);
     await sleep(1200);
     screenshot("launcher-starting");
     let world = await follow(launcher, "running", 15 * 60_000);
@@ -227,9 +230,9 @@ async function main() {
     await sleep(3000);
     screenshot("launcher-running");
 
-    await launcher.tap("[data-action=play]");
-    let game = await Page.find(GAME);
     const opened = Date.now();
+    await launcher.play();
+    let game = await Page.find(GAME);
     await signedIn(game, 8 * 60_000);
     say(`in the game ${((Date.now() - opened) / 1000).toFixed(0)} s after opening it; ${await game.run("document.querySelector('canvas')?.width + 'x' + document.querySelector('canvas')?.height + ' canvas, ' + innerWidth + 'x' + innerHeight + ' page'")}`);
     await sleep(20_000);
@@ -302,8 +305,7 @@ async function main() {
     screenshot("share");
     shell("input keyevent KEYCODE_BACK");
     await sleep(1000);
-    await launcher.tap("[data-action=stop]");
-    await follow(launcher, "stopped", 90_000);
+    await stop(launcher);
     assert.equal(shellOr("ps -A -o NAME | grep tsps_node"), "", "the world's process has ended");
     say(`saved: ${asApp("ls -s files/world/saves").replaceAll("\n", ", ")}`);
     await sleep(1500);

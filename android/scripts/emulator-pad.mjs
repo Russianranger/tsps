@@ -210,13 +210,15 @@ export async function playWithController(game, launcher, kind) {
         const all = JSON.stringify(turning);
         assert.ok(turning.full * turning.arrow > 0 && turning.full * turning.left < 0, `right is where the right arrow key turns: ${all}`);
         assert.ok(turning.half * turning.full > 0 && Math.abs(turning.full) > Math.abs(turning.half) * 1.5, `further is faster: ${all}`);
-        const heights = [];
-        for (const y of [1, -1]) {
-            await hands.push("left", 0, y, 1200);
-            heights.push(await settled("pitch"));
+        await hands.push("left", 0, 1, 1200);
+        const low = await settled("pitch");
+        pad.stick("left", 0, -1); // as long as it takes: this slow, a game may not draw one frame in a second
+        try {
+            await soon("up raising the camera", (now) => now.pitch > low);
+        } finally {
+            pad.stick("left", 0, 0);
         }
-        assert.ok(heights[1] > heights[0], `up raises the camera: ${heights}`);
-        return `the camera turns ${all} units a second, and rises from ${heights.join(" to ")}`;
+        return `the camera turns ${all} units a second, and rises from ${low} to ${await settled("pitch")}`;
     });
     await step("shoulder buttons", async () => {
         await hands.steer(width * 0.5, height * 0.5);
