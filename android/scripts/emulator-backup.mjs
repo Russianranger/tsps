@@ -9,15 +9,25 @@ import { APP, asApp, say, screenshot, shell, shellOr, sleep, until } from "./emu
 export const NEW_NAME = "Sir Pixel";
 const DOWNLOADS = "/sdcard/Download";
 
-/** Touches something of another app, by the words on it or those that are read out for it. */
+/**
+ * Touches something of another app, by the words on it or those that are read out for it. A file's name can be half under
+ * Android's own bar at the bottom, so the touch goes to the middle of what one can see of the whole card or button.
+ */
 async function touch(words, what, limitMs = 40_000) {
     const at = await until(what, () => {
         shellOr("uiautomator dump /sdcard/screen.xml");
-        const nodes = shellOr("cat /sdcard/screen.xml").match(/<node [^>]*>/g) ?? [];
-        const node = nodes.find((each) => ["text", "content-desc"].some((name) => words.test(new RegExp(` ${name}="([^"]*)"`).exec(each)?.[1] ?? "")));
-        return node && /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node).slice(1).map(Number);
+        const nodes = (shellOr("cat /sdcard/screen.xml").match(/<node [^>]*>/g) ?? []).map((node) => {
+            const [left, top, right, bottom] = /bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"/.exec(node).slice(1).map(Number);
+            return { node, left, top, right, bottom, area: (right - left) * (bottom - top) };
+        });
+        const named = nodes.find(({ node }) => ["text", "content-desc"].some((name) => words.test(new RegExp(` ${name}="([^"]*)"`).exec(node)?.[1] ?? "")));
+        if (!named) return null;
+        const around = nodes.filter((each) => / (clickable|focusable)="true"/.test(each.node) && each.left <= named.left && each.top <= named.top && each.right >= named.right && each.bottom >= named.bottom);
+        const { left, top, right, bottom } = around.sort((a, b) => a.area - b.area)[0] ?? named;
+        const seen = Math.min(bottom, Math.max(...nodes.map((each) => each.bottom)) * 0.93);
+        return { x: Math.round((left + right) / 2), y: Math.round((top + Math.max(top, seen)) / 2) };
     }, limitMs, 1000);
-    shell(`input tap ${Math.round((at[0] + at[2]) / 2)} ${Math.round((at[1] + at[3]) / 2)}`);
+    shell(`input tap ${at.x} ${at.y}`);
 }
 
 const settings = async (launcher) => {
