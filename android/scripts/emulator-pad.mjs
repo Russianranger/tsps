@@ -3,7 +3,7 @@
  * buttons something else to do in the launcher, and pulls it out while a stick is still pushed.
  */
 import assert from "node:assert/strict";
-import { say, screenshot, shellOr, sleep, until } from "./emulator.mjs";
+import { inFront, say, screenshot, shellOr, sleep, until } from "./emulator.mjs";
 import { VirtualPad } from "./virtual-pad.mjs";
 
 /** The side panels, by the interface each one shows. */
@@ -53,8 +53,6 @@ const ARROW = (type) => `document.querySelector("canvas").dispatchEvent(new Keyb
 
 /** The widgets by the minimap that can be pressed, for when the world map's is not found. */
 const ORBS = `[...window.osrsClient.widgetManager.interfaceParents.values()].filter((parent) => [160, 895, 897, 898].includes(parent?.group)).flatMap(({ group }) => [...window.osrsClient.widgetManager.getGroup(group).widgetsByUid.values()]).filter(({ actions }) => actions?.some(Boolean)).map(({ uid, actions }) => (uid >>> 16) + ":" + (uid & 65535) + " " + actions.join("/")).join(", ")`;
-
-const inFront = (screen) => shellOr("dumpsys activity activities").match(/ResumedActivity.*/g)?.some((line) => line.includes(screen));
 
 async function plugIn(kind) {
     const pad = new VirtualPad(kind);

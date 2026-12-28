@@ -18,12 +18,12 @@ export const say = (text) => {
     console.log(line);
 };
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const SLOW_MS = 5_000;
+const [SLOW_MS, HOPELESS_MS] = [5_000, 300_000];
 /** Runs adb and says so when it took long: a tap that waits is an app that does not answer. */
 function adbRaw(args, options) {
     const from = Date.now();
     try {
-        return execFileSync("adb", args, { maxBuffer: 256 * 1048576, stdio: ["ignore", "pipe", "pipe"], ...options });
+        return execFileSync("adb", args, { maxBuffer: 256 * 1048576, stdio: ["ignore", "pipe", "pipe"], timeout: HOPELESS_MS, ...options });
     } finally {
         const took = Date.now() - from;
         if (took > SLOW_MS && !["install", "push"].includes(args[0]) && !args.join(" ").includes("run-as")) say(`slow: adb ${args.join(" ").slice(0, 90)} took ${Math.round(took / 1000)} s`);
@@ -52,6 +52,9 @@ export function colourAt(x, y) {
 
 /** The launcher's process, or the game's with `:game`; "" when there is none. */
 export const processOf = (part = "") => shellOr(`pidof ${APP}${part}`);
+
+/** Whether this screen, of the app or of Android, is the one in front. */
+export const inFront = (screen) => shellOr("dumpsys activity activities").match(/ResumedActivity.*/g)?.some((line) => line.includes(screen)) ?? false;
 
 /** A web page inside the app, through the WebView's own developer tools. */
 export class Page extends DevTools {
@@ -112,7 +115,7 @@ export class Launcher {
             shell(`am start -W -n ${APP}/.LauncherActivity`);
             await sleep(1500);
             // Android brings back the screen it was on: with the game open that is the game, and Back leads to the launcher.
-            if (/ResumedActivity.*GameActivity/.test(shellOr("dumpsys activity activities"))) shell("input keyevent KEYCODE_BACK");
+            if (inFront("GameActivity")) shell("input keyevent KEYCODE_BACK");
             for (let waits = 0; processOf() === "" && waits < 30; waits++) await sleep(500); // after a crash it has yet to start
             try {
                 this.page = await Page.find("https://appassets.androidplatform.net/", 60_000, () => processOf() !== "");
@@ -162,6 +165,6 @@ export class Launcher {
 
     /** Opens the game, or brings it back. */
     play() {
-        return this.press("[data-action=play]", "the game in front", () => /ResumedActivity.*GameActivity/.test(shellOr("dumpsys activity activities")));
+        return this.press("[data-action=play]", "the game in front", () => inFront("GameActivity"));
     }
 }

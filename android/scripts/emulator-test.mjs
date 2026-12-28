@@ -352,3 +352,4 @@ try {
 } finally {
     if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## On Android ${shellOr("getprop ro.build.version.release", "?")}\n\n\`\`\`\n${story.join("\n")}\n\`\`\`\n`);
 }
+process.exit(); // the launcher is still open, and so is the way to its page
