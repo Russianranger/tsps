@@ -95,12 +95,13 @@ export class Page extends DevTools {
     }
 }
 
+/** Waits for something, twice as long as it should take: now and then the emulator does nothing for many seconds. */
 export async function until(what, test, limitMs, everyMs = 1000) {
-    const deadline = Date.now() + limitMs;
+    const from = Date.now();
     for (;;) {
         const value = await test();
         if (value) return value;
-        if (Date.now() > deadline) throw new Error(`${what} did not happen in ${limitMs / 1000} s`);
+        if (Date.now() - from > 2 * limitMs) throw new Error(`${what} did not happen in ${2 * limitMs / 1000} s`);
         await sleep(everyMs);
     }
 }

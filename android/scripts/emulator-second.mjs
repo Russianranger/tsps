@@ -12,8 +12,8 @@ const displays = () => [...shellOr("dumpsys window displays").matchAll(/Display:
 const isShown = async () => (await Page.list()).some(({ url }) => url === WINDOW);
 const PRAYER_OPEN = "(() => { const { widgetManager } = window.osrsClient; return !widgetManager.isEffectivelyHidden(widgetManager.getContainerUidForGroup(541)); })()";
 
-/** `inTheGame` gives the page of the game that has just been opened, signed in. */
-export async function playOnTwoScreens(launcher, inTheGame) {
+/** `inTheGame` gives the page of the game that has just been opened, signed in, and `crash` that of the one that comes after a crash. */
+export async function playOnTwoScreens(launcher, inTheGame, crash) {
     shell(`settings put global overlay_display_devices ${DISPLAY}`);
     try {
         const display = await until("the second display", () => displays().find((id) => id !== 0), 20_000, 500);
@@ -31,7 +31,7 @@ export async function playOnTwoScreens(launcher, inTheGame) {
         screenshot("second-screen-plugged-in");
         const before = processOf(":game");
         shell(`su 0 kill -9 ${before}`);
-        await until("the end of the game", () => processOf(":game") !== before, 15_000, 300);
+        await until("the end of the game", () => processOf(":game") !== before && inFront("LauncherActivity"), 15_000, 300);
         await play();
         const game = await inTheGame();
         const second = await Page.find(WINDOW, 30_000);
@@ -54,7 +54,10 @@ export async function playOnTwoScreens(launcher, inTheGame) {
         shell("input gamepad keyevent KEYCODE_DPAD_UP");
         await until("the controller working the game", () => game.run(PRAYER_OPEN), 15_000, 400);
         second.close();
-        game.close();
+        // One page draws both screens, so a crash takes the panels too.
+        const again = await crash(game);
+        await until("the panels, back with the game", isShown, 30_000, 500);
+        again.close();
         shell("input keyevent KEYCODE_BACK");
         await until("the second screen going with the game", async () => !await isShown(), 15_000, 500);
 
@@ -66,7 +69,7 @@ export async function playOnTwoScreens(launcher, inTheGame) {
         await sleep(5000);
         assert.equal(await isShown(), false, "it stays away when it is switched off");
         shell("input keyevent KEYCODE_BACK");
-        say("second screen: the controller stayed with the game, and the panels left with it and when they were switched off");
+        say("second screen: the controller stayed with the game, the panels came back after a crash, and left with the game and when they were switched off");
     } finally {
         shellOr("settings delete global overlay_display_devices");
     }
