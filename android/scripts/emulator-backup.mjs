@@ -4,7 +4,7 @@
  * it back.
  */
 import assert from "node:assert/strict";
-import { APP, asApp, inFront, say, screenshot, shell, shellOr, sleep, until } from "./emulator.mjs";
+import { APP, asApp, inFront, make, say, screenshot, shell, shellOr, sleep, until } from "./emulator.mjs";
 
 export const NEW_NAME = "Sir Pixel";
 const DOWNLOADS = "/sdcard/Download";
@@ -69,7 +69,7 @@ export async function backUp(launcher) {
     assert.deepEqual(files(), [], "there is no backup yet");
     await settings(launcher);
     await launcher.press("[data-action=backup]", FILE_PICKER, () => inFront("documentsui"));
-    await touch(/^save$/i, "Android's question where to put the backup");
+    await make("Android's way back", () => touch(/^save$/i, "Android's question where to put the backup"), () => inFront("LauncherActivity"));
     await noted(launcher, "Backup saved");
     const [file] = files();
     const inside = shell(`unzip -l ${DOWNLOADS}/${file}`);

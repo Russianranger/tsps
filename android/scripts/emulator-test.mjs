@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { APP, Launcher, Page, adb, asApp, colourAt, processOf, say, screenshot, shell, shellOr, sleep, story, until } from "./emulator.mjs";
+import { APP, Launcher, Page, adb, asApp, colourAt, make, processOf, say, screenshot, shell, shellOr, sleep, story, until } from "./emulator.mjs";
 import { NEW_NAME, backUp, copiesOfItsOwn, forgetVersion, rename, restore, uninstall } from "./emulator-backup.mjs";
 import { browseWithController, playWithController } from "./emulator-pad.mjs";
 import { playOnTwoScreens } from "./emulator-second.mjs";
@@ -122,10 +122,13 @@ async function signedIn(game, limitMs) {
 /** How many of what the character carries, in the backpack's order. */
 const pack = (game) => game.run("window.osrsClient.inventory.getSlots().filter((slot) => slot.itemId > 0).map((slot) => slot.quantity)");
 
+/** The world's own process, by its number and its name; "" when there is none. */
+const worldProcess = () => shellOr("ps -A -o PID,NAME | grep tsps_node");
+
 /** The page's process crashes under the game, as one short of memory does. The game must come back by itself. */
-async function comeBack(game, launcher) {
+async function comeBack(game) {
     const carried = await pack(game);
-    const since = (await launcher.world()).since;
+    const world = worldProcess(); // Android freezes a launcher that has been out of sight for a minute, so it is not asked
     const from = Date.now();
     void game.send("Page.crash").catch(() => {}); // nobody is left to answer
     await until("the crash of the page", () => game.gone, 20_000, 200);
@@ -134,7 +137,7 @@ async function comeBack(game, launcher) {
     const again = await Page.find(GAME, 60_000, () => processOf(":game") !== "");
     await signedIn(again, 8 * 60_000);
     assert.deepEqual(await pack(again), carried, "with what the character had");
-    assert.equal((await launcher.world()).since, since, "in the same world");
+    assert.ok(world && world === worldProcess(), "in the same world");
     say(`the game's page crashed: it came back by itself and was signed in again after ${Math.round((Date.now() - from) / 1000)} s`);
     await sleep(5000);
     screenshot("game-came-back");
@@ -241,7 +244,7 @@ async function main() {
     assert.deepEqual(await pack(game), KIT.map(([, amount = 1]) => amount), "a new character has the basic equipment");
     await walk(game);
     await playWithController(game, launcher, shell("getprop ro.build.version.release") === "13" ? "handheld" : "xbox");
-    game = await comeBack(game, launcher);
+    game = await comeBack(game);
     say(`client: ${await game.run("JSON.stringify({ state: window.osrsClient.gameState, fps: Math.round(window.osrsClient.renderer?.stats?.frameTimeFps ?? 0) })")}`);
     game.close();
 
@@ -295,7 +298,7 @@ async function main() {
         const game = await Page.find(GAME);
         await signedIn(game, 8 * 60_000);
         return game;
-    }, (game) => comeBack(game, launcher));
+    }, (game) => comeBack(game));
     await launcher.run("window.tsps.home()");
 
     // The server's own panel, and the report on its way to another app.
@@ -313,7 +316,7 @@ async function main() {
     shell("input keyevent KEYCODE_BACK");
     await sleep(1000);
     await stop(launcher);
-    assert.equal(shellOr("ps -A -o NAME | grep tsps_node"), "", "the world's process has ended");
+    assert.equal(worldProcess(), "", "the world's process has ended");
     say(`saved: ${asApp("ls -s files/world/saves").replaceAll("\n", ", ")}`);
     await sleep(1500);
     screenshot("launcher-stopped-again");
@@ -324,24 +327,23 @@ async function main() {
     await rename(launcher, "Bob");
     await rename(launcher, NEW_NAME);
     await launcher.run("window.tsps.home()");
-    shell("input gamepad keyevent KEYCODE_BUTTON_R1");
-    await until("the next tab", () => launcher.run("document.querySelector('[aria-selected=true]').dataset.tab !== 'world'"), 5_000, 200);
-    shell("input gamepad keyevent KEYCODE_BUTTON_L1");
+    const button = (name) => () => shell(`input gamepad keyevent KEYCODE_${name}`);
+    const tab = () => launcher.run("document.querySelector('[aria-selected=true]').dataset.tab");
+    await make("the next tab", button("BUTTON_R1"), async () => await tab() !== "world");
+    await make("the first tab again", button("BUTTON_L1"), async () => await tab() === "world");
     await sleep(500);
-    shell("input gamepad keyevent KEYCODE_DPAD_DOWN");
-    await until("the focus on the way forward", () => launcher.run("document.activeElement.dataset.action === 'start'"), 5_000, 200);
+    await make("the focus on the way forward", button("DPAD_DOWN"), () => launcher.run("document.activeElement.dataset.action === 'start'"));
     assert.notEqual(await launcher.run("getComputedStyle(document.activeElement, '::after').content"), "none", "the place of the controller is marked");
     await sleep(1500); // the emulator draws a few frames a second
     screenshot("launcher-controller");
-    shell("input gamepad keyevent KEYCODE_BUTTON_A");
-    await until("starting by controller", async () => (await launcher.world()).state !== "stopped", 15_000, 200);
+    await make("starting by controller", button("BUTTON_A"), async () => (await launcher.world()).state !== "stopped", 15_000);
     world = await follow(launcher, "running", 5 * 60_000);
     say(`second start: ready after ${(world.ready.bootMs / 1000).toFixed(1)} s`);
     await copiesOfItsOwn(launcher);
     const task = shell("am stack list").match(new RegExp(`taskId=(\\d+): ${APP.replaceAll(".", "\\.")}`))?.[1];
     assert.ok(task, "the app is among the recent ones");
     shell(`am stack remove ${task}`);
-    await until("the world to stop with the app", () => shellOr("ps -A -o NAME | grep tsps_node") === "", 60_000);
+    await until("the world to stop with the app", () => worldProcess() === "", 60_000);
     say("swiping the app away stopped the world");
     await moveIn(launcher);
     const stuck = shellOr("logcat -b events -d | grep am_anr").split("\n").filter((line) => line.includes(APP));

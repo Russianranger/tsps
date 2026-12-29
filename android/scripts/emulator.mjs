@@ -106,6 +106,19 @@ export async function until(what, test, limitMs, everyMs = 1000) {
     }
 }
 
+/** Does something until it has worked, three times at most: every so often the emulator loses a touch or a key. */
+export async function make(what, act, look, limitMs = 10_000) {
+    for (let tries = 1; ; tries++) {
+        await act();
+        try {
+            return await until(what, look, limitMs, 300);
+        } catch (error) {
+            if (tries === 3) throw error;
+            say(`${what}: in vain; once more`);
+        }
+    }
+}
+
 /**
  * The launcher's page. Android may end the screens' process at any time, and does when Google Play services restarts, as
  * it likes to on a new emulator. Then the app is opened again, as its owner would, and the world must still be there.
@@ -153,15 +166,7 @@ export class Launcher {
 
     /** Touches the element until that has had its effect: an emulator that stands still for seconds, as this one does, lets a touch go. */
     async press(selector, what, done, limitMs = 20_000) {
-        for (let tries = 1; ; tries++) {
-            await this.tap(selector);
-            try {
-                return await until(what, done, limitMs, 300);
-            } catch (error) {
-                if (tries === 3) throw error;
-                say(`touched ${selector} in vain; once more`);
-            }
-        }
+        return make(what, () => this.tap(selector), done, limitMs);
     }
 
     /** Opens the game, or brings it back. */

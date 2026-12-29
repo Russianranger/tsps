@@ -3,7 +3,7 @@
  * buttons something else to do in the launcher, and pulls it out while a stick is still pushed.
  */
 import assert from "node:assert/strict";
-import { inFront, say, screenshot, shellOr, sleep, until } from "./emulator.mjs";
+import { inFront, make, say, screenshot, shellOr, sleep, until } from "./emulator.mjs";
 import { VirtualPad } from "./virtual-pad.mjs";
 
 /** The side panels, by the interface each one shows. */
@@ -342,14 +342,11 @@ export async function playWithController(game, launcher, kind) {
 export async function browseWithController(panel) {
     const pad = await plugIn("handheld");
     const hands = new Hands(panel, pad);
-    await hands.push("right", 0.5, 0.3, 300);
-    await until("the mouse on the panel", () => hands.mouse(), 10_000, 200);
-    await hands.heard();
-    await pad.press("l1");
-    await until("the wheel", async () => (await hands.heard()).includes("wheel down"), 5_000, 300);
+    await hands.heard(); // the page listens from here on
+    await make("the mouse on the panel", () => hands.push("right", 0.5, 0.3, 300), () => hands.mouse());
+    await make("the wheel", () => pad.press("l1"), async () => (await hands.heard()).includes("wheel down"));
     screenshot("panel");
-    await pad.press("b");
-    await until("the way back from the panel", () => inFront("LauncherActivity"), 10_000, 500);
+    await make("the way back from the panel", () => pad.press("b"), () => inFront("LauncherActivity"));
     pad.unplug();
 }
 
