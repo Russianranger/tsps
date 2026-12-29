@@ -27,6 +27,9 @@ const LISTEN = `(() => {
     for (const type of ["keydown", "keyup"]) listen(type, (event) => [event.ctrlKey && "ctrl", event.shiftKey && "shift", event.code || event.key].filter(Boolean).join("+"));
 })();`;
 
+/** What a page heard since the last time it was asked. */
+export const heardBy = (page) => page.run(`${LISTEN} window.heard.events.splice(0)`);
+
 /** What the client makes of it. Its camera's pitch is in units of its own, 2048 to a full turn. */
 const STATE = `(() => {
     const { camera, menuOpen, varManager, inputManager, widgetManager, playerEcs, controlledPlayerServerId } = window.osrsClient;
@@ -86,7 +89,7 @@ class Hands {
 
     /** What the page heard since the last time it was asked. */
     heard() {
-        return this.page.run(`${LISTEN} window.heard.events.splice(0)`);
+        return heardBy(this.page);
     }
 
     /** Waits for exactly these events since the last time the page was asked. */

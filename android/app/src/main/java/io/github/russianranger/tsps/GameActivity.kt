@@ -43,11 +43,14 @@ class GameActivity : PageActivity() {
     private lateinit var second: SecondScreen
     private val controllers = LinkedHashSet<String>()
 
+    /** Buttons that Android has let go of, and how often the focus had moved by then. */
+    private val cancelled = ArrayList<Pair<KeyEvent, Int>>()
+
     override fun camera() = Camera(page, ORIGIN, keyboard).also { gameCamera = it }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        second = SecondScreen(this, page, ORIGIN, { link.command(JSONObject().put("cmd", "bots")) }, ::focusLeft, ::takeFocusBack, ::tell)
+        second = SecondScreen(this, page, ORIGIN, { link.command(JSONObject().put("cmd", "bots")) }, ::focusMoved, ::takeFocusBack, ::tell)
         useControls(intent)
         controller.onFirstUse = {
             controllers.add(it.description)
@@ -118,11 +121,6 @@ class GameActivity : PageActivity() {
 
     override fun hasController() = super.hasController() || second.hasFocus
 
-    override fun loseController() {
-        super.loseController()
-        if (resumed && losses++ < LOSSES_TOLD) tell("The game is in front, but something else has the controller")
-    }
-
     /**
      * A finger on the second screen brings the focus there. Android then takes the home screen behind the panels for the app
      * in use and gives the game less of the processor. So the game gets the focus back once the finger is gone.
@@ -137,13 +135,20 @@ class GameActivity : PageActivity() {
 
     /**
      * When the focus goes from one of the game's two windows to the other, by a touch there, Android says of every button
-     * that it was let go. It was not: Shift stays held for what is touched.
+     * that it was let go. It was not: Shift stays held for what is touched. So this waits until the focus has settled.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (!event.isCanceled || PadLayout.buttonOf(event) == null) return super.dispatchKeyEvent(event)
-        val moves = second.focusMoves
-        page.postDelayed({ if (second.focusMoves == moves) super.dispatchKeyEvent(event) }, FOCUS_MOVES_MS)
+        cancelled.add(event to second.focusMoves)
+        focusMoved()
         return true
+    }
+
+    override fun focusSettled() {
+        super.focusSettled()
+        if (resumed && !hasController() && losses++ < LOSSES_TOLD) tell("The game is in front, but something else has the controller")
+        for ((event, moves) in cancelled) if (moves == second.focusMoves) super.dispatchKeyEvent(event) // nothing but the button has moved
+        cancelled.clear()
     }
 
     private fun useSecondScreen() {

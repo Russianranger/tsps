@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { Page, inFront, make, processOf, say, screenshot, shell, shellOr, sleep, until } from "./emulator.mjs";
-import { plugIn } from "./emulator-pad.mjs";
+import { heardBy, plugIn } from "./emulator-pad.mjs";
 import { playOnSecondScreen } from "./second-screen.mjs";
 
 const DISPLAY = "1240x1080/320";
@@ -32,10 +32,11 @@ async function holdShift(game, touchSecond, touched) {
     try {
         pad.set("x", true);
         await until("Shift", held, 10_000, 200);
+        await heardBy(game);
         await make("a touch on the second screen", touchSecond, touched);
         await until("the focus back on the first screen", () => focused() === 0, 10_000, 300);
-        await sleep(1000);
-        assert.equal(await held(), true, "a held button stays held when the other screen is touched");
+        await sleep(3000);
+        assert.equal(await held(), true, `a held button stays held when the other screen is touched; the game heard ${await heardBy(game)}`);
         pad.set("x", false);
         await until("Shift let go", async () => !await held(), 10_000, 200);
     } finally {

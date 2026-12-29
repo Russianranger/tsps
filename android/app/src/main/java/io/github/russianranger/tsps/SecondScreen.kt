@@ -34,12 +34,12 @@ import kotlin.math.hypot
 /**
  * The second screen of a handheld that has two, such as the AYN Thor. The game shows its side panels there, for the fingers,
  * and keeps the first screen for the world. It opens a window of its own for them (client/game/secondScreen, by way of
- * pad.js), and here that window gets its place. `focusLeft` hears when that window had the focus and has it no more, and
- * `takeFocusBack` when a finger has brought the focus there and is gone.
+ * pad.js), and here that window gets its place. `focusMoved` hears when the focus comes to that window and when it leaves,
+ * and `takeFocusBack` when a finger has brought it there and is gone.
  */
 class SecondScreen(
     private val activity: Activity, private val game: WebView, origin: String,
-    private val askForBots: () -> Unit, private val focusLeft: () -> Unit, private val takeFocusBack: () -> Unit, private val tell: (String) -> Unit,
+    private val askForBots: () -> Unit, private val focusMoved: () -> Unit, private val takeFocusBack: () -> Unit, private val tell: (String) -> Unit,
 ) {
     /** Whether the player wants it, and whether the game is on the first screen. */
     var wanted = false
@@ -246,8 +246,8 @@ class SecondScreen(
                 if (now - leftAt < LATE_MS) page.postDelayed(giveBack, NEXT_TOUCH_MS) // the finger was faster
             } else {
                 stayedMs += now - cameAt
-                focusLeft()
             }
+            focusMoved()
         }
     }
 

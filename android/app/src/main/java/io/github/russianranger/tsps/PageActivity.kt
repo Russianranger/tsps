@@ -77,18 +77,25 @@ abstract class PageActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) window.fillScreen() else focusLeft()
+        if (hasFocus) window.fillScreen()
+        focusMoved()
     }
 
     /** Whether what the controller does comes to this screen. */
     protected open fun hasController() = hasWindowFocus()
 
-    /** One of its windows has lost the focus. It reaches the next one a moment later, which may be this screen's too. */
-    protected fun focusLeft() {
-        page.postDelayed({ if (!hasController()) loseController() }, FOCUS_MOVES_MS)
+    /** The focus has come to one of its windows, or left it: perhaps for another of them, where it takes a moment to arrive. */
+    protected fun focusMoved() {
+        page.removeCallbacks(settled)
+        page.postDelayed(settled, FOCUS_MOVES_MS)
     }
 
-    protected open fun loseController() = controller.letGo()
+    private val settled = Runnable { focusSettled() }
+
+    /** The focus has been where it is for a while now. */
+    protected open fun focusSettled() {
+        if (!hasController()) controller.letGo()
+    }
 
     override fun onPause() {
         controller.letGo()
@@ -101,8 +108,8 @@ abstract class PageActivity : Activity() {
         super.onDestroy()
     }
 
-    companion object {
-        private const val POINTER_PIXEL_DP = 1.2f
+    private companion object {
+        const val POINTER_PIXEL_DP = 1.2f
 
         /** How long the focus may be on its way from one window to another. A screen that is left lets go at once (onPause). */
         const val FOCUS_MOVES_MS = 1_000L
