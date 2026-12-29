@@ -54,7 +54,7 @@ const ARROW = (type) => `document.querySelector("canvas").dispatchEvent(new Keyb
 /** The widgets by the minimap that can be pressed, for when the world map's is not found. */
 const ORBS = `[...window.osrsClient.widgetManager.interfaceParents.values()].filter((parent) => [160, 895, 897, 898].includes(parent?.group)).flatMap(({ group }) => [...window.osrsClient.widgetManager.getGroup(group).widgetsByUid.values()]).filter(({ actions }) => actions?.some(Boolean)).map(({ uid, actions }) => (uid >>> 16) + ":" + (uid & 65535) + " " + actions.join("/")).join(", ")`;
 
-async function plugIn(kind) {
+export async function plugIn(kind) {
     const pad = new VirtualPad(kind);
     try {
         await until(`finding the ${pad.name}`, () => shellOr("dumpsys input").includes(pad.name), 20_000, 500);
@@ -121,10 +121,10 @@ class Hands {
 }
 
 /**
- * `game` is the game's page, on screen when this begins and when it ends; `kind` is one of virtual-pad.mjs. A step that
- * goes wrong does not keep the others from being tried.
+ * `game` is the game's page, on screen when this begins and when it ends; `kind` is one of virtual-pad.mjs, and `only` the
+ * steps wanted, when that is not all of them. A step that goes wrong does not keep the others from being tried.
  */
-export async function playWithController(game, launcher, kind) {
+export async function playWithController(game, launcher, kind, only) {
     let pad = await plugIn(kind);
     let hands = new Hands(game, pad);
     const { width, height } = await game.run("({ width: innerWidth, height: innerHeight })");
@@ -162,7 +162,7 @@ export async function playWithController(game, launcher, kind) {
     let mistakes = 0;
     /** Now and then the emulator stands still for so long that a button comes too late or counts twice. So a step may be tried `times` times. */
     const step = async (what, run, times = 2) => {
-        for (let tries = 1; ; tries++) {
+        for (let tries = 1; !only || only.includes(what); tries++) {
             try {
                 return say(`controller, ${what}: ${await run()}`);
             } catch (error) {

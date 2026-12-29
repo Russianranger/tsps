@@ -298,7 +298,7 @@ async function main() {
         const game = await Page.find(GAME);
         await signedIn(game, 8 * 60_000);
         return game;
-    }, (game) => comeBack(game));
+    }, comeBack, (game, steps) => playWithController(game, launcher, "handheld", steps));
     await launcher.run("window.tsps.home()");
 
     // The server's own panel, and the report on its way to another app.

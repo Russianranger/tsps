@@ -77,8 +77,18 @@ abstract class PageActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) window.fillScreen() else controller.letGo()
+        if (hasFocus) window.fillScreen() else focusLeft()
     }
+
+    /** Whether what the controller does comes to this screen. */
+    protected open fun hasController() = hasWindowFocus()
+
+    /** One of its windows has lost the focus. It reaches the next one a moment later, which may be this screen's too. */
+    protected fun focusLeft() {
+        page.postDelayed({ if (!hasController()) loseController() }, FOCUS_MOVES_MS)
+    }
+
+    protected open fun loseController() = controller.letGo()
 
     override fun onPause() {
         controller.letGo()
@@ -91,7 +101,10 @@ abstract class PageActivity : Activity() {
         super.onDestroy()
     }
 
-    private companion object {
-        const val POINTER_PIXEL_DP = 1.2f
+    companion object {
+        private const val POINTER_PIXEL_DP = 1.2f
+
+        /** How long the focus is on its way from one window to another. */
+        const val FOCUS_MOVES_MS = 150L
     }
 }

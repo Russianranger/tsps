@@ -30,7 +30,10 @@ class GameActivity : PageActivity() {
     private val clock = Handler(Looper.getMainLooper())
     private var run = 0L
     private var told = 0
+    private var clicksTold = 0
+    private var losses = 0
     private var shown = false
+    private var resumed = false
     private var gone = false
     private var openedAt = 0L
     private var lastSeen = "nothing"
@@ -42,7 +45,7 @@ class GameActivity : PageActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        second = SecondScreen(this, page, ORIGIN, { link.command(JSONObject().put("cmd", "bots")) }, ::tell)
+        second = SecondScreen(this, page, ORIGIN, { link.command(JSONObject().put("cmd", "bots")) }, ::focusLeft, ::tell)
         useControls(intent)
         controller.onFirstUse = {
             controllers.add(it.description)
@@ -109,6 +112,24 @@ class GameActivity : PageActivity() {
         }
         useSecondScreen()
         load()
+    }
+
+    override fun hasController() = super.hasController() || second.hasFocus
+
+    override fun loseController() {
+        super.loseController()
+        if (resumed && losses++ < LOSSES_TOLD) tell("The game is in front, but something else has the controller")
+    }
+
+    /**
+     * When the focus goes from one of the game's two windows to the other, by a touch there, Android says of every button
+     * that it was let go. It was not: Shift stays held for what is touched.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!event.isCanceled || PadLayout.buttonOf(event) == null) return super.dispatchKeyEvent(event)
+        val wasThere = second.hasFocus
+        page.postDelayed({ if (second.hasFocus == wasThere) super.dispatchKeyEvent(event) }, FOCUS_MOVES_MS)
+        return true
     }
 
     private fun useSecondScreen() {
@@ -192,12 +213,19 @@ class GameActivity : PageActivity() {
     /** Not before: what has been chosen in the launcher meanwhile comes after the start (onNewIntent). */
     override fun onResume() {
         super.onResume()
+        resumed = true
         second.inFront = true
+    }
+
+    override fun onPause() {
+        resumed = false
+        super.onPause()
     }
 
     override fun onStop() {
         shown = false
         second.inFront = false
+        tellOfClicks()
         clock.removeCallbacksAndMessages(null)
         super.onStop()
     }
@@ -226,6 +254,14 @@ class GameActivity : PageActivity() {
         clock.postDelayed(::measure, MEASURE_EVERY_MS)
     }
 
+    /** How far the controller's clicks came: to the app, and from there to the page. Nobody could see otherwise where one was lost. */
+    private fun tellOfClicks() {
+        val clicks = mouse.clicks
+        if (clicks == clicksTold) return
+        clicksTold = clicks
+        page.evaluateJavascript("window.tspsGame?.clicks") { tell("The controller has clicked $clicks times, and the game's page heard $it") }
+    }
+
     /** What goes wrong in the client belongs in the world's log, for whoever reads one problem report. */
     private fun tell(line: String) {
         if (told++ < TOLD_AT_MOST) link.log("[client] ${line.take(400)}")
@@ -243,6 +279,7 @@ class GameActivity : PageActivity() {
         private const val ORIGIN = "http://127.0.0.1:43580"
         private const val MEASURE_EVERY_MS = 4_000L
         private const val TOLD_AT_MOST = 150
+        private const val LOSSES_TOLD = 5
         private const val TOO_SOON_MS = 120_000L
 
         /** When the game's page last went, for the next screen to know. */

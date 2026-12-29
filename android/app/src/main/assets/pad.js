@@ -54,6 +54,9 @@
     window.tspsGame = {
         graphics,
 
+        /** How often this page has heard a button of the mouse, for a problem report (GameActivity.kt). */
+        clicks: 0,
+
         /** Opens a side panel by its number, or closes it when it is the open one, as its stone does. */
         panel: inGame((client, number) => {
             const { widgetManager, varManager, cs2Vm } = client;
@@ -80,6 +83,8 @@
             console.warn("The world map's orb is not there");
         }),
     };
+
+    addEventListener("mousedown", ({ isTrusted }) => { if (isTrusted) tspsGame.clicks++; }, true);
 
     // The second screen of a handheld that has two (SecondScreen.kt). The app says when to open a window for it, once there is a
     // game to show the side panels of (client/game/secondScreen).

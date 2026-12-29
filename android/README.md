@@ -140,7 +140,8 @@ a panel or the world map, so `game` calls a function of `pad.js` for those inste
   whether they are still the same.
 
 If a stick or a trigger does nothing, look in *Log* for the line `Controller:`, or share a problem report: both say what
-the controller is, which axes it has, and which of them the app took for the right stick.
+the controller is, which axes it has, and which of them the app took for the right stick. When you leave the game, the log
+also says how often the controller has clicked and how many of those clicks the game's page has heard.
 
 ## The second screen
 
@@ -151,8 +152,10 @@ The first screen keeps the world, the chat and the map, and all that was there b
 off; a device with one screen has neither the switch nor any of what follows.
 
 - [`SecondScreen.kt`](app/src/main/java/io/github/russianranger/tsps/SecondScreen.kt) finds a screen made for fingers: one that
-  is built in, or else small. A television is left alone. The window it puts there never takes the focus, so the controller
-  stays with the game.
+  is built in, or else small. A television is left alone.
+- Android gives the controller to the screen that was touched last, and on a Thor its *Focus Mode* can also lock it to one of
+  them. So the window on the second screen takes the controller when it comes there, and hands everything on to the game: one
+  that refused it would leave it to the home screen behind. The keyboard on the screen stays with the first one, for the chat.
 - What it shows is a window that the game's own page opens (`pad.js`), so both screens are one client with one connection.
 - [`client/game/secondScreen`](../client/game/secondScreen) is that window: `SecondScreenPage.tsx` the page, `SecondScreen.ts`
   the panels in it. These are the game's own panels, drawn by its own widget renderer on a second canvas, and only when

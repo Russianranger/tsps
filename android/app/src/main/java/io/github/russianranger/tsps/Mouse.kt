@@ -19,6 +19,10 @@ class Mouse(private val view: View, private val pointer: View) {
     /** The keys held on the keyboard beside it: a page reads Shift and Ctrl from every move of the mouse. */
     var meta = 0
 
+    /** How often a button has been pressed. */
+    var clicks = 0
+        private set
+
     private var buttons = 0
     private var downTime = 0L
 
@@ -46,6 +50,7 @@ class Mouse(private val view: View, private val pointer: View) {
     fun press(button: Int) {
         if (buttons and button != 0 || !place()) return
         val first = buttons == 0
+        clicks++
         buttons = buttons or button
         show()
         if (first) {

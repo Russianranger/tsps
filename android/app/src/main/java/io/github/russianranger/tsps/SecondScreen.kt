@@ -33,9 +33,12 @@ import kotlin.math.hypot
 /**
  * The second screen of a handheld that has two, such as the AYN Thor. The game shows its side panels there, for the fingers,
  * and keeps the first screen for the world. It opens a window of its own for them (client/game/secondScreen, by way of
- * pad.js), and here that window gets its place. Nothing on that screen takes the focus, so the controller stays with the game.
+ * pad.js), and here that window gets its place. `focusLeft` hears when that window had the focus and has it no more.
  */
-class SecondScreen(private val activity: Activity, private val game: WebView, origin: String, private val askForBots: () -> Unit, private val tell: (String) -> Unit) {
+class SecondScreen(
+    private val activity: Activity, private val game: WebView, origin: String,
+    private val askForBots: () -> Unit, private val focusLeft: () -> Unit, private val tell: (String) -> Unit,
+) {
     /** Whether the player wants it, and whether the game is on the first screen. */
     var wanted = false
         set(value) { field = value; update() }
@@ -54,6 +57,10 @@ class SecondScreen(private val activity: Activity, private val game: WebView, or
     private var botsAsked = false
     private var refused = false
     private var shown: Panels? = null
+    private var hadFocus = false
+
+    /** Whether the controller's events go there first. */
+    val hasFocus get() = shown?.window?.decorView?.hasWindowFocus() == true
 
     private val displays = activity.getSystemService(DisplayManager::class.java)
     private val changes = object : DisplayManager.DisplayListener {
@@ -157,6 +164,7 @@ class SecondScreen(private val activity: Activity, private val game: WebView, or
 
         override fun onCreate(savedInstanceState: Bundle?) {
             super.onCreate(savedInstanceState)
+            setCancelable(false) // the way back is the game's
             page.setBackgroundColor(Color.BLACK)
             page.webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(message: ConsoleMessage): Boolean {
@@ -176,7 +184,8 @@ class SecondScreen(private val activity: Activity, private val game: WebView, or
             }
             window?.run {
                 setBackgroundDrawable(ColorDrawable(Color.BLACK))
-                addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                // The keyboard on the screen stays with the first one, where all typing is done.
+                addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 fillScreen()
             }
             val frame = FrameLayout(context).apply { addView(page) }
@@ -187,13 +196,24 @@ class SecondScreen(private val activity: Activity, private val game: WebView, or
                 WindowInsetsCompat.CONSUMED
             }
             setContentView(frame)
+            page.requestFocus() // or Android would spend the first press of a D-pad on finding something to give it to
         }
 
-        /** Should a device send the controller to the screen that was touched last: it is the game's. */
+        /**
+         * The controller goes to the screen that was touched last, or to the one that the AYN Thor's own settings say. A window
+         * that refused it here would leave it to the home screen behind. So this one takes it, and hands all of it to the game.
+         */
         override fun dispatchKeyEvent(event: KeyEvent) = activity.dispatchKeyEvent(event)
 
         override fun dispatchGenericMotionEvent(event: MotionEvent) =
             if (event.isFromSource(InputDevice.SOURCE_JOYSTICK)) activity.dispatchGenericMotionEvent(event) else super.dispatchGenericMotionEvent(event)
+
+        override fun onWindowFocusChanged(hasFocus: Boolean) {
+            super.onWindowFocusChanged(hasFocus)
+            if (!hasFocus) return focusLeft()
+            if (!hadFocus) tell("[second screen] the controller comes here first, and is passed on to the game")
+            hadFocus = true
+        }
     }
 
     companion object {
