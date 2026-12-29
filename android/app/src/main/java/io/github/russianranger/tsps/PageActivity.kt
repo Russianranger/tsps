@@ -104,7 +104,7 @@ abstract class PageActivity : Activity() {
     companion object {
         private const val POINTER_PIXEL_DP = 1.2f
 
-        /** How long the focus may be on its way from one window to another. */
-        const val FOCUS_MOVES_MS = 300L
+        /** How long the focus may be on its way from one window to another. A screen that is left lets go at once (onPause). */
+        const val FOCUS_MOVES_MS = 1_000L
     }
 }

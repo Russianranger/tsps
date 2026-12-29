@@ -9,6 +9,9 @@ import { VirtualPad } from "./virtual-pad.mjs";
 /** The side panels, by the interface each one shows. */
 const PANELS = { combat: 593, skills: 320, quests: 629, inventory: 149, equipment: 387, prayer: 541, magic: 218 };
 
+/** The panel that Y opens, until it gets something else to do in the launcher. */
+let panelOfY = "inventory";
+
 /** The mouse's speed at a full push, in the page's pixels a millisecond (Controller.kt). */
 const FULL_PUSH = 0.675;
 
@@ -253,14 +256,14 @@ export async function playWithController(game, launcher, kind, only) {
     });
     await step("panels", async () => {
         const first = await state();
-        for (const [button, panel] of [["y", "inventory"], ["right", "magic"], ["down", "equipment"], ["left", "combat"], ["up", "prayer"]]) {
+        for (const [button, panel] of [["y", panelOfY], ["right", "magic"], ["down", "equipment"], ["left", "combat"], ["up", "prayer"]]) {
             await opens(button, panel);
             await sleep(3000);
             screenshot(`pad-${panel}`);
         }
         await pad.press("up");
         await soon("up closing it again", (now) => now.panel === "");
-        await opens("y", "inventory");
+        await opens("y", panelOfY);
         await pad.press("b");
         await soon("b closing it", (now) => now.panel === "");
         return `from ${first.panel || "none"} (${first.tab} marked as open) to each of them, and none again`;
@@ -301,7 +304,7 @@ export async function playWithController(game, launcher, kind, only) {
         await changeButton(launcher, pad);
         await until("the game again", () => inFront("GameActivity"), 10_000, 500);
         await hands.mouse(); // it draws again; this slow, Android would take it for dead if a button came before that
-        await opens("y", "skills");
+        await opens("y", panelOfY);
         return `Y got something else to do and does it. A problem report says: ${known}`;
     });
     if (!inFront("GameActivity")) await launcher.run('window.tsps.request("play")');
@@ -369,6 +372,7 @@ async function changeButton(launcher, pad) {
         await pad.press("a");
         await shows("the change", changed);
     }
+    panelOfY = "skills";
     await pad.press("b");
     await shows("the first screen", "Boolean(document.querySelector('[data-action=play]'))");
     await hands.push("left", 0, 1, 150); // here the stick is a D-pad

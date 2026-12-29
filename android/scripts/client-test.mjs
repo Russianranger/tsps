@@ -280,6 +280,8 @@ const owner = await visit("owner", data, { townsfolk: 25, hunters: 25, pkers: 25
     await until((now) => now?.tile === PKERS, "The way to the Wilderness", 20_000);
     let alive = true;
     const rivals = new Map();
+    let since = Date.now();
+    const visited = new Set();
     const watching = (async () => {
         for (; alive; await sleep(1000)) {
             const from = world.events.length;
@@ -289,6 +291,12 @@ const owner = await visit("owner", data, { townsfolk: 25, hunters: 25, pkers: 25
                 rivals.set(bot.username, bot.script);
                 await shoot(`owner-6-attacked-${rivals.size}`);
             }
+            // Now and then nobody comes that way for minutes. Then he goes to them, first to those who came because of him.
+            const host = bots.findLast(({ username, script, at }) => script === "pk_trip" && at.y > 3530 && at.y < 3620 && !visited.has(username));
+            if (rivals.size || !host || Date.now() - since < 45_000) continue;
+            since = Date.now();
+            visited.add(host.username);
+            await say(`::tele ${host.at.x} ${host.at.y}`);
         }
     })();
     await until((now) => now?.health === 0 && now.orb === "0", "Dying in the Wilderness", 300_000).finally(() => { alive = false; });
