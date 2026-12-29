@@ -54,7 +54,7 @@ export function createMock(): NativePort {
     const [HOUR, NOW] = [3_600_000, Date.now()];
     const at = (hoursAgo: number) => new Date(NOW - hoursAgo * HOUR).toISOString();
     let characters: Character[] = wanted === "first" ? [] : [
-        { login: "Wayfarer", name: "Wayfarer", level: 412, playedAt: at(0) }, { login: "Mossy", name: "Old Mossy", level: 96, playedAt: at(26) }, { login: "Third", name: "Bob the Bold", level: 33, playedAt: at(24 * 40) },
+        { login: "Wayfarer", name: "Wayfarer", level: 412, playedAt: at(0) }, { login: "Mossy", name: "Old Mossy", level: 96, playedAt: at(24) }, { login: "Third", name: "Bob the Bold", level: 33, playedAt: at(24 * 40) },
     ];
     const backup = (hoursAgo: number, more: Partial<Backup> = {}): Backup => ({ madeAt: NOW - hoursAgo * HOUR, version: "0.1.45", device: "AYN Thor", characters: characters.slice(0, 2), newer: false, ...more });
     const copies = [backup(3, { reason: "update", file: "2" }), backup(80, { reason: "restore", file: "1" })];
