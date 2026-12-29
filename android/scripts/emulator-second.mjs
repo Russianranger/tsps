@@ -22,16 +22,19 @@ function touchFirst(x, y) {
     shell(`input -d 0 tap ${Math.round(width * x)} ${Math.round(height * y)}`);
 }
 
-/** Shift is held on the controller for what a finger touches, and that touch takes the focus from one screen to the other. */
-async function holdShift(game, touchSecond, display) {
+/** Which processors the game and its page may use: Android has a bigger share for the app in use ("top-app"). */
+const share = () => shellOr("for p in $(pgrep -f 'tsps[:]game|sandboxed[_]process'); do cat /proc/$p/cpuset; done").split("\n").join(" and ");
+
+/** Shift is held on the controller for what a finger touches, and with that finger the focus goes there and comes back. */
+async function holdShift(game, touchSecond, touched) {
     const held = () => game.run("window.osrsClient.inputManager.shiftDown");
-    await make("the first screen having the controller", () => touchFirst(0.62, 0.72), () => focused() === 0);
     const pad = await plugIn("handheld");
     try {
         pad.set("x", true);
         await until("Shift", held, 10_000, 200);
-        await make("the second screen having it", touchSecond, () => focused() === display);
-        await sleep(1500);
+        await make("a touch on the second screen", touchSecond, touched);
+        await until("the focus back on the first screen", () => focused() === 0, 10_000, 300);
+        await sleep(1000);
         assert.equal(await held(), true, "a held button stays held when the other screen is touched");
         pad.set("x", false);
         await until("Shift let go", async () => !await held(), 10_000, 200);
@@ -41,11 +44,10 @@ async function holdShift(game, touchSecond, display) {
 }
 
 /** The chat is on the first screen. Its keyboard has to come there while the second one has the focus. */
-async function typeOnScreen(game, display) {
+async function typeOnScreen(game) {
     const isUp = () => /mInputShown=true/.test(shellOr("dumpsys input_method"));
     shell("settings put secure show_ime_with_hard_keyboard 1");
     try {
-        assert.equal(focused(), display, "the second screen has the focus");
         await make("the keyboard on the screen", () => game.run("window.osrsClient.mobileChatKeyboard.show()"), isUp);
         await sleep(2000);
         const typed = () => game.run("document.querySelector('[data-mobile-chat-input]').value");
@@ -61,13 +63,12 @@ async function typeOnScreen(game, display) {
     }
 }
 
-/** The app notes in the log how many of the controller's clicks it made and how many the game's page heard. */
-async function clicksInTheLog(launcher) {
-    const lines = async () => (await launcher.run("window.tsps.lines()")).filter((line) => /controller/i.test(line));
-    const said = await until("the clicks in the log", async () => (await lines()).findLast((line) => line.includes("has clicked")), 10_000, 500);
-    const [made, heard] = /clicked (\d+) times.* heard (\d+)/.exec(said).slice(1).map(Number);
+/** What the app notes in the log when the game is left: how many clicks the controller made and how many the game's page heard. */
+async function summary(launcher) {
+    const said = await until("a word on the clicks in the log", async () => (await launcher.run("window.tsps.lines()")).findLast((line) => line.includes("The controller has clicked")), 10_000, 500);
+    const [made, heard] = /clicked (\d+) times.* heard (\d+) clicks/.exec(said).slice(1).map(Number);
     assert.ok(made > 0 && heard >= made, said);
-    return [...new Set(await lines())];
+    return said;
 }
 
 /**
@@ -83,6 +84,10 @@ export async function playOnTwoScreens(launcher, inTheGame, crash, steps) {
             await launcher.run('window.tsps.request("play")');
             await until("the game in front", () => inFront("GameActivity"), 30_000, 500);
         };
+        const leave = async () => {
+            await make("the way back to the launcher", () => shell("input keyevent KEYCODE_BACK"), () => !inFront("GameActivity"));
+            await until("the second screen going with the game", async () => !await isShown(), 15_000, 500);
+        };
         await launcher.run("window.before = true; location.reload()").catch(() => {});
         await until("a launcher that knows of it", () => launcher.run("!window.before && Boolean(window.tsps?.ready)").catch(() => false), 30_000);
         // First for a game that was open before there was a second screen, then for one that is opened with it.
@@ -95,14 +100,26 @@ export async function playOnTwoScreens(launcher, inTheGame, crash, steps) {
         await until("the end of the game", () => processOf(":game") !== before && inFront("LauncherActivity"), 15_000, 300);
         await play();
         const game = await inTheGame();
-        const second = await Page.find(WINDOW, 30_000);
+        let second = await Page.find(WINDOW, 30_000);
         const ratio = await second.run("devicePixelRatio");
         assert.equal(await second.run("[innerWidth, innerHeight].map((side) => Math.round(side * devicePixelRatio)).join('x')"), DISPLAY.split("/")[0], "it has the whole display");
         await until("the game's fonts", () => second.run("[...document.fonts].filter(({ status }) => status === 'loaded').length === 2"), 30_000, 500);
         assert.equal(focused(), 0, "the first screen has the controller before any touch");
         await steps(game, ["right trigger"]);
+        const own = share();
+
+        // The focus comes to the second screen without a finger, and stays there: a Thor can be told to keep it there.
         await make("something else under the panels", () => shell(`am start --display ${display} -a android.settings.SETTINGS -p ${UNDERNEATH}`), () => focused() === display);
-        await steps(game, ["right trigger"]);
+        await steps(game, ["right trigger", "left trigger", "left stick", "shoulder buttons", "panels", "held Shift", "world map"]);
+        const typed = await typeOnScreen(game);
+        assert.equal(focused(), display, "the second screen has had the controller all the time");
+        say(`second screen: the controller came in there and worked the game, and the first screen's keyboard typed "${typed}". Its processes ran in ${share()} meanwhile, and in ${own} before`);
+        second.close();
+        await leave();
+        await play();
+        second = await Page.find(WINDOW, 30_000);
+
+        // A finger brings the focus there too, but then it goes back.
         const pixels = (at) => at.map((each) => Math.round(each * ratio)).join(" ");
         const on = {
             run: (expression) => second.run(expression), shoot: screenshot,
@@ -113,25 +130,24 @@ export async function playOnTwoScreens(launcher, inTheGame, crash, steps) {
             },
         };
         await playOnSecondScreen({ run: (expression) => game.run(expression), until: (what, look, limitMs) => until(what, look, limitMs * 2, 400), say, on });
-        const tab = await second.run("(() => { const { x, y, width, height } = document.querySelector('[aria-label=Skills]').getBoundingClientRect(); return [x + width / 2, y + height / 2]; })()");
-        await holdShift(game, () => on.touch(tab), display);
-        await steps(game, ["right trigger", "left trigger", "left stick", "shoulder buttons", "panels", "held Shift", "world map"]);
-        const typed = await typeOnScreen(game, display);
-        assert.equal(focused(), display, "the screen that was touched last has the controller all the time");
-        say(`second screen: the controller comes in there and works the game, a held button stays held, and the first screen's keyboard typed "${typed}"`);
+        await until("the focus back on the first screen", () => focused() === 0, 10_000, 300);
+        say(`second screen: the focus is back after the touches there, and the game's processes run in ${share()}`);
+        await steps(game, ["right trigger"]);
+        const tab = (what) => second.run(`(() => { const tab = document.querySelector('[aria-label=Skills]'); const { x, y, width, height } = tab.getBoundingClientRect(); return ${what}; })()`);
+        const at = await tab("[x + width / 2, y + height / 2]");
+        await holdShift(game, () => on.touch(at), () => tab("tab.ariaPressed === 'true'"));
         second.close();
+        await leave();
+        say(`second screen: a touch there takes the controller from the game only for a moment, and lets go of nothing that is held. The log: ${await summary(launcher)}`);
+        await play();
+        await until("the panels, back with the game", isShown, 30_000, 500);
+
         // One page draws both screens, so a crash takes the panels too.
         const again = await crash(game);
-        await until("the panels, back with the game", isShown, 30_000, 500);
+        await until("the panels, back after the crash", isShown, 30_000, 500);
+        await steps(again, ["right trigger"]);
         again.close();
-        shell("input keyevent KEYCODE_BACK");
-        await until("the second screen going with the game", async () => !await isShown(), 15_000, 500);
-        await play();
-        const last = await inTheGame();
-        await steps(last, ["right trigger"]);
-        last.close();
-        shell("input keyevent KEYCODE_BACK");
-        for (const line of await clicksInTheLog(launcher)) say(`log: ${line}`);
+        await leave();
 
         await launcher.run("document.querySelector('[data-tab=settings]').click()");
         await until("the switch", () => launcher.run("document.querySelector('[data-action=second-screen]')?.ariaChecked === 'true'"), 10_000, 300);

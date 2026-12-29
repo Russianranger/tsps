@@ -1,5 +1,6 @@
 package io.github.russianranger.tsps
 
+import android.app.ActivityManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -30,8 +31,9 @@ class GameActivity : PageActivity() {
     private val clock = Handler(Looper.getMainLooper())
     private var run = 0L
     private var told = 0
-    private var clicksTold = 0
+    private var summary = ""
     private var losses = 0
+    private var focusStays = false
     private var shown = false
     private var resumed = false
     private var gone = false
@@ -45,7 +47,7 @@ class GameActivity : PageActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        second = SecondScreen(this, page, ORIGIN, { link.command(JSONObject().put("cmd", "bots")) }, ::focusLeft, ::tell)
+        second = SecondScreen(this, page, ORIGIN, { link.command(JSONObject().put("cmd", "bots")) }, ::focusLeft, ::takeFocusBack, ::tell)
         useControls(intent)
         controller.onFirstUse = {
             controllers.add(it.description)
@@ -122,13 +124,25 @@ class GameActivity : PageActivity() {
     }
 
     /**
+     * A finger on the second screen brings the focus there. Android then takes the home screen behind the panels for the app
+     * in use and gives the game less of the processor. So the game gets the focus back once the finger is gone.
+     */
+    private fun takeFocusBack() {
+        if (!resumed || focusStays) return
+        runCatching { getSystemService(ActivityManager::class.java).appTasks.first { it.taskInfo.taskId == taskId }.moveToFront() }.onFailure {
+            focusStays = true
+            tell("The focus stays on the second screen: $it")
+        }
+    }
+
+    /**
      * When the focus goes from one of the game's two windows to the other, by a touch there, Android says of every button
      * that it was let go. It was not: Shift stays held for what is touched.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (!event.isCanceled || PadLayout.buttonOf(event) == null) return super.dispatchKeyEvent(event)
-        val wasThere = second.hasFocus
-        page.postDelayed({ if (second.hasFocus == wasThere) super.dispatchKeyEvent(event) }, FOCUS_MOVES_MS)
+        val moves = second.focusMoves
+        page.postDelayed({ if (second.focusMoves == moves) super.dispatchKeyEvent(event) }, FOCUS_MOVES_MS)
         return true
     }
 
@@ -224,8 +238,8 @@ class GameActivity : PageActivity() {
 
     override fun onStop() {
         shown = false
+        sumUp()
         second.inFront = false
-        tellOfClicks()
         clock.removeCallbacksAndMessages(null)
         super.onStop()
     }
@@ -254,12 +268,12 @@ class GameActivity : PageActivity() {
         clock.postDelayed(::measure, MEASURE_EVERY_MS)
     }
 
-    /** How far the controller's clicks came: to the app, and from there to the page. Nobody could see otherwise where one was lost. */
-    private fun tellOfClicks() {
-        val clicks = mouse.clicks
-        if (clicks == clicksTold) return
-        clicksTold = clicks
-        page.evaluateJavascript("window.tspsGame?.clicks") { tell("The controller has clicked $clicks times, and the game's page heard $it") }
+    /** For a problem report: how far the controller's clicks came, and which screen had the focus. Nobody could see otherwise where one was lost. */
+    private fun sumUp() {
+        val now = "The controller has clicked ${mouse.clicks} times" + if (second.visits == 0) "" else "; the second screen had the focus ${second.visits} times, ${second.focusedMs / 1000} s in all"
+        if (now == summary) return
+        summary = now
+        page.evaluateJavascript("window.tspsGame?.clicks") { tell("$now; the game's page heard $it clicks") }
     }
 
     /** What goes wrong in the client belongs in the world's log, for whoever reads one problem report. */

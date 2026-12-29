@@ -9,13 +9,13 @@ const script = fs.readFileSync(new URL("../../app/src/main/assets/pad.js", impor
 /** `stored` is what the page has kept from before; it is changed as the page would change it. `second` is the app's side of a second screen. */
 function open(osrsClient, { graphics = "auto", stored = {}, second } = {}) {
     const page = {
-        told: [], heard: [], navigator: {}, performance, Event, console: { warn: (text) => page.told.push(text) }, tspsPad: { postMessage: (text) => page.told.push(text) },
+        told: [], heard: [], listening: {}, navigator: {}, performance, Event, console: { warn: (text) => page.told.push(text) }, tspsPad: { postMessage: (text) => page.told.push(text) },
         URLSearchParams, location: { search: `?username=Bob%20the%20Bold&password=secret&renderer=webgl&graphics=${graphics}` }, setInterval: (act) => { page.wait = act; page.waiting.push(act); },
         waiting: [], clearInterval() {}, setTimeout: (act) => setImmediate(act), tspsSecond: second,
         localStorage: { getItem: (key) => stored[key] ?? null, setItem: (key, value) => { stored[key] = String(value); }, removeItem: (key) => { delete stored[key]; } },
         StorageEvent: class extends Event { constructor(type, given) { super(type); Object.assign(this, given); } },
     };
-    page.window = { osrsClient, dispatchEvent: (event) => page.heard.push(event), tspsSecond: second };
+    page.window = { osrsClient, dispatchEvent: (event) => page.heard.push(event), addEventListener: (type, act) => { page.listening[type] = act; }, tspsSecond: second };
     vm.runInNewContext(script, page);
     return { ...page, push: (data) => page.tspsPad.onmessage({ data }), pad: () => page.navigator.getGamepads()[0] };
 }
@@ -36,6 +36,12 @@ test("the page sees a standard gamepad that only ever moves its right stick", ()
     assert.equal(heard.length, 2);
     assert.equal(active, 2, "and whoever turns the camera is not idle");
     assert.ok(pad().buttons.every(({ pressed, value }) => !pressed && value === 0));
+});
+
+test("the page counts the clicks it hears, and none that a script made up", () => {
+    const { listening, window } = open();
+    for (const isTrusted of [true, false, true]) listening.mousedown({ isTrusted });
+    assert.equal(window.tspsGame.clicks, 2);
 });
 
 test("a client that no longer takes gamepads gets the arrow keys instead", () => {

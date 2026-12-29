@@ -84,7 +84,7 @@
         }),
     };
 
-    addEventListener("mousedown", ({ isTrusted }) => { if (isTrusted) tspsGame.clicks++; }, true);
+    window.addEventListener("mousedown", ({ isTrusted }) => { if (isTrusted) window.tspsGame.clicks++; }, true);
 
     // The second screen of a handheld that has two (SecondScreen.kt). The app says when to open a window for it, once there is a
     // game to show the side panels of (client/game/secondScreen).

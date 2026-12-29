@@ -8,6 +8,7 @@ import android.graphics.drawable.ColorDrawable
 import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Message
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.Display
 import android.view.InputDevice
@@ -33,11 +34,12 @@ import kotlin.math.hypot
 /**
  * The second screen of a handheld that has two, such as the AYN Thor. The game shows its side panels there, for the fingers,
  * and keeps the first screen for the world. It opens a window of its own for them (client/game/secondScreen, by way of
- * pad.js), and here that window gets its place. `focusLeft` hears when that window had the focus and has it no more.
+ * pad.js), and here that window gets its place. `focusLeft` hears when that window had the focus and has it no more, and
+ * `takeFocusBack` when a finger has brought the focus there and is gone.
  */
 class SecondScreen(
     private val activity: Activity, private val game: WebView, origin: String,
-    private val askForBots: () -> Unit, private val focusLeft: () -> Unit, private val tell: (String) -> Unit,
+    private val askForBots: () -> Unit, private val focusLeft: () -> Unit, private val takeFocusBack: () -> Unit, private val tell: (String) -> Unit,
 ) {
     /** Whether the player wants it, and whether the game is on the first screen. */
     var wanted = false
@@ -57,10 +59,18 @@ class SecondScreen(
     private var botsAsked = false
     private var refused = false
     private var shown: Panels? = null
-    private var hadFocus = false
 
-    /** Whether the controller's events go there first. */
+    /** Whether the focus is there, and with it all that the controller does. */
     val hasFocus get() = shown?.window?.decorView?.hasWindowFocus() == true
+
+    /** How often the focus has come or gone, how often it has come, and how long it has been there in all. */
+    var focusMoves = 0
+        private set
+    var visits = 0
+        private set
+    private var stayedMs = 0L
+    private var cameAt = 0L
+    val focusedMs get() = stayedMs + if (hasFocus) SystemClock.uptimeMillis() - cameAt else 0L
 
     private val displays = activity.getSystemService(DisplayManager::class.java)
     private val changes = object : DisplayManager.DisplayListener {
@@ -162,6 +172,15 @@ class SecondScreen(
     private inner class Panels(display: Display) : Presentation(activity, display) {
         val page: WebView = context.localWebView()
 
+        /** When the last finger went. 0 while one is there, and once the focus has gone back for it. */
+        private var leftAt = 0L
+        private val giveBack = Runnable {
+            if (hasFocus && leftAt != 0L) {
+                leftAt = 0L
+                takeFocusBack()
+            }
+        }
+
         override fun onCreate(savedInstanceState: Bundle?) {
             super.onCreate(savedInstanceState)
             setCancelable(false) // the way back is the game's
@@ -200,19 +219,35 @@ class SecondScreen(
         }
 
         /**
-         * The controller goes to the screen that was touched last, or to the one that the AYN Thor's own settings say. A window
-         * that refused it here would leave it to the home screen behind. So this one takes it, and hands all of it to the game.
+         * The focus goes to the screen that was touched last, or stays on the one that the AYN Thor's own settings say, and the
+         * controller goes with it. A window that refused it here would leave it to the home screen behind. So this one takes it,
+         * and hands all that the controller does to the game.
          */
         override fun dispatchKeyEvent(event: KeyEvent) = activity.dispatchKeyEvent(event)
 
         override fun dispatchGenericMotionEvent(event: MotionEvent) =
             if (event.isFromSource(InputDevice.SOURCE_JOYSTICK)) activity.dispatchGenericMotionEvent(event) else super.dispatchGenericMotionEvent(event)
 
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            val gone = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL
+            leftAt = if (gone) SystemClock.uptimeMillis() else 0L
+            page.removeCallbacks(giveBack)
+            if (gone) page.postDelayed(giveBack, NEXT_TOUCH_MS)
+            return super.dispatchTouchEvent(event)
+        }
+
         override fun onWindowFocusChanged(hasFocus: Boolean) {
             super.onWindowFocusChanged(hasFocus)
-            if (!hasFocus) return focusLeft()
-            if (!hadFocus) tell("[second screen] the controller comes here first, and is passed on to the game")
-            hadFocus = true
+            focusMoves++
+            val now = SystemClock.uptimeMillis()
+            if (hasFocus) {
+                visits++
+                cameAt = now
+                if (now - leftAt < LATE_MS) page.postDelayed(giveBack, NEXT_TOUCH_MS) // the finger was faster
+            } else {
+                stayedMs += now - cameAt
+                focusLeft()
+            }
         }
     }
 
@@ -224,6 +259,10 @@ class SecondScreen(
         private const val VIRTUAL = 5
         private val TYPE = runCatching { Display::class.java.getMethod("getType") }.getOrNull()
         private fun type(display: Display) = runCatching { TYPE?.invoke(display) }.getOrNull()
+
+        /** So soon after one touch there may be another, and the focus stays for it. */
+        private const val NEXT_TOUCH_MS = 250L
+        private const val LATE_MS = 3_000L
 
         private const val SMALL_INCHES = 9f
         private const val WIDE = 1.5f
