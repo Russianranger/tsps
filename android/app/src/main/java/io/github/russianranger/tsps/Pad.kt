@@ -1,5 +1,6 @@
 package io.github.russianranger.tsps
 
+import java.util.EnumMap
 import java.util.EnumSet
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -66,33 +67,49 @@ class PadState(private val onButton: (PadButton, Boolean) -> Unit) {
     private val byKey = EnumSet.noneOf(PadButton::class.java)
     private val byAxis = EnumSet.noneOf(PadButton::class.java)
 
+    /** When each button was let go as a key, in ms, and those that are still pulled as an axis but have been told as a key. */
+    private val letGoAt = EnumMap<PadButton, Long>(PadButton::class.java)
+    private val told = EnumSet.noneOf(PadButton::class.java)
+
     fun isHeld(button: PadButton): Boolean = button in byKey || button in byAxis
 
     fun onAxes(axes: PadAxes) {
         left = Push.of(axes.leftX, axes.leftY)
         right = Push.of(axes.rightX, axes.rightY)
-        onAxis(PadButton.L2, axes.leftTrigger)
-        onAxis(PadButton.R2, axes.rightTrigger)
-        onAxis(PadButton.LEFT, -axes.hatX)
-        onAxis(PadButton.RIGHT, axes.hatX)
-        onAxis(PadButton.UP, -axes.hatY)
-        onAxis(PadButton.DOWN, axes.hatY)
+        onAxis(PadButton.L2, axes.leftTrigger, axes.time)
+        onAxis(PadButton.R2, axes.rightTrigger, axes.time)
+        onAxis(PadButton.LEFT, -axes.hatX, axes.time)
+        onAxis(PadButton.RIGHT, axes.hatX, axes.time)
+        onAxis(PadButton.UP, -axes.hatY, axes.time)
+        onAxis(PadButton.DOWN, axes.hatY, axes.time)
     }
 
-    fun onKey(button: PadButton, down: Boolean) = change(byKey, button, down)
+    fun onKey(button: PadButton, down: Boolean, time: Long) {
+        if (!down) letGoAt[button] = time
+        change(byKey, button, down)
+    }
 
     /** The controller is gone, or someone else is listening to it: nothing may stay held. */
     fun letGo() {
         left = Push.NONE
         right = Push.NONE
+        told.clear()
         for (button in PadButton.entries) {
             change(byKey, button, false)
             change(byAxis, button, false)
         }
     }
 
-    /** Pressed at one point and released at a lower one, or a trigger resting in between would chatter. */
-    private fun onAxis(button: PadButton, value: Float) = change(byAxis, button, value > if (button in byAxis) RELEASE_AT else PRESS_AT)
+    /**
+     * Pressed at one point and released at a lower one, or a trigger resting in between would chatter. A busy screen hears of the
+     * axes late, perhaps when the same pull has already come and gone as a key. That does not make it a second one.
+     */
+    private fun onAxis(button: PadButton, value: Float, time: Long) {
+        val pulled = value > if (button in byAxis || button in told) RELEASE_AT else PRESS_AT
+        if (!pulled) told.remove(button)
+        else if (button !in byAxis && time <= (letGoAt[button] ?: -1L)) told.add(button)
+        change(byAxis, button, pulled && button !in told)
+    }
 
     private fun change(source: EnumSet<PadButton>, button: PadButton, down: Boolean) {
         val before = isHeld(button)

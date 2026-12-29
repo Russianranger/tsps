@@ -25,13 +25,26 @@ class PadTest {
     }
 
     @Test fun `a trigger that reports both ways is one button`() {
-        pad.onAxes(PadAxes(leftTrigger = 0.9f))
-        pad.onKey(PadButton.L2, true)
-        pad.onAxes(PadAxes(leftTrigger = 0f))
+        pad.onAxes(PadAxes(leftTrigger = 0.9f, time = 1000))
+        pad.onKey(PadButton.L2, true, 1000)
+        pad.onAxes(PadAxes(leftTrigger = 0f, time = 1100))
         assertEquals(listOf("+L2"), heard())
         assertTrue(pad.isHeld(PadButton.L2))
-        pad.onKey(PadButton.L2, false)
+        pad.onKey(PadButton.L2, false, 1105)
         assertEquals(listOf("-L2"), heard())
+    }
+
+    @Test fun `it is one pull too when a busy screen hears of the axis only after the button`() {
+        pad.onKey(PadButton.R2, true, 1000)
+        pad.onKey(PadButton.R2, false, 1150)
+        assertEquals(listOf("+R2", "-R2"), heard())
+        for ((value, time) in listOf(0.6f to 1000L, 1f to 1080L, 0.5f to 1155L, 0.3f to 1160L, 0.1f to 1170L)) pad.onAxes(PadAxes(rightTrigger = value, time = time))
+        assertEquals(emptyList<String>(), heard())
+        pad.onAxes(PadAxes(rightTrigger = 0.9f, time = 1300))
+        assertEquals("the next one counts", listOf("+R2"), heard())
+        pad.onAxes(PadAxes(rightTrigger = 0f, time = 1400))
+        pad.onAxes(PadAxes(rightTrigger = 0.9f, time = 1500))
+        assertEquals("and so does one that comes as an axis only", listOf("-R2", "+R2"), heard())
     }
 
     @Test fun `a hat is a D-pad`() {
@@ -42,7 +55,7 @@ class PadTest {
 
     @Test fun `letting go releases everything that was held`() {
         pad.onAxes(PadAxes(leftX = 1f, rightTrigger = 1f))
-        pad.onKey(PadButton.X, true)
+        pad.onKey(PadButton.X, true, 1000)
         heard()
         pad.letGo()
         assertEquals(setOf("-R2", "-X"), heard().toSet())

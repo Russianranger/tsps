@@ -43,12 +43,16 @@ async function holdShift(game, touchSecond, touched) {
     }
 }
 
-/** The chat is on the first screen. Its keyboard has to come there while the second one has the focus. */
-async function typeOnScreen(game) {
+/** The chat is on the first screen. A touch on the second one, which has the focus for that moment, can ask for the chat's keyboard. */
+async function typeOnScreen(game, touchSecond) {
     const isUp = () => /mInputShown=true/.test(shellOr("dumpsys input_method"));
     shell("settings put secure show_ime_with_hard_keyboard 1");
     try {
-        await make("the keyboard on the screen", () => game.run("window.osrsClient.mobileChatKeyboard.show()"), isUp);
+        await make("the keyboard on the screen", async () => {
+            await touchSecond();
+            await game.run("window.osrsClient.mobileChatKeyboard.show()");
+        }, isUp);
+        await until("the focus back on the first screen", () => focused() === 0, 10_000, 300);
         await sleep(2000);
         const typed = () => game.run("document.querySelector('[data-mobile-chat-input]').value");
         const before = await typed();
@@ -111,9 +115,8 @@ export async function playOnTwoScreens(launcher, inTheGame, crash, steps) {
         // The focus comes to the second screen without a finger, and stays there: a Thor can be told to keep it there.
         await make("something else under the panels", () => shell(`am start --display ${display} -a android.settings.SETTINGS -p ${UNDERNEATH}`), () => focused() === display);
         await steps(game, ["right trigger", "left trigger", "left stick", "shoulder buttons", "panels", "held Shift", "world map"]);
-        const typed = await typeOnScreen(game);
         assert.equal(focused(), display, "the second screen has had the controller all the time");
-        say(`second screen: the controller came in there and worked the game, and the first screen's keyboard typed "${typed}". Its processes ran in ${share()} meanwhile, and in ${own} before`);
+        say(`second screen: the controller came in there and worked the game, whose processes ran in ${share()} meanwhile, and in ${own} before`);
         second.close();
         await leave();
         await play();
@@ -136,9 +139,10 @@ export async function playOnTwoScreens(launcher, inTheGame, crash, steps) {
         const tab = (what) => second.run(`(() => { const tab = document.querySelector('[aria-label=Skills]'); const { x, y, width, height } = tab.getBoundingClientRect(); return ${what}; })()`);
         const at = await tab("[x + width / 2, y + height / 2]");
         await holdShift(game, () => on.touch(at), () => tab("tab.ariaPressed === 'true'"));
+        const typed = await typeOnScreen(game, () => on.touch(at));
         second.close();
         await leave();
-        say(`second screen: a touch there takes the controller from the game only for a moment, and lets go of nothing that is held. The log: ${await summary(launcher)}`);
+        say(`second screen: a touch there takes the controller from the game only for a moment and lets go of nothing that is held, and the chat's keyboard typed "${typed}". The log: ${await summary(launcher)}`);
         await play();
         await until("the panels, back with the game", isShown, 30_000, 500);
 

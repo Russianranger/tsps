@@ -276,30 +276,33 @@ const owner = await visit("owner", data, { townsfolk: 25, hunters: 25, pkers: 25
     await until((now) => now?.tile === SCORPIONS, "The owner's ::tele", 20_000);
     const hurt = await until((now) => now?.health < 10 && now.orb === String(now.health), "Losing health", 90_000);
     await shoot("owner-5-hurt");
+    const bots = async () => {
+        const from = world.events.length;
+        world.send({ cmd: "bots" });
+        return (await world.waitFor((event) => event.type === "bots", 20_000, from)).bots;
+    };
+    const known = new Set((await bots()).map(({ username }) => username));
     await say(`::tele ${PKERS}`);
     await until((now) => now?.tile === PKERS, "The way to the Wilderness", 20_000);
     let alive = true;
     const rivals = new Map();
-    let since = Date.now();
-    const visited = new Set();
+    let [since, visits] = [Date.now(), 0];
     const watching = (async () => {
         for (; alive; await sleep(1000)) {
-            const from = world.events.length;
-            world.send({ cmd: "bots" });
-            const { bots } = await world.waitFor((event) => event.type === "bots", 20_000, from);
-            for (const bot of bots.filter(({ username, foe }) => foe?.name === NAME && !rivals.has(username))) {
+            const all = await bots();
+            for (const bot of all.filter(({ username, foe }) => foe?.name === NAME && !rivals.has(username))) {
                 rivals.set(bot.username, bot.script);
                 await shoot(`owner-6-attacked-${rivals.size}`);
             }
-            // Now and then nobody comes that way for minutes. Then he goes to them, first to those who came because of him.
-            const host = bots.findLast(({ username, script, at }) => script === "pk_trip" && at.y > 3530 && at.y < 3620 && !visited.has(username));
-            if (rivals.size || !host || Date.now() - since < 45_000) continue;
+            // PKers come because of him, first two who are hardly stronger than he is. Should none have found him, he goes to those two.
+            const hosts = all.filter(({ username }) => !known.has(username)).slice(0, 2);
+            if (rivals.size || !hosts.length || Date.now() - since < 45_000) continue;
             since = Date.now();
-            visited.add(host.username);
-            await say(`::tele ${host.at.x} ${host.at.y}`);
+            const { at } = hosts[visits++ % hosts.length];
+            await say(`::tele ${at.x} ${at.y}`);
         }
     })();
-    await until((now) => now?.health === 0 && now.orb === "0", "Dying in the Wilderness", 300_000).finally(() => { alive = false; });
+    await until((now) => now?.health === 0 && now.orb === "0", "Dying in the Wilderness", 480_000).finally(() => { alive = false; });
     await watching;
     const hits = await page.evaluate("window.hits");
     console.log(`Hits of ${hits.join(", ")} took the character's health to ${hurt.health} and in the end to 0; in the Wilderness it was attacked by ${[...rivals].map((each) => each.join(" on ")).join(", ") || "no bot"}`);

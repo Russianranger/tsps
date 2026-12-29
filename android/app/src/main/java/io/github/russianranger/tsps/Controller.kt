@@ -51,7 +51,7 @@ class Controller(
     fun onKey(event: KeyEvent): Boolean {
         val button = PadLayout.buttonOf(event) ?: return false
         layoutOf(event.deviceId, event.device)
-        if (event.repeatCount == 0) pad.onKey(button, event.action == KeyEvent.ACTION_DOWN)
+        if (event.repeatCount == 0) pad.onKey(button, event.action == KeyEvent.ACTION_DOWN, event.eventTime)
         return true
     }
 
