@@ -5,6 +5,7 @@
  * equipment tab for the defence styles and hides the quest, prayer, magic, options, emote and
  * music tabs until it comes off. Projectiles and animations follow Near-Reality's port.
  */
+const { restoreSideTabs } = require("../../quests/QuestScenes");
 const Guild = require("./Common.WarriorsGuild");
 
 const TARGET = [2842, 3545, 1];
@@ -70,10 +71,7 @@ function showStyles(player) {
 }
 
 function restoreTabs(player) {
-  const sender = player.getPacketSender();
-  sender.sendTabInterface(EQUIPMENT_TAB[0], EQUIPMENT_TAB[1]);
-  for (const [slot, group] of HIDDEN_TABS) sender.sendTabInterface(slot, group);
-  player.getEquipment().refreshItems();
+  restoreSideTabs(player, [EQUIPMENT_TAB[0], ...HIDDEN_TABS.map(([slot]) => slot)], api);
   shielded.delete(player);
   stances.delete(player);
 }
@@ -102,10 +100,11 @@ function watchShield({ player }) {
 
 function canWieldShield(event) {
   if (event.item?.getId() !== Guild.ITEMS.DEFENSIVE_SHIELD) return;
+  const weapon = Guild.core.Equipment.WEAPON_SLOT;
   if (!onTarget(event.player)) {
     event.player.sendMessage("You can only wield this shield while standing on the target.");
     event.allow = false;
-  } else if (event.player.getEquipment().getItems()[Guild.core.Equipment.WEAPON_SLOT]?.getId() > 0) {
+  } else if ((event.equipmentIds?.[weapon] ?? event.player.getEquipment().getItems()[weapon]?.getId()) > 0) {
     event.player.sendMessage("You need both hands free to wield this shield.");
     event.allow = false;
   }

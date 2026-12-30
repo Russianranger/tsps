@@ -16,7 +16,7 @@ class ActionsActionsGettingAbout {
    * closed doors and gates on the way and replans when blocked. On another floor (`z`), or when no
    * walk gets there, it travels: the route joins the walking by the live game's stairs, ladders,
    * shortcuts, boats and other transports this player meets the requirements of (sdk.planTravel),
-   * and clicks each. Arrives within `tolerance` tiles, on floor `z` (default: this one). With `teleports`, the route may start with
+   * and clicks each. A hole that needs a rope (the Kalphite Lair's two) gets one from the bag. Arrives within `tolerance` tiles, on floor `z` (default: this one). With `teleports`, the route may start with
    * a teleport this player can cast (a spell or home teleport, its levels met and its runes in the bag or from a worn staff; a rune pouch is not counted) when that is quicker; off by default.
    * With `charters`, the route may take a charter ship and pays its fare (200 to 5,200 coins); off by default: when a ship is the only
    * way, the walk fails with `needs_requirements` and names it.
@@ -47,7 +47,21 @@ class ActionsActionsGettingAbout {
    * Use it for any plan whose route may be long or not exist; a script waits for it as for any action.
    */
   async planRoute(x, y, z, options = {}) {
-    const generator = this.sdk[require("../navigation/Travel.PlayerSdk").PLANNING];
+    const Travel = require("../navigation/Travel.PlayerSdk");
+    // Planned on a worker thread, a route more than one area long over the travel areas. So is one near by for which its search over the
+    // tiles found nothing: that proves nothing, and the map of areas tells whether there is a way.
+    const workerPlan = this.sdk[Travel.WORKER_PLAN];
+    const far = require("../navigation/TravelAreas.PlayerSdk").farApart(this.sdk.client.read.getPlayer(), { x, y });
+    if (typeof workerPlan === "function" && options.coarse !== false) {
+      for (const overAreas of far ? [true] : [false, true]) {
+        let offloaded = null;
+        try { offloaded = await workerPlan.call(this.sdk, x, y, z, { ...options, far: overAreas }); } catch { /* the main thread's sliced search below */ }
+        // As after any wait: a script paused or stopped meanwhile goes no further.
+        await this.sdk.client.actions.checkpoint();
+        if (offloaded) return offloaded;
+      }
+    }
+    const generator = this.sdk[Travel.PLANNING];
     // An SDK without the generator form (a test double) plans at once, still within the tick's share.
     const search = typeof generator === "function" ? generator.call(this.sdk, x, y, z, { ...options, slice: PLAN_SLICE })
       : (function* (sdk) { return sdk.client.queries.planTravel(x, y, z, options); })(this.sdk);

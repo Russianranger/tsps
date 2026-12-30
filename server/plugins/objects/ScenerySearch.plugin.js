@@ -70,6 +70,19 @@
  * The Varrock chemist's study desk (fai_varrock_chemisty_desk 2714, rsprox 3219 tick 4948):
  * Search gives the game message "Old fragments of formulae for mysterious compounds." It is
  * a fallback behind The Feud's own Study desk handler, which answers for its desk only.
+ * His shelves beside it (fai_varrock_chemisty_shelves1 2712 at 3198,3406 and
+ * fai_varrock_chemisty_shelves2 2713, rsprox 3219 ticks 5042 and 4997) likewise
+ * answer Search with the game message "It's full of dangerous-looking substances."; other
+ * shelves named locs fall through as before.
+ *
+ * The Hunter Guild's food pot (hg_barrel_clay01_food01_clue 23690 at 1560,3048,2, rsprox
+ * 1047 ticks 2375-2377, an easy-clue search spot): Search gives the game message "You
+ * search the food barrel, but nothing inside looks particularly tasty." A fallback, so a
+ * handler of its own still answers first.
+ *
+ * The Digsite's ordinary bush (digsitebush 2357, rsprox 232/03228 ticks 663-673): Search plays
+ * the search animation (832) with "You search the bush...You find nothing of interest." The
+ * sample bush (2358) is the teddy bush in Finds.DigSite.js; the other Bush locs carry no options.
  */
 const { afterArrival, isDelayed, ignoreInputWhenDue } = require("./ArriveDelay");
 const { ownsAnywhere } = require("../quests/OwnedItems.Quests");
@@ -96,6 +109,8 @@ const COOP_FULL = "You search the coop and find an egg but you don't have room t
 const NOT_YOUR_APPLES = "These aren't your apples!";
 const SACKS_NOTHING = "There's nothing interesting in these sacks.";
 const CHEMIST_DESK_FORMULAE = "Old fragments of formulae for mysterious compounds.";
+const CHEMIST_SHELVES_LINE = "It's full of dangerous-looking substances.";
+const FOOD_POT_LINE = "You search the food barrel, but nothing inside looks particularly tasty.";
 const ANTIQUARIAN_BOOKS = "The bookshelf contains lots of antiquarian books.";
 const TOY_HORSIE = "The bookshelf contains lots of antiquarian books,<br>and a little toy horsie.";
 const TINDERBOXES = "The bookshelf contains lots of antiquarian books,<br>and also a few tinderboxes.";
@@ -429,9 +444,29 @@ function searchChemistDesk({ objectId, player }) {
   player.sendMessage(CHEMIST_DESK_FORMULAE);
 }
 
+function searchChemistShelves({ objectId, player }) {
+  if (objectId !== locId("fai_varrock_chemisty_shelves1") && objectId !== locId("fai_varrock_chemisty_shelves2")) return false;
+  player.sendMessage(CHEMIST_SHELVES_LINE);
+}
+
+function searchFoodPot({ objectId, player }) {
+  if (objectId !== locId("hg_barrel_clay01_food01_clue")) return false;
+  player.sendMessage(FOOD_POT_LINE);
+}
+
 function searchSacks({ objectId, player }) {
   if (objectId !== locId("sacks")) return false;
   player.sendMessage(SACKS_NOTHING);
+}
+
+// The Digsite's ordinary bush (digsitebush 2357 at 3329,3420, rsprox 232/03228 ticks 663-673):
+// Search plays the search animation (832) with "You search the bush...You find nothing of
+// interest."; the sample bush (2358) is the teddy bush in Finds.DigSite.js. The other Bush
+// locs carry no options.
+function searchBush({ objectId, player }) {
+  if (objectId !== locId("digsitebush")) return false;
+  player.performAnimation(new core.Animation(832));
+  player.sendMessage("You search the bush...You find nothing of interest.");
 }
 
 function searchApples({ player }) {
@@ -463,5 +498,8 @@ module.exports = {
     api.onObjectInteraction("Sacks", { Search: searchSacks }, fallback);
     api.onObjectInteraction("Apple basket", { Search: searchApples }, fallback);
     api.onObjectInteraction("Study desk", { Search: searchChemistDesk }, fallback);
+    api.onObjectInteraction("Shelves", { Search: searchChemistShelves }, fallback);
+    api.onObjectInteraction("Food pot", { Search: searchFoodPot }, fallback);
+    api.onObjectInteraction("Bush", { Search: searchBush }, fallback);
   },
 };

@@ -49,6 +49,7 @@ for (const groupId of [161, 164, 548]) {
     assert.deepEqual(manager.getPreciseDirtyWidgets(), [compass], "only the compass redraws");
     assert.equal(manager.isAnyRootDirty(), false, "camera rotation leaves the gameframe clean");
 
+    manager.consumePreciseDirty?.();
     manager.beginFrame();
     manager.updateCompassAngle(512);
     assert.deepEqual(manager.getPreciseDirtyWidgets(), [], "an unchanged angle needs no redraw");
@@ -67,25 +68,31 @@ console.log("compass redraw test passed");
     const manager = managerWith(minimap);
     manager.updateMinimap(7, 1000, 200);
     assert.deepEqual(manager.getPreciseDirtyWidgets(), [minimap], "the first frame draws it");
+    manager.consumePreciseDirty?.();
     manager.beginFrame();
     manager.updateMinimap(7, 1016, 200);
     assert.deepEqual(manager.getPreciseDirtyWidgets(), [], "an unchanged minimap is left alone");
     manager.updateMinimap(8, 1033, 200);
     assert.deepEqual(manager.getPreciseDirtyWidgets(), [minimap], "a change redraws it at once");
+    manager.consumePreciseDirty?.();
     manager.beginFrame();
     manager.updateMinimap(8, 1100, 200);
     assert.deepEqual(manager.getPreciseDirtyWidgets(), [], "still unchanged");
     manager.updateMinimap(8, 1233, 200);
     assert.deepEqual(manager.getPreciseDirtyWidgets(), [minimap], "redrawn again after the refresh interval");
+    manager.consumePreciseDirty?.();
     manager.beginFrame();
     manager.updateMinimap(NaN, 1240, 200);
     assert.deepEqual(manager.getPreciseDirtyWidgets(), [minimap], "NaN (cannot tell) always redraws");
+    manager.consumePreciseDirty?.();
     manager.beginFrame();
     manager.updateMinimap(NaN, 1250, 200);
     assert.deepEqual(manager.getPreciseDirtyWidgets(), [minimap], "NaN never matches itself");
+    manager.consumePreciseDirty?.();
     manager.beginFrame();
     manager.updateMinimap();
     assert.deepEqual(manager.getPreciseDirtyWidgets(), [minimap], "without a signature it redraws every frame");
+    manager.consumePreciseDirty?.();
     manager.beginFrame();
     const other = { ...minimap };
     manager.minimapWidget = other;
@@ -104,6 +111,7 @@ console.log("compass redraw test passed");
         5: { x: 640, y: 640, map: (50 << 8) | 50, level: 0, type: 3 },
     };
     let groundVersion = 1;
+    const boat = { position: { x: 3201 * 128, y: 0, z: 3201 * 128, orientation: 0 } };
     const client = {
         controlledPlayerServerId: 1,
         minimapZoom: 4,
@@ -128,6 +136,8 @@ console.log("compass redraw test passed");
         },
         groundItems: { getVersion: () => groundVersion },
         minimapFloors: { version: 1 },
+        activeWorldEntityIds: [4],
+        worldViewManager: { getWorldEntity: () => boat },
     };
     const base = minimapSignature(client);
     assert.equal(minimapSignature(client), base, "the same state gives the same signature");
@@ -136,6 +146,9 @@ console.log("compass redraw test passed");
         ["the camera turning", () => (client.camera.yaw = 10), () => (client.camera.yaw = 0)],
         ["the zoom", () => (client.minimapZoom = 5), () => (client.minimapZoom = 4)],
         ["a door or a floor that loaded", () => (client.minimapFloors.version = 2), () => (client.minimapFloors.version = 1)],
+        ["a boat sailing past", () => (boat.position.z += 1), () => (boat.position.z -= 1)],
+        ["a boat turning", () => (boat.position.orientation = 3), () => (boat.position.orientation = 0)],
+        ["a boat leaving", () => (client.activeWorldEntityIds = []), () => (client.activeWorldEntityIds = [4])],
         ["a ground item", () => (groundVersion = 2), () => (groundVersion = 1)],
         ["the destination flag", () => (ClientState.destinationWorldX = 3210), () => (ClientState.destinationWorldX = 0)],
     ];
@@ -174,6 +187,7 @@ console.log("compass redraw test passed");
 {
     const manager = managerWith(minimap);
     const redraws = (view: number, now: number, dots: number) => {
+        manager.consumePreciseDirty?.();
         manager.beginFrame();
         manager.updateMinimap(view, now, 200, dots, 100);
         return manager.getPreciseDirtyWidgets().length === 1;

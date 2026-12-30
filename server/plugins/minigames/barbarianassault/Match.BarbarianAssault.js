@@ -19,6 +19,9 @@ const PHASE = Object.freeze({
  */
 const SUPPLY_DESPAWN_TICKS = 144000; // 24 hours of 0.6 s ticks.
 
+/** The cave the runners make for is solid: they come to a stand this far from its middle, and are through. */
+const CAVE_REACH = 2;
+
 const matchByPlayer = new WeakMap();
 let matchSerial = 0;
 let core = null;
@@ -419,9 +422,11 @@ class BarbarianAssaultMatch {
     })());
   }
 
+  /** OSRS Wiki, each Penance monster's drops: always 2 red, 2 green and 2 blue eggs. */
   dropEgg(npc) {
-    const call = randomOf([data.CALL.RED, data.CALL.GREEN, data.CALL.BLUE]);
-    this.addTeamGroundItem(data.EGG_ITEM[call], npc.getLocation());
+    for (const call of [data.CALL.RED, data.CALL.GREEN, data.CALL.BLUE]) {
+      for (let egg = 0; egg < 2; egg++) this.addTeamGroundItem(data.EGG_ITEM[call], npc.getLocation());
+    }
   }
 
   processOnce() {
@@ -501,7 +506,7 @@ class BarbarianAssaultMatch {
       return;
     }
     const lure = location(this.arena.lureCave);
-    if (distance(npc.getLocation(), lure) <= 1) {
+    if (distance(npc.getLocation(), lure) <= CAVE_REACH) {
       this.runnerEscaped(npc);
       return;
     }
@@ -1243,7 +1248,8 @@ class BarbarianAssaultMatch {
     }
     player.getInventory().delete(itemId, 1);
     const good = this.calls[data.ROLE.DEFENDER]?.heard === data.BAIT_CALL[itemId];
-    const groundItem = this.addGroundItem(player, itemId, at);
+    // It lies until a runner eats it: gone from sight, the tile would still refuse new bait.
+    const groundItem = this.addGroundItem(player, itemId, at, { despawnDelay: SUPPLY_DESPAWN_TICKS });
     this.groundBait.set(key, { itemId, good, groundItem, location: at });
     player.sendMessage(good ? "You drop the called bait." : "You drop bait that is not currently called.");
     return true;
@@ -1446,6 +1452,9 @@ class BarbarianAssaultMatch {
   }
 }
 
+/** Wiki (Pet): at the way in with a follower, and when one is dropped inside. */
+const FOLLOWER_LINE = "The barbarians don't want you to take your follower in.";
+
 class MatchArea extends (require("../../../src/main/typescript/elvarg/game/model/areas/impl/PrivateArea").PrivateArea) {
   /** Whatever opened it (a chat option runs as no plugin): the Hardcore and Ring of Life lists match it. */
   pluginName = "BarbarianAssault";
@@ -1458,9 +1467,8 @@ class MatchArea extends (require("../../../src/main/typescript/elvarg/game/model
   /** The arena is multi-combat: without this, Area.isMulti() is false and a Penance fighting one player cannot be hit by anyone else. */
   isMulti() { return true; }
   getName() { return this.match?.arena?.name ?? "Barbarian Assault"; }
-  allowSummonPet() { return false; }
-  /** No follower comes in either (Wiki: Barbarian Assault): a following pet waits outside. */
-  barsFollowers() { return true; }
+  hidesFollowers() { return true; }
+  followerRefusal = FOLLOWER_LINE;
 
   /** Arena supplies must not leave the match through a teammate trade. */
   canTrade() { return false; }
@@ -1501,6 +1509,7 @@ function attachCombat(api) {
 }
 
 module.exports = {
+  FOLLOWER_LINE,
   attachCombat,
   BarbarianAssaultMatch,
   MatchArea,

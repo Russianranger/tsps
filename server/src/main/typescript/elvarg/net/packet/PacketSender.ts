@@ -17,6 +17,7 @@ import { Graphic } from "../../game/model/Graphic";
 import type { Animation } from "../../game/model/Animation";
 import type { NPC } from "../../game/entity/impl/npc/NPC";
 import { World } from "../../game/World";
+import { MultiChatboxPrompt } from "../../game/model/menu/MultiChatboxPrompt";
 import { DonatorRights } from "../../game/model/rights/DonatorRights";
 import { InterfaceLayoutRegistry } from "../../game/definition/InterfaceLayoutDefinition";
 import { Misc } from "../../util/Misc";
@@ -118,6 +119,11 @@ import { lazyRequire } from "../../util/LazyRequire";
 const CHATBOX_MODAL_TARGET_UID = (162 << 16) | 568;
 const CHATMODAL_UNCLAMP_VARBIT = 10670;
 const MAIN_MODAL_TARGET_UID = (161 << 16) | 16;
+/**
+ * toplevel_mainmodal_background and toplevel_mainmodal_open: backdrop colour, then its transparency
+ * or the window's size (-2 full height, -3 the whole view). The client keeps both until the next one.
+ */
+const MAIN_MODAL_SIZE_SCRIPTS: ReadonlySet<number> = new Set([917, 2524]);
 /** The gameframe's side button click: selects the tab and runs its setup. */
 const TAB_SWITCH_SCRIPT = 915; // toplevel_sidebutton_switch
 /** PluginManager, loaded on first use (it imports this module, so not at load time). */
@@ -222,12 +228,22 @@ export class PacketSender {
   private subInterfaceTargets = new Map<number, SubInterfaceMount>();
   private readonly closedSubInterfaceTargets = new Set<number>();
   private interruptibleInterfaceOpens = 0;
+  /** Whether the client's main window size is the ordinary one (-1, -1), as a new gameframe sets it. */
+  private mainModalSizeIsOrdinary = true;
+  /** A size script was sent since the last main window opened, so it is the next one's own. */
+  private mainModalSizeSent = false;
   /** Last interface owning each transmitted client container; never authoritative contents. */
   private inventoryOwners = new Map<number, number>();
   private chatboxGroupId = -1;
   private afterInterfaceRemovalCallbacks: Array<() => void> = [];
   /** A main modal that live marks busy (varbit 12393) is open; cleared with the interface. */
   private busyModal = false;
+  private busyWrites = 0;
+
+  /** A second action can take busy by writing 1 while it is already 1. */
+  getBusyWrites(): number {
+    return this.busyWrites;
+  }
   private busyModalHeld = false;
   private chatboxUnclamped = false;
   private chatboxOwner: object | undefined;
@@ -376,6 +392,12 @@ export class PacketSender {
   }
 
   sendConfig(id: number, state: number): this {
+    // A full write also replaces busy, even when its bit doesn't change.
+    try {
+      if (CacheDefinitions.getVarbit(12393)?.baseVar === id) this.busyWrites++;
+    } catch {
+      // A partial cache may lack busy. Still send the requested varp.
+    }
     this.varps.set(id, state | 0);
     this.player.getSession().sendClientPacket(encodeVarp(id, state));
     return this;
@@ -999,8 +1021,16 @@ export class PacketSender {
   }
 
   /** Close this owner's chatbox without removing an unrelated main modal. */
-  public closeChatboxFor(owner: object): boolean {
+  public closeChatboxFor(owner: object, mount?: SubInterfaceMount): boolean {
     if (this.chatboxGroupId < 0 || this.chatboxOwner !== owner) return false;
+    // A make menu can occupy the same target without replacing the logical chatbox.
+    if (mount && this.getSubInterfaceAt(CHATBOX_MODAL_TARGET_UID) !== mount) {
+      const group = this.chatboxGroupId;
+      this.chatboxGroupId = -1;
+      this.chatboxOwner = undefined;
+      this.emitInterfaceClosed(group);
+      return true;
+    }
     this.closeCurrentChatbox(this.player.getDialogueManager?.()?.getOwner?.() === owner);
     return true;
   }
@@ -1026,6 +1056,30 @@ export class PacketSender {
    */
   public closeChatForPlayerAction(): this {
     if (this.chatboxGroupId >= 0) this.closeInterface(this.chatboxGroupId);
+    return this;
+  }
+
+  /**
+   * A question still waiting for its answer (an option menu, a make-X menu) ends when the player is
+   * moved: live sends trigger_ondialogabort and if_closesub on the tick of the move (rsprox 237/01149
+   * tick 10898, 235/03897 tick 78, 234/03276 tick 6520). A line of a talk stays: a scene moves the player under it.
+   */
+  public closeChatboxQuestion(): this {
+    if (this.player.getCreationMenu?.()) {
+      // A make menu may cover a line that is still counted as up: the mounted menu goes, and the line under it, which is no
+      // longer on screen. A newer line may instead have covered the menu, which then only loses the selection.
+      if (this.getSubInterfaceAt(CHATBOX_MODAL_TARGET_UID)?.groupId === CREATION_MENU_GROUP_ID) {
+        if (this.chatboxGroupId >= 0) this.player.getSession().sendClientPacket(encodeTriggerOnDialogAbort());
+        this.closeCreationMenu();
+        return this.closeCurrentChatbox();
+      }
+      this.player.setCreationMenu?.(null);
+    }
+    if (this.chatboxGroupId >= 0) {
+      if (!MultiChatboxPrompt.getPending(this.player) && !this.player.getDialogueManager?.()?.isAwaitingAnswer?.()) return this;
+      this.player.getSession().sendClientPacket(encodeTriggerOnDialogAbort());
+      return this.closeCurrentChatbox();
+    }
     return this;
   }
 
@@ -1482,6 +1536,10 @@ export class PacketSender {
   // legacy opcode via PlayerSession.write(), which is an unported no-op stub, so the menu
   // never reached the client at all.
   sendCreationMenu(menu: any): this {
+    if (this.player.getDialogueManager?.()?.refusesQuestion?.()) {
+      this.player.getDialogueManager().reset();
+      return this.sendInterfaceRemoval();
+    }
     if (
       !menu ||
       typeof menu.getItems !== "function" ||
@@ -1639,6 +1697,7 @@ export class PacketSender {
   }
 
   sendVarbit(id: number, value: number): this {
+    if (id === 12393) this.busyWrites++;
     const { baseVar, startBit, endBit } = CacheDefinitions.getVarbit(id);
     let mask = BIT_MASKS[endBit - startBit];
     // Match the client's varbit range handling and shared backing varp.
@@ -1676,10 +1735,15 @@ export class PacketSender {
     type = 1,
     options: Parameters<typeof encodeWidgetOpenSub>[3] = {}
   ): SubInterfaceMount {
+    if (targetUid === MAIN_MODAL_TARGET_UID) this.resetMainModalSize(groupId);
     const mount = this.rememberSubInterface(targetUid, groupId, type);
     // A (re)mounted group starts with its cache text, so resend everything written to it.
     this.player.getFrameUpdater().clearGroup(groupId);
     this.player.getSession().sendClientPacket(encodeWidgetOpenSub(targetUid, groupId, type, options));
+    if (targetUid === MAIN_MODAL_TARGET_UID) {
+      for (const { scriptId, args } of options.postScripts ?? []) this.noteMainModalSize(scriptId, args);
+      this.mainModalSizeSent = false;
+    }
     if (groupId === MAIN_INVENTORY_GROUP_ID) {
       this.player.getSession().sendClientPacket(
         encodeWidgetSetFlagsRange(MAIN_INVENTORY_WIDGET_UID, 0, 27, MAIN_INVENTORY_SLOT_FLAGS)
@@ -1687,6 +1751,23 @@ export class PacketSender {
     }
     this.emitInterfaceOpened(targetUid, groupId, type);
     return mount;
+  }
+
+  private noteMainModalSize(scriptId: number, args: readonly unknown[] = []): void {
+    if (!MAIN_MODAL_SIZE_SCRIPTS.has(scriptId)) return;
+    this.mainModalSizeIsOrdinary = args[0] === -1 && args[1] === -1;
+    this.mainModalSizeSent = true;
+  }
+
+  /**
+   * Live sends a size script before every main window it opens, and none when one closes. A window
+   * here that sends none gets the ordinary size back if the one before it changed it. Script 917
+   * because 2524 also closes a phone's side panel.
+   */
+  private resetMainModalSize(groupId: number): void {
+    if (this.mainModalSizeSent || this.mainModalSizeIsOrdinary) return;
+    if (this.getSubInterfaceAt(MAIN_MODAL_TARGET_UID)?.groupId === groupId) return; // Redrawn in place.
+    this.sendInterfaceScript(917, [-1, -1]);
   }
 
   /**
@@ -1875,6 +1956,7 @@ export class PacketSender {
     varbits?: Record<number, number>,
     inventories?: Record<number, ScriptInventorySnapshot>
   ): this {
+    this.noteMainModalSize(scriptId, args);
     this.player
       .getSession()
       .sendClientPacket(
@@ -1918,6 +2000,7 @@ export class PacketSender {
 
   /** RUNCLIENTSCRIPT. A number[] or string[] argument is one of the cache's array arguments. */
   sendClientScript(scriptId: number, ...args: ScriptArg[]): this {
+    this.noteMainModalSize(scriptId, args);
     this.player.getSession().sendClientPacket(encodeRunClientScript(scriptId, args));
     return this;
   }

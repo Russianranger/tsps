@@ -13,7 +13,7 @@ import type { Combat } from "../../content/combat/Combat";
 import { Animation } from "../../model/Animation";
 import { Direction } from "../../model/Direction";
 import { Flag } from "../../model/Flag";
-import type { Graphic } from "../../model/Graphic";
+import { Graphic } from "../../model/Graphic";
 import { Location } from "../../model/Location";
 import { UpdateFlag } from "../../model/UpdateFlag";
 import type { MovementQueue } from "../../model/movement/MovementQueue";
@@ -236,6 +236,7 @@ export abstract class Mobile extends Entity {
             if (this.getPositionToFace()?.equals(following.getLocation())) this.setPositionToFace(null);
         }
         for (const listener of Mobile.teleportListeners) listener(this, target);
+        if (this.isPlayer()) this.getAsPlayer().getPacketSender?.()?.closeChatboxQuestion?.();
     }
 
     /**
@@ -247,12 +248,16 @@ export abstract class Mobile extends Entity {
     public moveTo(teleportTarget: Location): Mobile {
         this.notifyTeleport(teleportTarget);
         this.getMovementQueue().reset();
-        this.setLocation(teleportTarget.clone());
-        this.setNeedsPlacement(true);
-        this.setResetMovementQueue(true);
-        this.setMobileInteraction(null);
-        if (this.isPlayer()) {
-            this.getMovementQueue().handleRegionChange();
+        try {
+            this.setLocation(teleportTarget.clone());
+        } finally {
+            // Also when the move fails after the tile changed: without the placement the client is never told of it.
+            this.setNeedsPlacement(true);
+            this.setResetMovementQueue(true);
+            this.setMobileInteraction(null);
+            if (this.isPlayer()) {
+                this.getMovementQueue().handleRegionChange();
+            }
         }
         return this;
     }
@@ -479,7 +484,8 @@ export abstract class Mobile extends Entity {
         this.settleFacingOn(npc);
     }
 
-    performAnimation(animation: Animation) {
+    performAnimation(animation: Animation | string | number) {
+        if (typeof animation === "string" || typeof animation === "number") animation = new Animation(animation);
         if (animation == null) {
             return;
         }
@@ -513,7 +519,8 @@ export abstract class Mobile extends Entity {
         this.getUpdateFlag().flag(Flag.ANIMATION);
     }
 
-    performGraphic(graphic: Graphic) {
+    performGraphic(graphic: Graphic | string | number) {
+        if (typeof graphic === "string" || typeof graphic === "number") graphic = new Graphic(graphic);
         if (this.isGraphicHandledByPresentation(graphic, 0)) return;
         if (this.graphic != null && graphic != null) {
             if (this.graphic.getPriority() > graphic.getPriority()) {

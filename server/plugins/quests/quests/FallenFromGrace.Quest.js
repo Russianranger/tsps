@@ -289,10 +289,7 @@ module.exports = function registerFallenFromGraceQuest(api) {
   const JOURNAL_TILE = new Location(2569, 8660, 0); // table beside the basement chest; its other half (2568) can't be reached
   const WARNING_NOTE_TILE = new Location(2575, 8657, 0); // floor by the stairs
   const BASEMENT_TILE = new Location(2575, 8657, 0); // landing of the cathedral stairs
-  const CREVICE_X = 2573;
   const CREVICE_WALL_Y = 8654;
-  const CREVICE_NORTH_Y = 8652;
-  const CREVICE_SOUTH_Y = 8656;
   // Captured P2 line 7918: after the core powers the golem the player moves from the
   // north front (2573,8649) to the south side of the wall at (2573,8655).
   const GOLEM_PASSAGE_TILE = new Location(2573, 8655, 0);
@@ -534,7 +531,9 @@ module.exports = function registerFallenFromGraceQuest(api) {
         ? "the-way-under-ardeaglais-talking-to-mortimer-after-killing-the-trolls"
         : "the-way-under-ardeaglais-talking-to-mortimer-before-killing-the-trolls";
     }
-    return { page: "Mortimer", variant: "standard-dialogue" };
+    // Before the cavern and after the quest he is an ordinary Slayer master: fall
+    // through so generic selection (and the cape bypass selector) sees the talk.
+    return null;
   }
 
   // ==========================================================================
@@ -589,6 +588,10 @@ module.exports = function registerFallenFromGraceQuest(api) {
 
   function selectVariant({ npcId, player }) {
     const stage = quest.getStage(player);
+    // After the quest Angus and Baldwin talk instead of turning away (Transcript:Angus / Transcript:Baldwin,
+    // "after-completing-fallen-from-grace"); without this the generic fallback plays their pre-quest refusal.
+    if (stage >= STAGE_COMPLETE && npcId === NpcIdentifiers.ANGUS) return { page: "Angus", variant: "after-completing-fallen-from-grace" };
+    if (stage >= STAGE_COMPLETE && npcId === NpcIdentifiers.BALDWIN) return { page: "Baldwin", variant: "after-completing-fallen-from-grace" };
     if (npcId === CORMAC_NPC_ID) return cormacVariant(player, stage);
     if (npcId === MURIEL_NPC_ID) return murielVariant(player, stage);
     if (MORTIMER_NPC_IDS.has(npcId)) return mortimerVariant(player, stage);
@@ -612,9 +615,11 @@ module.exports = function registerFallenFromGraceQuest(api) {
       case GOLEM_FULL_CONDITION_ID:
       case STAIRS_FULL_CONDITION_ID:
       case CHEST_FULL_CONDITION_ID:
-      case CHEST_AGAIN_FULL_CONDITION_ID:
       case BODY_FULL_CONDITION_ID:
         return player.getInventory().isFull();
+      case CHEST_AGAIN_FULL_CONDITION_ID:
+        // Its "jump above" lands in another conversation; handleChest plays the first search's line instead.
+        return false;
       case GOLEM_SPACE_CONDITION_ID:
         return !player.getInventory().isFull();
       case CHEST_AGAIN_ONE_SLOT_CONDITION_ID: {
@@ -976,7 +981,13 @@ module.exports = function registerFallenFromGraceQuest(api) {
     if (!questActive(player) || quest.getStage(player) < STAGE_GOLEM_POWERED) return false;
     event.handled = true;
     if (hasFlag(player, FLAG_CHEST_UNLOCKED)) {
-      speak(player, CORMAC_NPC_ID, "entering-ardeaglais-searching-the-chest-again");
+      // The searching-again lines have none for two free slots and neither item, or for a full bag with
+      // something still to take: both get the first search's lines.
+      const { core, primer } = chestItemState(player);
+      const firstSearch = !(core && primer) && (freeSlots(player) <= 0 || (!core && !primer && freeSlots(player) > 1));
+      speak(player, CORMAC_NPC_ID, firstSearch
+        ? "entering-ardeaglais-unlocking-the-chest"
+        : "entering-ardeaglais-searching-the-chest-again");
       return true;
     }
     ChestLock.open(player);
@@ -998,14 +1009,24 @@ module.exports = function registerFallenFromGraceQuest(api) {
     return true;
   }
 
+  /** From the cavern the crevice lies behind rock: it is used from the golem's front. */
+  function routeToCrevice(event) {
+    const { player, objectId } = event;
+    if (objectId !== CREVICE_OBJECT_ID || !player) return;
+    if (!questActive(player) || quest.getStage(player) < STAGE_GOLEM_POWERED) return;
+    if (player.getLocation().getY() >= CREVICE_WALL_Y) return;
+    event.destination = { x: GOLEM_CAVERN_TILE.getX(), y: GOLEM_CAVERN_TILE.getY(), z: GOLEM_CAVERN_TILE.getZ() };
+  }
+
   function handleCrevice(event) {
     const { player, objectId } = event;
     if (objectId !== CREVICE_OBJECT_ID) return false;
     if (!questActive(player) || quest.getStage(player) < STAGE_GOLEM_POWERED) return false;
     event.handled = true;
-    const y = player.getLocation().getY() < CREVICE_WALL_Y ? CREVICE_SOUTH_Y : CREVICE_NORTH_Y;
+    // The crevice joins the same two sides as the golem: the rock just south of it has no way out.
+    const cavernSide = player.getLocation().getY() < CREVICE_WALL_Y;
     ensureBasementItems(player);
-    player.moveTo(new Location(CREVICE_X, y, 0));
+    player.moveTo(cavernSide ? GOLEM_PASSAGE_TILE : GOLEM_CAVERN_TILE);
     return true;
   }
 
@@ -1861,6 +1882,7 @@ module.exports = function registerFallenFromGraceQuest(api) {
   api.onCustomEvent("npc-dialogue:action", handleDialogueAction);
   api.onCustomEvent("player:bootstrap-complete", sendFlagVarps);
   api.onObjectInteraction(handleObjectInteraction);
+  api.onObjectRoute(routeToCrevice);
   api.onCustomEvent("madangel:cathedral-door", handleCathedralDoor);
   api.onCustomEvent("madangel:instance-variant", answerMadAngelVariant);
   api.onCustomEvent("madangel:pew-climb", answerPewClimb);

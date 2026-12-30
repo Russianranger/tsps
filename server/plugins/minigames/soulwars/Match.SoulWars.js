@@ -59,14 +59,11 @@ function areaClass() {
       return true;
     }
 
-    allowSummonPet() {
-      return false;
-    }
-
-    /** No follower comes in either (Wiki: Soul Wars): a following pet waits outside. */
-    barsFollowers() {
+    hidesFollowers() {
       return true;
     }
+
+    followerRefusal = Common.message("follower");
 
     /** The instance's copy of a template tile. */
     at([x, y, z]) {
@@ -405,9 +402,19 @@ function takeBack(player) {
   }
 }
 
+/** Every level returns to the player's own, raised or lowered. */
+function restoreLevels(player) {
+  const skills = player.getSkillManager();
+  for (const skill of Common.core.Skill.values()) {
+    const own = skills.getRestingLevel?.(skill) ?? skills.getMaxLevel(skill);
+    if (skills.getCurrentLevel(skill) !== own) skills.setCurrentLevel(skill, own, true);
+  }
+}
+
 /** Every Soul Wars item goes when a game ends or is left (Wiki: bandages vanish; recorded: cleared slots). */
 function clearGameItems(player) {
   player.setAttribute(IN_GAME_ATTRIBUTE, false);
+  restoreLevels(player);
   const { items } = Common.data;
   // Before the window or trade closes: the player's own then come back into the room this makes and, when that is not
   // enough, onto the ground in the lobby they are sent to.

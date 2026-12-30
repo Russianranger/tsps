@@ -106,6 +106,8 @@ function character(name, profile = "league", { login = true, restore = null, ses
         case "isWorldMapOpen": return () => sent.mapOpen;
         case "toggleWorldMap": return () => ((sent.mapOpen = !sent.mapOpen), sent.mapToggles++, sender);
         case "sendInterfaceRemoval": return () => (sent.removals++, sender);
+        // Nothing is left open: each close counted is one the content asked for itself.
+        case "hasModalInterface": case "hasInputPrompt": return () => false;
         default: return () => sender;
       }
     },
@@ -138,6 +140,15 @@ const thresholds = (player) => {
 function openAreas(player) {
   return hooks[`button:${uid(SIDE_PANEL, 40)}`]({ player });
 }
+
+test("Twisted explains its fixed region without opening the area picker", () => {
+  const player = character("twistedarea", "league", { login: false });
+  player.setAttribute("league:type", 1);
+  assert.equal(openAreas(player), true);
+  assert.match(player.sent.messages.at(-1), /Great Kourend and the Kebos Lowlands/);
+  assert.deepEqual(player.sent.subs, []);
+  assert.equal(player.getAttribute("league:areas"), undefined);
+});
 
 function viewArea(player, area) {
   const button = areaButton(area);

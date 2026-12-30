@@ -5,7 +5,7 @@ const path = require('node:path');
 const project = path.resolve(__dirname, '../..');
 const ts = require('typescript');
 const {createCacheVm} = require(path.join(project,'client/scripts/cache/cs2-sweep.ts'));
-const {loadGameframePaneRedirect, STANDARD_GAMEFRAME_ROOT} = require(path.join(project,'client/game/widgets/gameframePanes.ts'));
+const {loadGameframePaneRedirect, setRootKeepingModalSize, STANDARD_GAMEFRAME_ROOT} = require(path.join(project,'client/game/widgets/gameframePanes.ts'));
 const {encodeWidgetSetRoot} = require(path.join(project,'server/src/main/typescript/elvarg/net/protocol/ClientProtocol.ts'));
 const {decodeServerPacket} = require(path.join(project,'client/network/packet/ServerBinaryDecoder.ts'));
 const sourceText = fs.readFileSync(path.join(project,'client/game/OsrsClient.ts'),'utf8');
@@ -20,18 +20,19 @@ function visit(n) {
 visit(source); assert.ok(rootBlock); assert.equal(methods.length,3);
 const compile = code => ts.transpileModule(code,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText;
 const prototypes = new Function('STANDARD_GAMEFRAME_ROOT','loadGameframePaneRedirect','markWidgetsLoaded','CHATBOX_MODAL_UID',compile('class Methods {'+methods.join('\n')+'}; return Methods.prototype;'))(STANDARD_GAMEFRAME_ROOT,loadGameframePaneRedirect,()=>{},(162 << 16) | 568);
-const applyRoot = new Function('VARBIT_POPOUT_OPEN','VARBIT_POPOUT_PANEL_DESKTOP_DISABLED','markWidgetsLoaded',compile('return function(payload) '+rootBlock))(13090,13982,()=>{});
+const applyRoot = new Function('VARBIT_POPOUT_OPEN','VARBIT_POPOUT_PANEL_DESKTOP_DISABLED','markWidgetsLoaded','setRootKeepingModalSize','MOBILE_ROOT_INTERFACE_ID',compile('return function(payload) '+rootBlock))(13090,13982,()=>{},setRootKeepingModalSize,601);
 const {vm} = createCacheVm(); const wm=vm.context.widgetManager;
 wm.resize(1000,700);
 wm.onLoadListener=(_id,w)=>{vm.runScriptEvent({args:w.onLoad,widget:w});assert.equal(vm.lastError,null);};
 wm.setRootInterface(548);
-let opens=0, hiddenReplay=0, transmits=[], invalidations=0;
+let opens=0, hiddenReplay=0, hotkeyRefreshes=0, transmits=[], invalidations=0;
 const client=Object.assign(Object.create(prototypes), {
  loginState:{hideWorldList:false},
  widgetManager:wm, varManager:vm.context.varManager,cs2Vm:vm, enableCameraZoomSlider(){},
  gameframePaneRedirects:new Map(),loaderFactory:{getEnumTypeLoader:()=>vm.context.enumTypeLoader},
  serverSubInterfaces:new Map(),widgetInputController:{invalidateHoverCache(){invalidations++;}},
  triggerInitialVarTransmitForGroup:g=>transmits.push(g),customInterfaces:{onInterfaceOpened(){opens++;}},
+ scheduleMobileHotkeyFeatureRefresh(){hotkeyRefreshes++;},
  isCloseOnOutsideClickTarget:()=>true,runWidgetScopedClientScript(){hiddenReplay++;},
 });
 function open(standard, group, type=1) {
@@ -47,8 +48,12 @@ bankPayload.hiddenUids=[items.uid];items.hidden=items.isHidden=false;
 let falseClose=[];wm.interfaceClosedListeners.add(g=>falseClose.push(g));
 const initialOpens=opens,initialReplays=hiddenReplay;
 const run = root=>applyRoot.call(client,decodeServerPacket(encodeWidgetSetRoot(root)).payload);
+// The open window's size (varcs 172 and 173), which each gameframe's toplevel_init resets.
+const modalSize = () => [172,173].map(id=>vm.context.varManager.getVarcInt(id));
+vm.run(vm.context.loadScript(917),[-1,-2],[]);
 for (const root of [161,164,548,161,601,161,161]) {
  run(root);
+ assert.deepEqual(modalSize(),[-1,-2],'the open window keeps its size on '+root);
  assert.equal(wm.getWidgetByUid(items.uid).children[0],slot);
  assert.equal(wm.getSubInterface(wm.getInterfaceParentContainerUid(12)),bankMount);
  assert.equal(wm.getSubInterface((162<<16)|567),nested);
@@ -59,6 +64,7 @@ for (const root of [161,164,548,161,601,161,161]) {
 assert.equal(opens,initialOpens);assert.equal(hiddenReplay,initialReplays);
 assert.deepEqual(falseClose.filter(g=>[12,162,231].includes(g)),[]);
 assert.equal(invalidations,7);
+assert.equal(hotkeyRefreshes,2,'only a change to or from the mobile layout re-runs the Mark tile scripts');
 assert.deepEqual(transmits,[12,162,231,161,164,548,161,601,161,161]);
 console.log('PASS production decoded roots548→161→164→548→161→601→161→161 preserve bank child/mount, nested dialogue, visibility, cursor, no open/postscript replay');
 // A real pane with no fixed-layout destination retains the existing close/reopen policy.

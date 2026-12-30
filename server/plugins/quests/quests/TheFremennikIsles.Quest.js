@@ -89,11 +89,14 @@ const createKingEncounter = require("../fremennikisles/King.FremennikIsles");
 module.exports = function registerTheFremennikIslesQuest(api) {
   const {
     Equipment,
+    GameObject,
     Inventory,
     Item,
     ItemIdentifiers,
+    Location,
     NpcIdentifiers,
     ObjectIdentifiers,
+    ObjectManager,
     Skill,
   } = api.core;
   const { registerQuest, startTranscript, loadTranscripts, afterCompletionScroll } = require("../QuestRuntime");
@@ -230,6 +233,7 @@ module.exports = function registerTheFremennikIslesQuest(api) {
     ObjectIdentifiers.ROPE_BRIDGE_11, // 21315
   ]);
   const EAST_CAVE = ObjectIdentifiers.CAVE_30; // 21584
+  const IZSO_BELL = ObjectIdentifiers.BELL_3; // 21394, on Jatizso's upper floor
   const WEST_CAVE = ObjectIdentifiers.CAVE_31; // 21585
   const MIDDLE_CAVE = ObjectIdentifiers.CAVE_32; // 21586
 
@@ -1827,10 +1831,86 @@ module.exports = function registerTheFremennikIslesQuest(api) {
   }
 
   const JESTER_PIECES = [JESTER_HAT, JESTER_TOP, JESTER_TIGHTS, JESTER_BOOTS];
+  const JESTER_CHEST_OPEN = 21300; // fris_chest_open
+  const JESTER_CHEST_CLOSE_TICKS = 9; // rsprox 3027 t3783-3792, t4200-4209: the open chest closes nine ticks after the last take
+  const JESTER_PIECE_TEXT = new Map([
+    [JESTER_HAT, ["Take the jester's hat.", "You take the jester's hat. It's pointy."]],
+    [JESTER_TOP, ["Take the jester's top.", "You take the jester's top. It's top."]],
+    [JESTER_TIGHTS, ["Take the jester's tights.", "You take the jester's tights. They're tight."]],
+    [JESTER_BOOTS, ["Take the jester's boots.", "You take the jester's boots. They're, err, booty!"]],
+  ]);
+  const jesterChests = new WeakMap();
 
   /** A piece carried, worn or banked is owned, so the chest doesn't give it again; a bank placeholder is not the piece. */
   function missingJesterPieces(player) {
     return JESTER_PIECES.filter((id) => !api.core.Bank.owns(player, id));
+  }
+
+  /**
+   * Swap the chest scenery in place (the recorded loc change). Every swap to the open form
+   * (re)starts the nine-tick close on the chest itself, not the player: live shuts it nine ticks
+   * after it was last shown open whatever the player does next (243/970784 t3022-3031 box still up;
+   * 231/3027 t3923 menu still up), so walking away or logging out cannot leave it open for everyone.
+   */
+  function replaceJesterChest(player, object, newId) {
+    if (!(object instanceof GameObject)) return;
+    const previous = jesterChests.get(player);
+    const location = object.getLocation();
+    const replacement = new GameObject(newId, new Location(location.getX(), location.getY(), location.getZ()), object.getType(), object.getFace(), object.getPrivateArea() ?? null);
+    ObjectManager.deregister(object, true);
+    ObjectManager.register(replacement, true);
+    jesterChests.set(player, replacement);
+    if (newId === JESTER_CHEST_OPEN) {
+      const { CountdownTask, TaskManager } = api.core;
+      if (previous && previous !== replacement) TaskManager.cancelTasks(previous);
+      TaskManager.cancelTasks(replacement);
+      TaskManager.submit(new CountdownTask(replacement, JESTER_CHEST_CLOSE_TICKS, () => {
+        if (jesterChests.get(player) === replacement) replaceJesterChest(player, replacement, JESTER_CHEST);
+      }));
+    }
+  }
+
+  /** One piece from the open chest (rsprox 3027): its own item box, then the chest's next word. A pick only acts while still beside the chest and still lacking the piece. */
+  function takeJesterPiece(player, pieceId) {
+    const chestLocation = jesterChests.get(player)?.getLocation?.();
+    if (chestLocation && !player.getLocation().isWithinDistance(chestLocation, 2)) return;
+    if (!missingJesterPieces(player).includes(pieceId)) return;
+    if ((player.getInventory().getFreeSlots?.() ?? 1) < 1) {
+      player.sendMessage("You have no space in your bag.");
+      return;
+    }
+    player.getInventory().adds(pieceId, 1);
+    setFlag(player, CHEST_ATTRIBUTE, 1);
+    const { DialogueChainBuilder, ItemStatementDialogue, ActionDialogue } = api.core;
+    player.getDialogueManager().startDialogues(new DialogueChainBuilder()
+      .add(new ItemStatementDialogue(0, pieceId, JESTER_PIECE_TEXT.get(pieceId)?.[1]))
+      .add(new ActionDialogue(1, { execute() { afterJesterTake(player); } })));
+  }
+
+  /** After a take's box: the next piece straight away if one remains, the menu if several do, the full pack refused, the chest shut nine ticks after the last word (rsprox 3027 t3780-3792, t4552-4557, t4200-4209). */
+  function afterJesterTake(player) {
+    if (!player.isRegistered() || player.getHitpoints() <= 0) return;
+    replaceJesterChest(player, jesterChests.get(player), JESTER_CHEST_OPEN);
+    const missing = missingJesterPieces(player);
+    if (missing.length && (player.getInventory().getFreeSlots?.() ?? 1) < 1) {
+      player.sendMessage("You have no space in your bag.");
+      return;
+    }
+    if (!missing.length) {
+      player.sendMessage("I have the complete jester's costume.");
+      return;
+    }
+    if (missing.length === 1) {
+      takeJesterPiece(player, missing[0]);
+      return;
+    }
+    offerJesterPieces(player, missing);
+  }
+
+  function offerJesterPieces(player, missing) {
+    const pairs = [];
+    for (const id of missing) pairs.push(JESTER_PIECE_TEXT.get(id)[0], () => takeJesterPiece(player, id));
+    api.sendMultiChatboxPrompt(player, "Select an option", ...pairs);
   }
 
   function openJesterChest(event) {
@@ -1840,20 +1920,19 @@ module.exports = function registerTheFremennikIslesQuest(api) {
       player.sendMessage("You should speak to the King before rummaging through his chest.");
       return;
     }
-    // A lost piece can be fetched again, so the chest gives whichever of the four the player lacks.
+    jesterChests.set(player, event.object);
+    replaceJesterChest(player, event.object, JESTER_CHEST_OPEN);
+    player.getPacketSender().sendSoundEffect(52, 1, 0, 0);
     const missing = missingJesterPieces(player);
-    if (missing.length === 0) {
-      player.sendMessage("You have already taken the jester costume.");
+    if (!missing.length) {
+      player.sendMessage("I have the complete jester's costume.");
       return;
     }
-    // A piece with no room would be lost for good, so nothing is given unless every missing piece fits.
-    if ((player.getInventory().getFreeSlots?.() ?? missing.length) < missing.length) {
-      player.sendMessage("You need some free inventory space to take the costume.");
+    if (missing.length === 1) {
+      takeJesterPiece(player, missing[0]);
       return;
     }
-    for (const id of missing) player.getInventory().adds(id, 1);
-    setFlag(player, CHEST_ATTRIBUTE, 1);
-    player.sendMessage("You take the silly jester costume from the chest.");
+    offerJesterPieces(player, missing);
   }
 
   const bridges = createBridges(api, {
@@ -1902,6 +1981,17 @@ module.exports = function registerTheFremennikIslesQuest(api) {
     const { player } = event;
     event.handled = true;
     if (!east) {
+      // After the quest the caves are entered by the western entrance (rsprox 3026: click
+      // t1682, teleport to (2420,10279,1) at t1690; Wiki, Ice Troll Caves). The middle cave
+      // keeps the refusal below.
+      if (event.objectId === WEST_CAVE && quest.isComplete(player)) {
+        // The arrival tick carries the line and synth 860 with the move (rsprox 3026 t1690);
+        // the walk-up is the engine's approach, so the handler tick is the arrival tick.
+        player.sendMessage("You climb down some crudely-hewn steps.");
+        player.getPacketSender().sendSoundEffect(860, 1, 0, 0);
+        player.moveTo(new Location(2420, 10279, 1));
+        return;
+      }
       play(player, BORK_SIGMUNDSON, "bridge-building-after-learning-about-mawnis-plans-trying-to-enter-the-western-or-middle-troll-caves");
       return;
     }
@@ -1960,8 +2050,9 @@ module.exports = function registerTheFremennikIslesQuest(api) {
 
   function handleObjectInteraction(event) {
     const { objectId } = event;
-    if (objectId === JESTER_CHEST) {
-      if (objectOption(event) === "Open") openJesterChest(event);
+    if (objectId === JESTER_CHEST || objectId === JESTER_CHEST_OPEN) {
+      const option = objectOption(event);
+      if ((objectId === JESTER_CHEST && option === "Open") || (objectId === JESTER_CHEST_OPEN && option === "Search")) openJesterChest(event);
       return;
     }
     const bridge = bridges.at(objectId);
@@ -1987,6 +2078,15 @@ module.exports = function registerTheFremennikIslesQuest(api) {
     }
     if (objectId === SPINNING_WHEEL) {
       spinYakHair(event);
+    }
+    if (objectId === IZSO_BELL && objectOption(event) === "Ring-bell") {
+      // Ringing the warning bell (rsprox 3027 t5180, the tick after the click): everyone ignores it.
+      // No animation or spotanim accompanies it in the capture. The bell is not quest content
+      // (Wiki infobox: Quest: No), so ringing it at any stage says the same.
+      event.handled = true;
+      const { player } = event;
+      player.sendMessage("You ring the warning bell, but everyone ignores it!");
+      player.getPacketSender().sendSoundEffect(3385, 1, 0, 0);
     }
   }
 
@@ -2212,7 +2312,7 @@ module.exports = function registerTheFremennikIslesQuest(api) {
   api.persistAttribute(TROLL_KILLS_ATTRIBUTE);
   api.persistAttribute(HEAD_GIVEN_ATTRIBUTE, 0);
   api.persistAttribute(COMBAT_XP_ATTRIBUTE, 0);
-  const caveEntry = createCaveEntry(api, { trollKills, isOver: (player) => stageOf(player) > STAGE_CHAMPION, onSeen: publishStage,
+  const caveEntry = createCaveEntry(api, { trollKills, isOver: (player) => stageOf(player) > STAGE_CHAMPION, isComplete: (player) => quest.isComplete(player), onSeen: publishStage,
     onOpen: (player) => player.getPacketSender().sendVarbit(VARBIT_TASK, TROLLS_TO_KILL) });
 
   const jesterShow = createPerformance(api, { onSuccess: performed });

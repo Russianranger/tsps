@@ -80,6 +80,7 @@ import { SecondGroundItemOptionPacketListener } from "./packet/impl/SecondGround
 import { ItemDefinition } from "../game/definition/ItemDefinition";
 import { examineItem } from "../game/content/ExaminePrice";
 import { ItemOnGroundManager } from "../game/entity/impl/grounditem/ItemOnGroundManager";
+import { shipExamineText } from "../game/content/sailing/ShipExamines";
 import { BoatManager } from "../game/content/sailing/BoatManager";
 import { Sailing } from "../game/content/sailing/Sailing";
 import { Bank } from "../game/model/container/impl/Bank";
@@ -424,7 +425,7 @@ const BEING_RESTORED_MESSAGE = "Your character is being restored. Please contact
 const DYING_PACKETS = new Set([
   "hello", "ping", "raw", "login", "login_forget", "character_select", "character_create", "character_delete", "handshake",
   "logout", "plugin_message", "movement_input", "chat", "clan_chat", "clan_channel_action", "friends_chat_action",
-  "private_message", "chat_filter", "report_abuse", "examine_npc", "examine_object", "interface_close", "widget",
+  "private_message", "chat_filter", "report_abuse", "examine_npc", "examine_object", "examine_world_entity", "interface_close", "widget",
 ]);
 
 /**
@@ -718,6 +719,7 @@ export class ClientConnection {
   private queuedInputFrames = 0;
   /** Packets received since this player's last turn (see IMMEDIATE_PACKETS). */
   private turnPackets: ClientMessages = [];
+  private readonly queuedQuestions = new WeakMap<ClientMessages[number], { serial: number; plainItem: boolean }>();
   /**
    * A click held while an attack animation stalls the player (Wiki: Animation stall). Only one
    * is kept: the last click made during the lock is the one that runs, on the tick it releases.
@@ -991,8 +993,23 @@ export class ClientConnection {
           this.receivedDuringStall.set(packet, worldInteraction ? "interaction" : "other");
           if (inventoryTarget) this.rememberHeldInventoryTarget(this.player, packet);
         }
+        // A later turn can already have a new question in the same widget.
+        const group = packet.type === "dialogue_continue" ? packet.widgetId >>> 16
+          : packet.type === "widget_action" ? packet.groupId : -1;
+        if (group === 219 || group === CREATION_MENU_GROUP_ID || group === 193) {
+          this.queuedQuestions.set(packet, {
+            serial: this.player.getTeleportSerial(),
+            plainItem: group === 193 && !this.player.getDialogueManager().isAwaitingAnswer(),
+          });
+        }
         this.turnPackets.push(packet);
         continue;
+      }
+      if (turn && (packet.type === "dialogue_continue" || packet.type === "widget_action")) {
+        const queued = this.queuedQuestions.get(packet);
+        // An item box shares its Continue with the first button. Only a plain line at both ends can continue.
+        if (queued && queued.serial !== this.player?.getTeleportSerial() &&
+            (!queued.plainItem || this.player?.getDialogueManager().isAwaitingAnswer())) continue;
       }
       // The world stands still during a shutdown. Queued clicks wait for a turn, so only these could act on it.
       if (!turn && Server.isShuttingDown() && !SHUTDOWN_PACKETS.has(packet.type)) continue;
@@ -1697,6 +1714,9 @@ export class ClientConnection {
             this.player.getPacketSender().sendTypedMessage(ChatType.LOC_EXAMINE,
               (seen && ObjectDefinition.examineText(seen.id) ? seen : definition)?.getExamine() ?? "It's nothing special.");
           }
+          continue;
+        case "examine_world_entity":
+          this.player?.getPacketSender().sendTypedMessage(ChatType.WORLDENTITY_EXAMINE, shipExamineText(packet.id));
           continue;
         case "appearance":
           if (this.player) ChangeAppearancePacketListener.apply(

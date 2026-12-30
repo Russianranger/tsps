@@ -2,7 +2,7 @@ import type { CacheIndex } from "../../rs/cache/CacheIndex";
 import { IndexedSprite } from "../../rs/sprite/IndexedSprite";
 import { SpriteLoader } from "../../rs/sprite/SpriteLoader";
 import { SpritePixels } from "../../rs/sprite/SpritePixels";
-import type { GLRenderer } from "./renderer";
+import type { GLRenderer, SpriteTrim } from "./renderer";
 import { getSpriteOverride, hasSpriteOverride } from "./spriteOverrides";
 import { getDefinitionArchiveKey } from "../../custom/archives/ArchivedDefinitionStore";
 import { getPaletteRevision } from "../../rs/util/ColorUtil";
@@ -12,7 +12,7 @@ import { requestServerSprite } from "../../custom/sprites/ServerSprites";
 import { getCustomModIconCanvas } from "../../common/gamemode/GamemodeContentStore";
 import { clanMotifRevision } from "../../common/social/ClanMotif";
 
-type Texture = { tex: WebGLTexture; w: number; h: number };
+type Texture = { tex: WebGLTexture; w: number; h: number; trim?: SpriteTrim };
 
 export interface SpriteMaskData {
     texture: Texture;
@@ -257,6 +257,12 @@ export class TextureCache {
         };
     }
 
+    /** A cache sprite's texture, with its trim: drawing the sprite to a canvas pads it out. */
+    private createSpriteTexture(key: string, sprite: IndexedSprite): Texture {
+        const trim = { x: sprite.xOffset, y: sprite.yOffset, w: sprite.subWidth, h: sprite.subHeight };
+        return Object.assign(this.glr.createTextureFromCanvas(key, spriteToCanvas(sprite)), { trim });
+    }
+
     getSpriteById(id: number) {
         const override = getSpriteOverride(id);
         if (override) {
@@ -268,7 +274,7 @@ export class TextureCache {
         if (cached) return cached;
         try {
             const spr = SpriteLoader.loadIntoIndexedSprite(this.spriteIndex, id);
-            if (spr) return this.glr.createTextureFromCanvas(key, spriteToCanvas(spr));
+            if (spr) return this.createSpriteTexture(key, spr);
         } catch {
             // Not in the cache.
         }
@@ -442,12 +448,12 @@ export class TextureCache {
                 const sprites = SpriteLoader.loadIntoIndexedSprites(this.spriteIndex, archiveId);
                 const sprite = sprites?.[frameIndex] ?? sprites?.[0];
                 if (!sprite) return undefined;
-                return this.glr.createTextureFromCanvas(key, spriteToCanvas(sprite));
+                return this.createSpriteTexture(key, sprite);
             }
 
             const spr = SpriteLoader.loadIntoIndexedSprite(this.spriteIndex, archiveId);
             if (!spr) return undefined;
-            return this.glr.createTextureFromCanvas(key, spriteToCanvas(spr));
+            return this.createSpriteTexture(key, spr);
         } catch {
             return undefined;
         }
@@ -573,10 +579,10 @@ export class TextureCache {
 
     /**
      * MINIMAP: Pending URL texture loads to avoid duplicate requests.
-     * Key: url, Value: Promise that resolves when loaded
+     * Key: url, Value: that load's own token. Eviction drops it, so a load that finishes late does nothing,
+     * and nothing is kept for a url once it is gone (every generated url is new).
      */
-    private pendingUrlLoads: Map<string, Promise<void>> = new Map();
-    private urlLoadVersions: Map<string, number> = new Map();
+    private pendingUrlLoads: Map<string, object> = new Map();
 
     /**
      * MINIMAP: Cache of loaded images by URL for canvas compositing.
@@ -599,10 +605,11 @@ export class TextureCache {
         if (this.pendingUrlLoads.has(url)) return undefined;
 
         // Start async load
-        const version = this.urlLoadVersions.get(url) ?? 0;
-        const loadPromise = this.loadTextureFromUrl(url, key, version);
-        this.pendingUrlLoads.set(url, loadPromise);
-        loadPromise.finally(() => this.pendingUrlLoads.delete(url));
+        const token = {};
+        this.pendingUrlLoads.set(url, token);
+        this.loadTextureFromUrl(url, key, token).finally(() => {
+            if (this.pendingUrlLoads.get(url) === token) this.pendingUrlLoads.delete(url);
+        });
 
         return undefined;
     }
@@ -629,7 +636,6 @@ export class TextureCache {
     evictUrl(url: string): void {
         this.loadedImages.delete(url);
         this.pendingUrlLoads.delete(url);
-        this.urlLoadVersions.set(url, (this.urlLoadVersions.get(url) ?? 0) + 1);
         this.glr.deleteTexture(`url:${url}`);
     }
 
@@ -646,7 +652,7 @@ export class TextureCache {
     /**
      * MINIMAP: Async helper to load texture from URL.
      */
-    private async loadTextureFromUrl(url: string, key: string, version: number): Promise<void> {
+    private async loadTextureFromUrl(url: string, key: string, token: object): Promise<void> {
         try {
             const img = new Image();
             img.crossOrigin = "anonymous";
@@ -657,7 +663,7 @@ export class TextureCache {
                 img.src = url;
             });
 
-            if ((this.urlLoadVersions.get(url) ?? 0) !== version) {
+            if (this.pendingUrlLoads.get(url) !== token) {
                 return;
             }
 

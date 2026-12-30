@@ -277,8 +277,12 @@ test('native selection after teleport out and back cannot use the former anvil m
   const f = fixture(t, true), p = f.p, I = core.ItemIdentifiers;
   await learn(f, TOPIC_SPEAR, SPEAR_FINAL);
   await f.use();
+  const menu = p.getCreationMenu();
   p.moveTo(new core.Location(2499, 3485, 0)); p.moveTo(new core.Location(2503, 3485, 0));
-  await selectProduct(f, I.BRONZE_SPEAR);
+  const slot = menu.getItems().indexOf(I.BRONZE_SPEAR);
+  assert.ok(slot >= 0);
+  assert.equal(p.getCreationMenu(), null, 'the move ended the menu');
+  await f.send({type: 'dialogue_continue', widgetId: (CREATION_MENU_GROUP_ID << 16) | (CREATION_MENU_FIRST_ITEM_COMPONENT + slot), childIndex: 1}, 1);
   for (let i = 0; i < 6; i++) f.tick();
   assert.equal(p.getInventory().getAmount(I.BRONZE_SPEAR), 0);
   assert.equal(p.getInventory().getAmount(I.BRONZE_BAR), 2);
@@ -482,4 +486,17 @@ test('removing the real anvil during the first-output delay preserves inputs and
   assert.equal(p.getInventory().getAmount(I.BRONZE_SPEAR), 0, 'restoring station does not revive the cancelled action');
   await f.use(); await selectProduct(f, I.BRONZE_SPEAR); finishFirst(f);
   assert.equal(p.getInventory().getAmount(I.BRONZE_SPEAR), 1);
+});
+
+test('a zamorakian spear used on the barbarian anvil is refused (rsprox 1529)', async t => {
+  const f = fixture(t), p = f.p;
+  const messages = [];
+  const sendMessage = p.sendMessage.bind(p);
+  p.sendMessage = (message, ...rest) => { messages.push(message); return sendMessage(message, ...rest); };
+  p.getInventory().adds(core.ItemIdentifiers.ZAMORAKIAN_SPEAR, 1);
+  await f.use(core.ItemIdentifiers.ZAMORAKIAN_SPEAR);
+  assert.deepEqual(messages, ["You can't forge that here."]);
+  assert.equal(p.getCreationMenu(), null, 'no creation menu opens');
+  assert.equal(p.getInventory().getAmount(core.ItemIdentifiers.ZAMORAKIAN_SPEAR), 1, 'the spear stays');
+  assert.equal(Sessions.typeOf(p), null);
 });

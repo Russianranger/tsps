@@ -3669,7 +3669,7 @@ const GATHERING_CASTLE_IVAN = Object.freeze({ id: 15852, x: 2845, y: 7387, z: 0 
         return;
       }
       for (const book of chosen) inventory.adds(book.id, 1);
-      boxes.box(player, `You take ${chosen.map((book) => book.phrase ?? onShelf(book)).join(" and ")} from the shelf.`,
+      boxes.box(player, `You take ${chosen.map(inSentence).join(" and ")} from the shelf.`,
         chosen.map((book) => book.id));
     };
     if (books.length === 1) {
@@ -3687,6 +3687,11 @@ const GATHERING_CASTLE_IVAN = Object.freeze({ id: 15852, x: 2845, y: 7387, z: 0 
   /** How a shelf names a book. */
   function onShelf(book) {
     return book.shelfName ?? book.name;
+  }
+
+  /** How a sentence names a book. */
+  function inSentence(book) {
+    return book.phrase ?? onShelf(book);
   }
 
   function routePaterdomusWindows(event) {
@@ -3746,10 +3751,10 @@ const GATHERING_CASTLE_IVAN = Object.freeze({ id: 15852, x: 2845, y: 7387, z: 0 
   /** A plinth with a book on it says which, then offers it: rsprox 4288 ticks 2359-2362 (Sarl's journal). */
   function inspectPlinthBook(player, plinth, book) {
     const { ActionDialogue } = api.core;
-    player.getDialogueManager().startDialogues(bookBox(player, book, `On the plinth is a book: ${book.name}.`)
+    player.getDialogueManager().startDialogues(bookBox(player, book, `On the plinth is a book: ${onShelf(book)}.`)
       .add(new ActionDialogue(1, { execute: () => api.sendMultiChatboxPrompt(player, "What would you like to do?",
-        `Take ${book.name}.`, () => takePlinthBook(player, plinth, book),
-        `Read ${book.name}.`, () => describePaterdomusBook(player, book),
+        `Take ${onShelf(book)}.`, () => takePlinthBook(player, plinth, book),
+        `Read ${onShelf(book)}.`, () => describePaterdomusBook(player, book),
         "Do nothing.", () => {}) })));
   }
 
@@ -3766,7 +3771,7 @@ const GATHERING_CASTLE_IVAN = Object.freeze({ id: 15852, x: 2845, y: 7387, z: 0 
     player.getPacketSender().sendVarbit(SLEPE_PLINTH_VARBITS[SLEPE_PLINTHS.indexOf(plinth)], 0);
     player.performAnimation(new api.core.Animation(PLINTH_ANIMATION));
     player.getPacketSender().sendSound(PLINTH_TAKE_SOUND, 1, 0);
-    player.getDialogueManager().startDialogues(bookBox(player, book, `You take ${book.name} from the plinth.`));
+    player.getDialogueManager().startDialogues(bookBox(player, book, `You take ${inSentence(book)} from the plinth.`));
   }
 
   function handlePaterdomusItemOnObject(event) {
@@ -3791,7 +3796,8 @@ const GATHERING_CASTLE_IVAN = Object.freeze({ id: 15852, x: 2845, y: 7387, z: 0 
     player.getInventory().deleteNumber(event.itemId, 1);
     if (placements[key]) {
       player.getInventory().adds(placements[key], 1);
-      player.sendMessage(`You take ${SLEPE_BOOKS.find(({ id }) => id === placements[key])?.name ?? "the misplaced book"} from the plinth.`);
+      const swapped = SLEPE_BOOKS.find(({ id }) => id === placements[key]);
+      player.sendMessage(`You take ${swapped ? inSentence(swapped) : "the misplaced book"} from the plinth.`);
     }
     placements[key] = book.id;
     const complete = SLEPE_PLINTHS.every((spot) =>
@@ -3801,7 +3807,7 @@ const GATHERING_CASTLE_IVAN = Object.freeze({ id: 15852, x: 2845, y: 7387, z: 0 
     player.performAnimation(new api.core.Animation(PLINTH_ANIMATION));
     player.getPacketSender().sendSound(PLINTH_PUT_SOUND, 1, 0);
     if (!complete) {
-      player.getDialogueManager().startDialogues(bookBox(player, book, `You put ${book.name} on the plinth.`));
+      player.getDialogueManager().startDialogues(bookBox(player, book, `You put ${inSentence(book)} on the plinth.`));
       return;
     }
     for (const varbit of SLEPE_PLINTH_VARBITS) player.getPacketSender().sendVarbit(varbit, 0);
@@ -4127,9 +4133,47 @@ const GATHERING_CASTLE_IVAN = Object.freeze({ id: 15852, x: 2845, y: 7387, z: 0 
     if (!player.getAttribute(CASTLE_SHRINE_ATTRIBUTE)) {
       player.setAttribute(CASTLE_SHRINE_ATTRIBUTE, true);
       player.getPacketSender().sendVarbit(CASTLE_SHRINE_VARBIT, 1);
-      player.sendMessage("You pray at the vampyric shrine. Drakan's medallion can now return you to Castle Drakan.");
+      boxes.box(player, "You pray to the odd shrine, and a strange sensation washes over you. You feel that your Drakan's Medallion can now bring you back here."); // Blood_moon_rises_p1 t3303
+      player.getPacketSender().sendSound(2655, 1, 0); // Blood_moon_rises_p1 t3303, with the box
     }
     return true;
+  }
+
+  /** Players with a castle portal departure already pending, keyed by that departure's token: a repeat
+   * click starts no second one, and only the current departure's callbacks clear pending or release
+   * the movement lock (an aborted departure's late callback must not unlock a newer one). */
+  const portalDepartures = new WeakMap();
+  let portalDepartureSeq = 0;
+
+  /**
+   * A castle way through (Blood_moon_rises_p1): two ticks after the player arrives at the door or stair,
+   * the screen fades out with its synth (56 delay 20 for doors, 11977 delay 15 for stairs); the player is
+   * through a tick later and the screen fades back in on the next. One moved away or dead meanwhile is
+   * not taken through, and the controls are given back.
+   */
+  function castleFadeTrip(player, destination, sound, soundDelay, afterMove) {
+    const start = player.getLocation().clone();
+    const movement = player.getMovementQueue();
+    let aborted = false;
+    const gone = () => !player.getLocation().equals(start) || player.getHitpoints() <= 0;
+    movement.reset().setBlockMovement(true);
+    const settle = () => movement.setBlockMovement(false);
+    Scenes.later(player, 2, () => {
+      if (gone()) { aborted = true; settle(); return; }
+      player.getPacketSender().sendSoundEffect(sound, 1, soundDelay);
+      Scenes.fade(player, true, 15);
+    });
+    Scenes.later(player, 3, () => {
+      if (aborted) return;
+      if (gone()) { aborted = true; settle(); Scenes.closeFade(player); return; }
+      player.moveTo(destination);
+      afterMove?.();
+    });
+    Scenes.later(player, 4, () => {
+      if (aborted) return;
+      settle();
+      Scenes.fade(player, false, 15);
+    });
   }
 
   function handleCastleLobbyStairs(request) {
@@ -4165,18 +4209,19 @@ const GATHERING_CASTLE_IVAN = Object.freeze({ id: 15852, x: 2845, y: 7387, z: 0 
       player.getLocation?.()?.getZ?.() === 0 && currentFloor === 2;
     if (currentFloor !== transition.fromFloor && !recoveredGroundFloor) return false;
     request.handled = true;
-    if (recoveredGroundFloor) {
-      player.setAttribute(CASTLE_FLOOR_ATTRIBUTE, CASTLE_GROUND_FLOOR);
-      syncCastleRoom(player);
-    }
-    player.setAttribute(CASTLE_ROOM_ATTRIBUTE, transition.to);
-    player.setAttribute(CASTLE_FLOOR_ATTRIBUTE, transition.toFloor);
-    syncCastleRoom(player, transition.facing);
-    api.emitCustomEvent(transition.action === "Climb-up" ? "ladders:climbUp" : "ladders:climbDown", {
-      player,
-      destination: new Location(...transition.landing),
+    // The destination room and floor commit only when the fade trip actually lands: a trip cancelled
+    // by moving away or dying leaves the source room and floor untouched (rsprox 4288: the room
+    // varbit changes on the transition tick, after the fade out).
+    castleFadeTrip(player, new Location(...transition.landing), 11977, 15, () => {
+      if (recoveredGroundFloor) {
+        player.setAttribute(CASTLE_FLOOR_ATTRIBUTE, CASTLE_GROUND_FLOOR);
+        syncCastleRoom(player);
+      }
+      player.setAttribute(CASTLE_ROOM_ATTRIBUTE, transition.to);
+      player.setAttribute(CASTLE_FLOOR_ATTRIBUTE, transition.toFloor);
+      syncCastleRoom(player, transition.facing);
+      syncCastleActors(player);
     });
-    syncCastleActors(player);
     return true;
 
   }
@@ -4529,7 +4574,7 @@ const GATHERING_CASTLE_IVAN = Object.freeze({ id: 15852, x: 2845, y: 7387, z: 0 
       Number(player.getAttribute(CASTLE_NATIVE_STAGE_ATTRIBUTE)) < 72 ||
       Number(player.getAttribute(CASTLE_ROOM_ATTRIBUTE)) !== CASTLE_ROOM.RANIS_PARLOUR ||
       !castleStory(player).ranisParlourEmblemPlaced || gibbous.caseItems?.includes("skull") ||
-      hasItem(player, ItemIdentifiers.ORNATE_SKULL)) return;
+      ownsAny(player, ItemIdentifiers.ORNATE_SKULL)) return;
     const manager = api.getItemOnGroundManager?.();
     if (!manager?.registerLocation) return;
     const tile = new Location(2471, 7384, 0);
@@ -6345,6 +6390,10 @@ const GATHERING_CASTLE_IVAN = Object.freeze({ id: 15852, x: 2845, y: 7387, z: 0 
     if (event.kind === "message" && event.stepId === "U-gVTZ" && stage(player) === STAGE.CASTLE) {
       event.box = { items: [ItemIdentifiers.ANCIENT_SYMBOL_3] };
     }
+    // The fruitless altar search is a mesbox in the captures (rsprox 4288), not a plain game message.
+    if (event.kind === "message" && event.stepId === "0ZpdDF" && stage(player) === STAGE.CASTLE) {
+      event.box = { statement: true };
+    }
     if (quest.isComplete(player)) {
       if (event.stepId === "zysH8P") {
         // Canonical post-quest Efaritay recovery for a lost/destroyed tome.
@@ -7962,20 +8011,62 @@ const GATHERING_CASTLE_IVAN = Object.freeze({ id: 15852, x: 2845, y: 7387, z: 0 
       player.setAttribute(CASTLE_UNLOCKED_PASSAGES_ATTRIBUTE,
         [...unlockedPassages, `${transition.id}:${x},${y},${z}:${transition.from}->${transition.to}`]);
     }
-    player.setAttribute(CASTLE_ROOM_ATTRIBUTE, transition.to);
-    player.setAttribute(CASTLE_FLOOR_ATTRIBUTE, transition.toFloor);
-    syncCastleRoom(player, transition.facing);
-    player.moveTo(new Location(...transition.landing));
-    syncCastleActors(player);
-    if (transition.to === CASTLE_ROOM.SECRET_ROOM) syncCastleBookKey(player);
-    // First entry to the throne room sets castle_drakan_worldmap_notification and shows the hint box
-    // (rsprox 4288 tick 3178, p1 tick 3504, both on the dining-to-throne door).
-    if (transition.to === CASTLE_ROOM.THRONE && !castleStory(player).worldmapHintShown &&
-      (Number(player.getAttribute(CASTLE_NATIVE_STAGE_ATTRIBUTE)) || 70) < 76) {
-      player.setAttribute(CASTLE_STORY_ATTRIBUTE, { ...castleStory(player), worldmapHintShown: true });
-      player.getPacketSender().sendVarbit(15566, 1);
-      boxes.box(player, "While exploring Castle Drakan, you can use your world map to track where you've been and what you've done.");
+    const afterMove = () => {
+      // The destination room and floor commit only now, when the move succeeds: a fade trip
+      // cancelled by moving away or dying leaves the source room and floor untouched (rsprox 4288:
+      // the room varbit changes on the transition tick, after the fade out).
+      player.setAttribute(CASTLE_ROOM_ATTRIBUTE, transition.to);
+      player.setAttribute(CASTLE_FLOOR_ATTRIBUTE, transition.toFloor);
+      syncCastleRoom(player, transition.facing);
+      syncCastleActors(player);
+      if (transition.to === CASTLE_ROOM.SECRET_ROOM) syncCastleBookKey(player);
+      // First entry to the throne room sets castle_drakan_worldmap_notification and shows the hint box
+      // (rsprox 4288 tick 3178, p1 tick 3504, both on the dining-to-throne door).
+      if (transition.to === CASTLE_ROOM.THRONE && !castleStory(player).worldmapHintShown &&
+        (Number(player.getAttribute(CASTLE_NATIVE_STAGE_ATTRIBUTE)) || 70) < 76) {
+        player.setAttribute(CASTLE_STORY_ATTRIBUTE, { ...castleStory(player), worldmapHintShown: true });
+        player.getPacketSender().sendVarbit(15566, 1);
+        boxes.box(player, "While exploring Castle Drakan, you can use your world map to track where you've been and what you've done.");
+      }
+    };
+    // The castle portals depart with no fade: synth 3952 a tick after arrival, then through with the
+    // blood teleport spotanim (Blood_moon_rises_p1 ticks 5049-5052 and 5801-5803). One moved away or
+    // dead meanwhile is not taken through (ours; no recording leaves mid-departure).
+    if ([61771, 61772, 61773].includes(transition.id)) {
+      if (portalDepartures.has(player)) return;
+      const token = ++portalDepartureSeq;
+      portalDepartures.set(player, token);
+      const current = () => portalDepartures.get(player) === token;
+      const start = player.getLocation().clone();
+      const movement = player.getMovementQueue();
+      let aborted = false;
+      const gone = () => !player.getLocation().equals(start) || player.getHitpoints() <= 0;
+      movement.reset().setBlockMovement(true);
+      Scenes.later(player, 1, () => {
+        if (!current()) return;
+        if (gone()) { aborted = true; portalDepartures.delete(player); movement.setBlockMovement(false); return; }
+        player.getPacketSender().sendSoundEffect(3952, 1, 0);
+      });
+      Scenes.later(player, 2, () => {
+        if (!current()) return;
+        portalDepartures.delete(player);
+        movement.setBlockMovement(false);
+        if (aborted || gone()) return;
+        player.moveTo(new Location(...transition.landing));
+        player.performGraphic(new Graphic(3808));
+        afterMove();
+      });
+      return;
     }
+    // The bookcase passage keeps the plain move until its departure is recorded (p1 t5545-5567 shows
+    // only its reveal; no pinned timing for the crossing itself).
+    if ([61615, 61619].includes(transition.id)) {
+      player.moveTo(new Location(...transition.landing));
+      afterMove();
+      return;
+    }
+    // Doors fade through with synth 56 (p1 ticks 3983-3988).
+    castleFadeTrip(player, new Location(...transition.landing), 56, 20, afterMove);
   }
 
   /** A moon key tried in the solid door: it does not fit, and the door is solid (rsprox 4288 line 144478). */
@@ -8880,9 +8971,12 @@ const GATHERING_CASTLE_IVAN = Object.freeze({ id: 15852, x: 2845, y: 7387, z: 0 
     }
     if (x === 2585 && y === 7861) {
       event.handled = true;
-      if (Number(state.crankTurns) < 10) { player.sendMessage("You should finish operating the nearby crank first."); return; }
       if (inventory.contains(HUNT_ITEMS.viturKey) || inventory.contains(HUNT_ITEMS.dustyBook)) {
         boxes.box(player, "There's nothing more to find here."); // rsprox 4288 tick 14901
+        return;
+      }
+      if (inventory.getFreeSlots() < 1) {
+        player.sendMessage(NO_ROOM);
         return;
       }
       inventory.adds(HUNT_ITEMS.dustyBook, 1);
@@ -9081,6 +9175,23 @@ const GATHERING_CASTLE_IVAN = Object.freeze({ id: 15852, x: 2845, y: 7387, z: 0 
       [event.itemId]);
   }
 
+  /** The bare ancient shield on the empty mount: near enough to try, not enough to sit (rsprox 4288 ticks 13914, 13921; the "bit" is live's). */
+  function handleBareShieldOnMount(event) {
+    const player = event?.player;
+    if (!player || quest.isComplete(player) || stage(player) !== STAGE.CASTLE ||
+      event.itemId !== ItemIdentifiers.ANCIENT_SHIELD) return;
+    const { x, y, z } = event.location ?? {};
+    if (x !== 2543 || y !== 7361 || z !== 0) return;
+    // The mount itself (multiloc 61698, placed empty form 61699), not any other object on that tile.
+    const mountId = event.objectId ?? event.object?.getId?.() ?? event.definition?.id;
+    if (mountId !== 61698 && mountId !== 61699) return;
+    if (player.getAttribute(SOLID_KEY_ATTRIBUTE)?.mounted) return;
+    event.handled = true;
+    boxes.box(player,
+      "You try to place the shield on the mount. It almost fits, bit it doesn't quite sit in place properly.",
+      [event.itemId]);
+  }
+
   function handleAncientShieldAssembly(event) {
     const player = event?.player;
     if (!player || quest.isComplete(player) || stage(player) !== STAGE.CASTLE) return;
@@ -9231,6 +9342,7 @@ const GATHERING_CASTLE_IVAN = Object.freeze({ id: 15852, x: 2845, y: 7387, z: 0 
       inventory.deleteNumber(event.itemId, 1);
       player.setAttribute(REFINER_ATTRIBUTE, { ...state, slot: event.itemId });
       player.getPacketSender().sendVarbit(REFINER_SLOT_VARBIT, ingredient.slot);
+      player.getPacketSender().sendSoundEffect(9499, 1, 0); // p1 tick 6085: on the place tick, with the box
       boxes.box(player, `You place ${ingredient.name} into the refiner.`, [event.itemId]);
       return;
     }
@@ -9247,6 +9359,8 @@ const GATHERING_CASTLE_IVAN = Object.freeze({ id: 15852, x: 2845, y: 7387, z: 0 
     inventory.adds(ItemIdentifiers.CHEMICAL_VIAL, 1);
     player.setAttribute(REFINER_ATTRIBUTE, { ...state, slot: 0, mixtures: [...(state.mixtures ?? []), value] });
     player.getPacketSender().sendVarbit(REFINER_SLOT_VARBIT, 0);
+    player.getPacketSender().sendSoundEffect(9499, 1, 0); // p1 tick 6092
+    player.getPacketSender().sendSoundEffect(2195, 1, 20); // p1 tick 6092, delay 20
     boxes.box(player, `You place ${ingredient.name} into the refiner. After a moment, a slot opens with a chemical vial in it. You take it.`,
       [event.itemId, ItemIdentifiers.CHEMICAL_VIAL]);
   }
@@ -9684,6 +9798,7 @@ const GATHERING_CASTLE_IVAN = Object.freeze({ id: 15852, x: 2845, y: 7387, z: 0 
   api.onItemOnObject(handleBasinPotion, { noted: false });
   api.onItemOnObject(handleMountShield, { noted: false });
   api.onItemOnObject(handleSymbolOnMount, { noted: false });
+  api.onItemOnObject(handleBareShieldOnMount, { noted: false });
   api.onItemOnObject(handleCastleDoorWrongKey, { noted: false });
   api.onItemOnObject(handleClockHandOnClock, { noted: false });
   api.onItemOnObject(handleRefinerVial, { noted: false });

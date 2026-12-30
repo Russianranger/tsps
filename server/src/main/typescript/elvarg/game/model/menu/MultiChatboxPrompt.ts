@@ -16,6 +16,7 @@ type PendingMultiChatboxPrompt = {
   title: string;
   options: MultiChatboxPromptOption[];
   expiresAt: number;
+  beforeSelect?: (optionIndex: number) => boolean;
 };
 
 export class MultiChatboxPrompt {
@@ -29,7 +30,8 @@ export class MultiChatboxPrompt {
     pluginName: string,
     player: any,
     title: string,
-    optionCallbackPairs: Array<string | MultiChatboxPromptCallback>
+    optionCallbackPairs: Array<string | MultiChatboxPromptCallback>,
+    beforeSelect?: (optionIndex: number) => boolean
   ): boolean {
     if (
       !player ||
@@ -80,6 +82,12 @@ export class MultiChatboxPrompt {
       options.push({ text: "Cancel", callback: () => {} });
     }
 
+    if (player.getDialogueManager?.()?.refusesQuestion?.()) {
+      player.getDialogueManager().reset();
+      player.getPacketSender().sendInterfaceRemoval();
+      return false;
+    }
+
     // A multi prompt takes ownership from any native dialogue that showed it.
     // Conversely, a later native dialogue must not resume this prompt's callbacks.
     player.getDialogueManager?.()?.reset?.();
@@ -98,6 +106,7 @@ export class MultiChatboxPrompt {
       pluginName,
       title,
       options,
+      beforeSelect,
       expiresAt: Date.now() + MultiChatboxPrompt.PROMPT_TTL_MS,
     });
 
@@ -112,6 +121,11 @@ export class MultiChatboxPrompt {
       title: pending.title,
       options: pending.options.map((option) => option.text),
     };
+  }
+
+  /** Another menu takes the interface over: the prompt can't be answered any more. */
+  public static forget(player: any): void {
+    MultiChatboxPrompt.pendingPrompts.delete(player);
   }
 
   private static ownedPrompt(player: any): PendingMultiChatboxPrompt | null {
@@ -160,6 +174,8 @@ export class MultiChatboxPrompt {
     }
 
     MultiChatboxPrompt.pendingPrompts.delete(player);
+    // Let a scoped prompt reject a stale reply before removal can close a newer window.
+    if (pending.beforeSelect && !pending.beforeSelect(optionIndex)) return true;
     const selected = pending.options[optionIndex];
     try {
       player?.getPacketSender?.()?.sendInterfaceRemoval?.();

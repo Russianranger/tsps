@@ -101,11 +101,10 @@ function enterNew(player, done) {
   }, { instruction: keypad.newInstruction });
 }
 
-/** The current PIN first; `then()` once it is right. */
+/** The current PIN first; `then()` once it is right. A wrong entry leaves its box up: no redraw here. */
 function verify(player, then) {
   Keypad.show(player, Common.data.keypad.settingsTitle, (pin) => {
     if (Keypad.check(player, pin)) Common.later(player, 1, then);
-    else show(player);
   }, { onForgotten: () => deleteAfterDelay(player) });
 }
 
@@ -168,6 +167,7 @@ function activatePin(player, pin) {
   Common.set(player, "deleteAt", 0);
   Common.set(player, "failures", 0);
   Common.set(player, "lockedUntil", 0);
+  player.getPacketSender().sendVarbit(Keypad.ANTICRACKER_VARBIT, 0);
   Common.unlock(player);
 }
 
@@ -318,6 +318,7 @@ function canBank(event) {
     if (!Keypad.check(player, pin)) return;
     Common.unlock(player);
     player.sendMessage(Common.data.messages.correct);
+    player.getPacketSender().sendSoundEffect(Keypad.CORRECT_SOUND, 1, 0);
     Common.later(player, 1, openBank);
   }, { onForgotten: () => deleteAfterDelay(player) });
   // Live (rsprox.net 4269 t38-42, 4287 t31-34): the player stops following the banker a tick after the
@@ -333,6 +334,8 @@ function canBank(event) {
 function login({ player }) {
   Common.settleOldSave(player);
   Common.settle(player);
+  // The kept wrong-entry count goes out at login (rsprox-782: varbit 1011 = 1 in the login dump).
+  player.getPacketSender().sendVarbit(Keypad.ANTICRACKER_VARBIT, Number(Common.get(player, "failures")) || 0);
   const logoutAt = Number(Common.get(player, "logoutAt")) || 0;
   const graceMs = Common.data.offlineGraceMinutes * 60 * 1000;
   if (!Common.staysUnlocked(player) || !logoutAt || Common.now() - logoutAt >= graceMs) return;

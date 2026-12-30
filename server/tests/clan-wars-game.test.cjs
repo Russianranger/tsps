@@ -5288,6 +5288,19 @@ for(const melee of[0,1])nmTest(`actual preparation stays closed before combat at
 for(const melee of[0,1])nmTest(`owned Ghast player direction rule${melee} retains actual independent NPC hazard`,async t=>{
   const f=await nmGame(melee,{arena:7});for(const p of[f.a,f.b]){ghastFighter(p);ghastFood(p);}ghastReady(f.game);
   const npc=f.game.ghasts.npcs[f.game.members.get(f.a)],playerPrepared=[],npcResolved=[],trace=nmTrace(t,f.a,npc,{force:false});
+  const method = Object.getPrototypeOf(CombatFactory.getMethod(npc));
+  const hits = method.hits;
+  t.mock.method(method, 'hits', function (attacker, target) {
+    if (attacker !== npc || target !== f.a) return hits.call(this, attacker, target);
+    const random = Math.random;
+    try {
+      // Take the first successful roll through the real Ghast hit and food-spoil path.
+      Math.random = () => 0.7;
+      return hits.call(this, attacker, target);
+    } finally {
+      Math.random = random;
+    }
+  });
   ghastObserve=(kind,e)=>{if(kind==='prepare'&&e.attacker===f.a&&e.target===npc)playerPrepared.push(e);if(kind==='resolved'&&e.attacker===npc&&e.target===f.a)npcResolved.push(e.hit);};
   assert.equal(f.game.area.canAttack(f.a,npc,CombatFactory.MELEE_COMBAT),melee===0);assert.equal(f.game.area.canAttack(npc,f.a,CombatFactory.MELEE_COMBAT),true);
   ghastTurns=true;await ghastAttack(f.a,npc);for(let n=0;n<32&&(melee===1||playerPrepared.length===0);n++)tick();f.a.getCombat().reset();
@@ -7927,10 +7940,10 @@ for(const row of S_ROWS)mTest('S '+row.key+' actual Death pouch pays once and sa
   const hit=await sFire(f,row,false);assert.equal(Pouch.slots(f.a)[0].amount,1);assert.equal(f.a.getInventory().getAmount(560),0);assert.equal(f.a.getInventory().getAmount(other),otherBefore-otherCost);assert.equal(f.a.getInventory().getAmount(I.BLIGHTED_ENTANGLE_SACK),2);mLand(f,hit);tick(10);
   Pouch.setSlots(f.a,[null,null,null,null]);const before=resources(f.a),hp=f.b.getHitpoints(),n=f.trace.commits.length;await mSpell(f.a,f.b,row.key);tick(12);bStop(f);assert.deepEqual(resources(f.a),before);assert.equal(f.trace.commits.length,n);assert.equal(f.b.getHitpoints(),hp);
 });
-for(const row of S_ROWS)mTest('S '+row.key+' native remembered spell refuses incompatible admitted staff then compatible resumption',async t=>{
+for(const row of S_ROWS)mTest('S '+row.key+' incompatible admitted staff drops the autocast, a compatible one resumes it',async t=>{
   const f=await sGame(t,row);await sSelect(f,row);const wrong=row.key==='IBAN_BLAST'?4170:1409;await mEquip(f.a,wrong);
-  assert.equal(f.a.getCombat().getAutocastSpell(),core.CombatSpells[row.key]);assert.equal(core.Autocasting.isActive(f.a),true);assert.equal(f.a.getCombat().getCastSpell(),null);
-  const before=resources(f.a),hp=f.b.getHitpoints();await cNativeAttack(f.a,f.b);tick(25);bStop(f);assert.deepEqual(resources(f.a),before);assert.equal(f.trace.commits.length,0);assert.equal(f.b.getHitpoints(),hp);
+  assert.equal(f.a.getCombat().getAutocastSpell(),null);assert.equal(core.Autocasting.isActive(f.a),false);assert.equal(f.a.getCombat().getCastSpell(),null);
+  assert.notEqual(core.CombatFactory.getMethod(f.a),core.CombatFactory.MAGIC_COMBAT,'an attack would be melee now');
   await mEquip(f.a,row.staff);await sSelect(f,row);await cNativeAttack(f.a,f.b);for(let n=0;n<30&&f.trace.commits.length<2;n++)tick();bStop(f);assert.ok(f.trace.commits.length>=2,'genuine compatible selector/Attack resumes paid repeats');
 });
 for(const row of S_ROWS)for(const boundary of ['victim-leave','caster-leave','finish'])mTest('S '+row.key+' native paid queue discarded at '+boundary+' without refund',async t=>{

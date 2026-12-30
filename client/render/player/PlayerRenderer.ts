@@ -1,3 +1,4 @@
+import { ACTOR_FLOOR_CLEARANCE, packActorLift, playerHeightOffset } from "../../game/scene/ActorHeight";
 import { getModelGearTextures, updateGearVisuals } from "../../custom/items/GearVisualRuntime";
 import { packFadeAndFootprint, playerFootprint } from "../../game/scene/ActorFootprint";
 import { isGearTextureId } from "../../custom/items/GearVisualRegistry";
@@ -8,7 +9,7 @@ import { applyInterpolatedFrames, interpolationFrame, interpolationKey, type Act
 import { vec2 } from "gl-matrix";
 import PicoGL, { DrawCall, Texture, VertexBuffer } from "picogl";
 
-import { withActionSeqHandItems } from "../../rs/config/player/Equipment";
+import { isSeatedReadyPose, withPosedSeqHandItems } from "../../rs/config/player/Equipment";
 import { PlayerAppearance } from "../../rs/config/player/PlayerAppearance";
 import { Model } from "../../rs/model/Model";
 import { ModelData } from "../../rs/model/ModelData";
@@ -41,12 +42,17 @@ export function shouldUseUnanimatedIdlePlayer(
     movementSeqId: number,
     idleSeqId: number,
 ): boolean {
+    // When no action is active the drawn pose is the idle/movement sequence.
+    // A seated ready pose holds the chair model, so dropping to sequence -1
+    // would show the worn weapon and shield while the house still hides the seat.
     return (
         activePlayerCount > getPerformancePolicy().unanimatedPlayerCount &&
         lowPriority &&
         !moving &&
         !actionActive &&
-        movementSeqId === idleSeqId
+        movementSeqId === idleSeqId &&
+        !isSeatedReadyPose(idleSeqId) &&
+        !isSeatedReadyPose(movementSeqId)
     );
 }
 
@@ -1242,7 +1248,7 @@ export class PlayerRenderer {
                     .texture("u_npcDataTexture", actorDataTexture as Texture)
                     .texture("u_heightMap", map.heightMapTexture)
                     .uniform("u_sceneBorderSize", map.borderSize)
-                    .uniform("u_modelYOffset", -(group.yOff | 0));
+                    .uniform("u_modelYOffset", ACTOR_FLOOR_CLEARANCE - (group.yOff | 0));
 
                 for (let i = 0; i < group.slots.length; i++) {
                     dc.uniform("u_drawIdOverride", group.slots[i] | 0);
@@ -2233,7 +2239,7 @@ export class PlayerRenderer {
                     r.actorRenderData[offset + 5] = 0;
                 }
                 r.actorRenderData[offset + 6] = packFadeAndFootprint(0, playerFootprint(playerEcs, i));
-                r.actorRenderData[offset + 7] = 0;
+                r.actorRenderData[offset + 7] = packActorLift(playerHeightOffset(playerEcs, r.osrsClient.seqTypeLoader, i));
                 r.actorRenderCount++;
             }
             indexInMap++;
@@ -2366,12 +2372,15 @@ export class PlayerRenderer {
             let effectiveApp = app;
             if ((app.npcTransformationId ?? -1) < 0) {
                 try {
-                    effectiveApp = withActionSeqHandItems(
+                    const seqLoader = this.renderer.osrsClient.seqTypeLoader;
+                    effectiveApp = withPosedSeqHandItems(
                         app,
-                        this.renderer.osrsClient.seqTypeLoader.load(actionSeqId | 0),
+                        seqLoader.load(actionSeqId | 0),
                         actionSeqId,
                         actionDelay,
                         forcedSeq !== undefined,
+                        (seqId | 0) >= 0 ? seqLoader.load(seqId | 0) : undefined,
+                        seqId,
                     );
                 } catch {}
             }
@@ -2713,12 +2722,15 @@ export class PlayerRenderer {
                 let effectiveApp = app;
                 if ((app.npcTransformationId ?? -1) < 0) {
                     try {
-                        effectiveApp = withActionSeqHandItems(
+                        const seqLoader = this.renderer.osrsClient.seqTypeLoader;
+                        effectiveApp = withPosedSeqHandItems(
                             app,
-                            this.renderer.osrsClient.seqTypeLoader.load(actionSeqId | 0),
+                            seqLoader.load(actionSeqId | 0),
                             actionSeqId,
                             actionDelay,
                             forcedSeq !== undefined,
+                            (seqId | 0) >= 0 ? seqLoader.load(seqId | 0) : undefined,
+                            seqId,
                         );
                     } catch {}
                 }
@@ -2956,6 +2968,8 @@ export class PlayerRenderer {
         const overlayView = this.renderer.osrsClient.worldViewManager.getWorldViewByOverlayMapId(
             map.id,
         );
+        // Nobody shows aboard a boat drawn flat.
+        if (overlayView && this.renderer.osrsClient.worldViewManager.isFlattened(overlayView.id)) return out;
         const renderSelf = this.renderer.osrsClient.renderSelf !== false;
         // Instances are one 104-tile scene, not a single 64-tile world map square.
         const baseTileX = map.getRenderBaseTileX();

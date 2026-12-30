@@ -88,6 +88,44 @@ async function main() {
     flushInput();
     assert.equal(sent.length, 1, "holding and releasing do not duplicate or redirect the press");
 
+    // At the helm a press sets the heading it points at, even right beside the middle.
+    const { INTERACTION_WORLD_ROOT, TileInteractionMode, interactionModes } = await import("../game/InteractionModes");
+    const headings: number[] = [];
+    client.steerToHeading = (heading: number) => headings.push(heading);
+    interactionModes.set(INTERACTION_WORLD_ROOT, TileInteractionMode.Heading, 1);
+    for (const [x, y] of [[101, 100], [100, 140]]) {
+        input.mouseX = input.saveClickX = x;
+        input.mouseY = input.saveClickY = y;
+        input.clickMode2 = input.clickMode3 = ClickMode.LEFT;
+        flushInput();
+        input.clickMode2 = input.clickMode3 = ClickMode.NONE;
+        flushInput();
+    }
+    interactionModes.reset(INTERACTION_WORLD_ROOT);
+    assert.deepEqual(headings, [12, 0]);
+    assert.equal(sent.length, 1, "steering does not walk");
+
+    // A right click on the map resets the zoom; on an orb above it the menu opens instead.
+    let menus = 0;
+    bridge.setMenuHandler(() => menus++);
+    const rightClick = () => {
+        client.minimapZoom = 8;
+        input.saveClickX = 120;
+        input.saveClickY = 100;
+        input.clickMode2 = input.clickMode3 = ClickMode.RIGHT;
+        flushInput();
+        input.clickMode2 = input.clickMode3 = ClickMode.NONE;
+        flushInput();
+        return [client.minimapZoom, menus];
+    };
+    assert.deepEqual(rightClick(), [4, 0]);
+    client.menuOpen = true;
+    assert.deepEqual(rightClick(), [8, 1], "an open menu keeps the click");
+    client.menuOpen = false;
+    bridge.getClicks().register({ id: "orb", priority: 100, rect: { x: 110, y: 90, w: 20, h: 20 } });
+    assert.deepEqual(rightClick(), [8, 2]);
+    bridge.getClicks().unregister("orb");
+
     // The circular mask and higher-priority orbs still own their hit testing.
     input.mouseX = input.saveClickX = 0;
     input.mouseY = input.saveClickY = 0;
@@ -127,7 +165,7 @@ async function main() {
             { getTransmitCycles: () => ({ cycleCntr: 0 }),
                 getSpellSelection: () => ({ getWidgetTargetMask: () => 0 }) } as any,
             { cachedHoverHits: null } as any,
-            { input, collectFromAllRoots: () => [dragHandle], getWidgetFlags: () => 0 } as any,
+            { input, collectFromAllRoots: () => [minimap, dragHandle], getWidgetFlags: () => 0 } as any,
             { invalidateWidgetRender: noop, getWidgetByUid: noop } as any,
             { clickedWidget: null, resolveClickedWidgetParent: noop,
                 handleTradeRequestChatClick: () => false, isWidgetDraggable: () => true } as any,
@@ -163,6 +201,53 @@ async function main() {
     input.clickMode2 = ClickMode.NONE;
     flushInput();
     assert.equal(sent.length, 2, "a press with no saved position cannot walk on release");
+
+    // A window of another interface over the minimap (the mobile layout's world map) keeps its
+    // presses, whether the widget click path takes them or not, also when one closes it.
+    const { collectInputWidgetsAtPoint, isMinimapUnderWindow } = await import("../game/widgets/interaction/widgetClickProbe");
+    // A modal pane over the minimap holds only the mounted interface's empty root there.
+    const paneHits = [{ uid: (164 << 16) | 16, type: 0 }, { uid: 300 << 16, type: 0 }];
+    assert.equal(isMinimapUnderWindow(paneHits, (164 << 16) | 33, 164), false);
+    assert.equal(isMinimapUnderWindow([...paneHits, { uid: (300 << 16) | 4, type: 4 }], (164 << 16) | 33, 164), true);
+    const mapWindow: any = { uid: 595 << 16, groupId: 595, fileId: 0, childIndex: -1, type: 0,
+        isIf3: true, noClickThrough: true, x: 0, y: 0, width: 200, height: 200 };
+    let roots = [minimap, mapWindow];
+    const layers: any = { getInputRoots: () => roots, getStaticChildrenByParentUid: () => [],
+        getAllGroupRoots: () => [], getWidgetByUid: () => undefined, getWidgetFlags: () => 0,
+        interfaceParents: new Map() };
+    const pressWindow = (draggable: boolean) => {
+        roots = [minimap, mapWindow];
+        input.mouseX = input.saveClickX = input.leftClickX = 120;
+        input.mouseY = input.saveClickY = input.leftClickY = 100;
+        input.clickMode2 = input.clickMode3 = ClickMode.LEFT;
+        processWidgetClickInput(
+            { getTransmitCycles: () => ({ cycleCntr: 0 }),
+                getSpellSelection: () => ({ getWidgetTargetMask: () => 0 }) } as any,
+            { cachedHoverHits: null } as any,
+            { input, collectFromAllRoots: (x: number, y: number) => collectInputWidgetsAtPoint(layers, x, y),
+                getWidgetFlags: () => 0 } as any,
+            { invalidateWidgetRender: noop, getWidgetByUid: noop } as any,
+            { clickedWidget: null, resolveClickedWidgetParent: noop,
+                handleTradeRequestChatClick: () => false, isWidgetDraggable: () => draggable } as any,
+            (() => ({ option: "", target: "" })) as any,
+            true,
+        );
+    };
+    const release = () => {
+        input.clickMode2 = input.clickMode3 = ClickMode.NONE;
+        flushInput();
+    };
+    pressWindow(false);
+    assert.equal(input.clickMode3, ClickMode.LEFT, "nothing on the window takes this press");
+    flushInput();
+    release();
+    assert.equal(sent.length, 2, "a press on a window over the minimap does not walk");
+    pressWindow(true);
+    assert.equal(input.clickMode3, ClickMode.NONE, "the window takes this press");
+    flushInput();
+    roots = [minimap];
+    release();
+    assert.equal(sent.length, 2, "nor on release, once the press has closed the window");
 
     // Exercise the actual frame-synchronized input owner and HUD cap, rather than
     // calling the bridge directly: a stationary press can fall between HUD redraws.

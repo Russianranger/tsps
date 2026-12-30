@@ -732,15 +732,22 @@ for (const scene of SCENES) {
     });
   }
   for (const phase of Object.keys(PHASES)) {
-    test(`the ${scene.name} scene, ${phase}: a window stays open and ends the scene`, async (t) => {
+    test(`the ${scene.name} scene, ${phase}: a window ends the scene and stays open, but for a make menu that was up when they are moved out`, async (t) => {
       for (const [name, [open, isUp]] of Object.entries(WINDOWS)) {
         const f = await inScene(t, scene, phase), stage = h.stage(f);
         f.sent.length = 0;
+        const start = f.player.getTeleportSerial();
         open(f);
+        // Opening it can end the scene, and so move them out, at once.
+        const opened = f.player.getTeleportSerial(), up = isUp(f);
+        assert.equal(up || opened !== start, true, name);
         h.ticks(f, 12);
         freed(f, name);
-        assert.deepEqual([isUp(f), h.shown(f), h.stage(f), fades(f)], [true, null, stage, []], name);
+        const stays = name !== "a make menu" || (up && f.player.getTeleportSerial() === opened);
+        assert.deepEqual([isUp(f), h.shown(f), h.stage(f), fades(f)], [stays, null, stage, []], name);
         if (name === "a make menu") {
+          // A closed one is off the screen too, not left up with its selection dropped.
+          assert.equal(f.player.getPacketSender().isSubInterfaceOpen(MAKE_MENU), stays, name);
           f.player.getPacketSender().closeCreationMenu();
           h.ticks(f, 2);
           assert.equal(chatbox(f), -1);
@@ -769,14 +776,19 @@ for (const scene of SCENES) {
 }
 
 for (const scene of SCENES) {
-  test(`a stale ${scene.name} scene Continue leaves the creation menu open`, async (t) => {
+  // The scene the menu ends moves them out of its copy, and a move closes a make menu (dialogue-click-close.md). The
+  // stale Continue itself leaves it.
+  test(`a stale ${scene.name} scene Continue leaves the creation menu open until the move out`, async (t) => {
     const f = await inScene(t, scene, "on a line");
     const group = chatbox(f), [open, isUp] = WINDOWS["a make menu"];
     assert.ok(group === 231 || group === 229);
+    const serial = f.player.getTeleportSerial();
     open(f);
     await f.connection.dispatch([{ type: "dialogue_continue", widgetId: (group << 16) | (group === 229 ? 4 : 5), childIndex: -1 }]);
+    if (f.player.getTeleportSerial() === serial) assert.ok(isUp(f), "the Continue leaves it");
     h.tick(f);
-    assert.ok(isUp(f));
+    const moved = f.player.getTeleportSerial() !== serial;
+    assert.deepEqual([isUp(f), f.player.getPacketSender().isSubInterfaceOpen(MAKE_MENU)], [!moved, !moved]);
     f.player.getPacketSender().closeCreationMenu();
     h.tick(f);
     assert.equal(chatbox(f), -1);

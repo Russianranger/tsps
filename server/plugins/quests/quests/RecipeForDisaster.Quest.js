@@ -35,16 +35,16 @@ module.exports = function registerRecipeForDisasterQuest(api) {
    */
   const DWARF_SOBER_TICKS = 100;
   /**
-   * The interfaces that still answer during his scenes: none of them ends one, but for the All Settings window's close
-   * button (DWARF_HELD_BUTTON), and the client changes some of their settings itself (attack style, special attack),
+   * The interfaces that still answer during his scenes: none of them ends one, but for DWARF_HELD_BUTTONS,
+   * and the client changes some of their settings itself (attack style, special attack),
    * which a dropped click would leave out of step.
    */
   const DWARF_OPEN_INTERFACES = [
     "orbs", "orbs_nomap", "orbs_osm", "orbs_osm_nomap", "combat_interface", "settings_side", "settings", "logout",
     "chatbox", "toplevel", "toplevel_osrs_stretch", "toplevel_pre_eoc", "toplevel_osm",
   ];
-  /** It closes the talk along with its window, as Esc would. */
-  const DWARF_HELD_BUTTON = "settings:close";
+  /** All Settings' close button and the settings tab's House Options: they close the talk, as Esc would. */
+  const DWARF_HELD_BUTTONS = ["settings:close", "settings_side:houseoptions"];
   let dwarfOpenGroups;
   /** An item's Examine. */
   const EXAMINE_OP = 10;
@@ -1240,6 +1240,11 @@ module.exports = function registerRecipeForDisasterQuest(api) {
       return { page: amik.page, variant: "finding-the-lair-talking-to-the-wise-old-man" };
     }
     if (COOK_IDS.has(npcId) && page) {
+      // After the feast the Lumbridge Cook gives his standard after-RfD talk; without this the
+      // pick falls through to his pre-quest greetings.
+      if (quest.isComplete(player) && pages.some((entry) => entry.page === "Cook (Lumbridge)")) {
+        return { page: "Cook (Lumbridge)", variant: "standard-dialogue-after-recipe-for-disaster" };
+      }
       if (recoverOpeningFeast(player)) syncRescueQuestVarbits(player);
       if (stage(player) === 0 && hasCookAssistant(player)) return { page: PAGE, variant: "starting-out" };
       if (stage(player) === STAGE_STARTED) {
@@ -1344,6 +1349,12 @@ module.exports = function registerRecipeForDisasterQuest(api) {
     const ownPage = pageNames.some(page => page.startsWith("Recipe for Disaster"));
     // The castle Cook's shared menu is the only non-RFD page RFD answers.
     const ownCondition = ownPage || (COOK_IDS.has(npcId) && pageNames.includes("Cook (Lumbridge)"));
+    // After the feast his "any other quests?" menu answers with the no-quests line, not the
+    // members'-world jump into Another Cook's Quest.
+    if (COOK_IDS.has(npcId) && quest.isComplete(player)) {
+      if (stepId === "NMPUpC") return true;
+      if (stepId === "r1C5xz") return false;
+    }
     if (ROHAK_IDS.has(npcId)) {
       const cake = [ItemIdentifiers.DWARVEN_ROCK_CAKE, ItemIdentifiers.DWARVEN_ROCK_CAKE_2];
       // Rohak's talk once the dwarf is freed (Transcript:Rohak), and the quest's lost-cake check.
@@ -3260,7 +3271,7 @@ module.exports = function registerRecipeForDisasterQuest(api) {
     dwarfOpenGroups ??= new Set(DWARF_OPEN_INTERFACES.map((name) => api.core.CacheDefinitions.getInterfaceId(name)));
     const { groupId, widgetId, buttonNum } = event.packet;
     if (buttonNum === EXAMINE_OP) return;
-    if (!dwarfOpenGroups.has(groupId) || widgetId === api.core.CacheDefinitions.getComponentId(DWARF_HELD_BUTTON)) event.handled = true;
+    if (!dwarfOpenGroups.has(groupId) || DWARF_HELD_BUTTONS.some((name) => api.core.CacheDefinitions.getComponentId(name) === widgetId)) event.handled = true;
   }
   /** Ours: no teleport starts in his scenes, wherever it was clicked (the Grouping tab's, say). */
   function keepAtDwarfTable(event) {

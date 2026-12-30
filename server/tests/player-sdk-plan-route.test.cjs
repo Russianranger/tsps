@@ -35,8 +35,8 @@ test("planTravel's maxExpansions: a bounded search that cannot tell says so (sea
   assert.deepEqual(result.quick, { result: "no-route", reason: "search-limit" });
   assert.ok(result.quickMs < 500, `${result.quickMs} ms`);
   assert.equal(result.full.result, "no-route", "the full search after it still runs (the limited answer was not remembered)");
-  // The whole map does not fit the planner's own bound either: unknown, not proven (remembered for this bot alone, a while).
-  assert.equal(result.full.reason, "search-limit");
+  // Proven from the goal's side (travel-sealed-goal.test.cjs), though the whole map does not fit the planner's own bound.
+  assert.equal(result.full.reason, undefined);
   assert.equal(result.close.result, "planned", "a near tile is found within the bound");
 });
 
@@ -279,4 +279,11 @@ test("inside an instance a shut door is a way through, as it is on the main map"
   assert.equal(route.result, "planned", JSON.stringify(route).slice(0, 300));
   assert.ok(route.legs.some((leg) => leg.transport?.menu === "Open Mind Door"), JSON.stringify(route.legs).slice(0, 300));
   area.leave(s.player, false);
+});
+
+test("from Rellekka to Neitiznot by its own boat, not by way of Jatizso", async (t) => {
+  const s = await scenario(t, { at: [2655, 3704], quests: { all: "complete" } });
+  const route = s.sdk.client.queries.planTravel(2337, 3807, 0);
+  assert.equal(route.result, "planned");
+  assert.deepEqual(route.legs.flatMap((leg) => leg.transport?.menu ?? leg.menu ?? []).filter((menu) => /Gunnars/.test(menu)), ["Neitiznot Maria Gunnars"]);
 });

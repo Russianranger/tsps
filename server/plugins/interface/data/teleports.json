@@ -731,6 +731,8 @@
       "name": "Kalphite Queen",
       "tab": "bosses",
       "group": "Bosses",
+      "live": "kalphite-queen:teleport-destination",
+      "unavailable": "The Kalphite Queen's chamber is unavailable.",
       "tile": [
         3508,
         9494,
@@ -2274,8 +2276,8 @@
       "tab": "places",
       "group": "Islands",
       "tile": [
-        2221,
-        3464,
+        2223,
+        3467,
         0
       ],
       "icon": "sailing_charting_spyglass",
@@ -2303,7 +2305,7 @@
       "group": "Islands",
       "tile": [
         2149,
-        3529,
+        3531,
         0
       ],
       "icon": "sailing_charting_spyglass",

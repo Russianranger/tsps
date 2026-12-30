@@ -344,6 +344,10 @@ for (const course of COURSES.filter((entry) => entry.countsLaps !== false)) {
     groundItems.length = 0;
     const player = createPlayer(3200, 3200, 0, 99, { worn: LAP_GEAR[course.key]?.() ?? [], held: [...(LAP_ITEMS[course.key] ?? [])] });
     answerForm(LAP_FORMS[course.key]);
+    const previousQuestAnswer = hooks.answers["quest:is-complete"];
+    if (course.key === "ape-atoll") hooks.answers["quest:is-complete"] = (request) => {
+      request.complete = request.key === "monkey_madness_ii";
+    };
     const random = Math.random;
     if (LAP_ALWAYS_SUCCEEDS.has(course.key)) Math.random = () => 0;
     MithGrapple.breakChance = 1; // never on Shayzien's course (Wiki)
@@ -353,6 +357,8 @@ for (const course of COURSES.filter((entry) => entry.countsLaps !== false)) {
       Math.random = random;
       MithGrapple.breakChance = 0;
       answerForm(null);
+      if (previousQuestAnswer) hooks.answers["quest:is-complete"] = previousQuestAnswer;
+      else delete hooks.answers["quest:is-complete"];
     }
 
     assert.equal(player.getAttribute("agility.laps")?.[course.key], 1);
@@ -893,6 +899,26 @@ test("Mount Karuulm rocks face the mountain both ways; the climbs up are as capt
       assert.equal(player.state.varbits.get(12393), 0, `${name}: busy clears`);
     }
   }
+});
+
+test("Trollheim hard rocks play the climb sound 2454 (rsprox 3 tick 22), both ways", () => {
+  // rsprox 3 (rev 223): synth 2454 loops=4 on the climb tick, player crossing 2903->2900 at y3680.
+  // The sound step mirrors the Trollheim easy/medium entries (delay 10); rev 223 transcripts do not print delay.
+  for (const [from, landing] of [[[2903, 3680, 0], [2900, 3680, 0]], [[2900, 3680, 0], [2903, 3680, 0]]]) {
+    const player = createPlayer(...from, 99);
+    operate(player, 16524, [2902, 3680, 0]);
+    assert.deepEqual(tileOf(player), landing, `hard rocks land from ${from}`);
+    assert.deepEqual(player.state.soundDetails, [[2454, 4, 10]], `hard rocks from ${from}: climb sound as captured`);
+  }
+});
+
+test("the dense essence mine rocks from below refuse with the slope line (rsprox 1668 t2847)", () => {
+  // Handler-level: the player starts on the recorded approach tile (1752,3854,0), one
+  // step west of the click tile (1753,3854,0) in 1668; the refusal itself moves nobody.
+  const player = createPlayer(1752, 3854, 0, 99);
+  operate(player, 27985, [1751, 3854, 0]);
+  assert.deepEqual(player.state.messages, ["There is absolutely no way that you could climb up a slope like that."]);
+  assert.deepEqual(tileOf(player), [1752, 3854, 0], "the refusal itself does not move the player (no crossing)");
 });
 
 test("native Lizardman Canyon handholds enter and leave both crossings at level 1", () => {
@@ -1446,6 +1472,20 @@ test("Stepping stone (Mort Myre Swamp): the leap line lands on the far shore, bo
   }
 });
 
+test("Pillar (Corsair Cove Dungeon): two spot jumps with the gap line on the first, both ways (rsprox 350 ticks 1363-1370)", () => {
+  for (const [from, to] of [[[1981, 8999, 1], [1981, 8994, 1]], [[1981, 8998, 1], [1981, 8994, 1]], [[1981, 8994, 1], [1981, 8998, 1]]]) {
+    const player = createPlayer(...from, 99);
+    const ticks = timeline(player, 31809, [1981, 8996, 1]);
+    assert.deepEqual(tileOf(player), to, `from ${from}`);
+    assert.deepEqual(player.state.spam, ["You cross the gap."], `from ${from}`);
+    assert.deepEqual(player.state.soundDetails, [[2461, 1, 15], [2461, 1, 15]], `from ${from}: synth 2461 on each hop`);
+    const soundTicks = ticks.map((entry, index) => entry.sounds.includes(2461) ? index : -1).filter((index) => index >= 0);
+    const spamTick = ticks.findIndex((entry) => entry.messages.includes("You cross the gap."));
+    assert.equal(spamTick, soundTicks[0], `from ${from}: the line lands with the first jump`);
+    assert.equal(soundTicks[1] - soundTicks[0], 2, `from ${from}: the jumps are two ticks apart`);
+  }
+});
+
 test("logging out on the Champions' Guild south stones lands on the far shore with both XP drops", () => {
   const player = createPlayer(3193, 3346, 0, 52);
   const object = gameObject(62412, 3193, 3344, 0);
@@ -1685,7 +1725,7 @@ test("the Catherby grapple rocks (17042) no longer climb barehanded: that is the
 
 test("the Strong Tree crosses barehanded at 78 Agility, with no grapple fired (Wiki: Shortcuts)", () => {
   const tree = [2873, 3134, 0];
-  const fires = (player) => player.state.animations.includes(4455); // ShortcutAnim.FIRE_GRAPPLE
+  const fires = (player) => player.state.animations.includes(4230); // xbows_human_fire_and_reload
   const short = createPlayer(2874, 3142, 0, 77);
   operate(short, 17074, tree);
   assert.deepEqual(tileOf(short), [2874, 3142, 0], "refused: no crossbow, and short of the barehanded 78");
@@ -1693,10 +1733,44 @@ test("the Strong Tree crosses barehanded at 78 Agility, with no grapple fired (W
   operate(climber, 17074, tree);
   assert.deepEqual(tileOf(climber), [2874, 3136, 0], "barehanded across the north channel at 78");
   assert.ok(!fires(climber), "no grapple fired");
+});
+
+test("the Strong Tree grapple crosses both channels in one click, as recorded (rsprox-361)", () => {
+  const tree = [2873, 3134, 0];
+  hooks.events.length = 0;
   const geared = createPlayer(2874, 3142, 0, 53, { skills: { strength: 21, ranged: 42 }, worn: grappleGear() });
-  operate(geared, 17074, tree);
-  assert.deepEqual(tileOf(geared), [2874, 3136, 0], "the grapple still crosses at 53");
-  assert.ok(fires(geared), "fires the grapple");
+  const ticks = timeline(geared, 17074, tree);
+  assert.deepEqual(tileOf(geared), [2874, 3127, 0], "one click: island, then the south bank");
+  const walked = ticks.map((entry) => entry.tile);
+  assert.ok(walked.some((tile) => tile[0] === 2875 && tile[1] === 3135), "walks round the tree on its east side (rsprox-361 ticks 6191-6199)");
+  assert.ok(!walked.some((tile) => tile[0] === 2874 && (tile[1] === 3134 || tile[1] === 3135)), "never through the 2x2 tree");
+  const swimTick = ticks.findIndex((entry) => entry.animations.includes(4464));
+  const secondFire = ticks.findIndex((entry, index) => index > swimTick && entry.animations.includes(4230));
+  assert.ok(secondFire - swimTick >= 12, `the second shot follows the island walk and pause (swim ${swimTick}, fire ${secondFire})`);
+  const crossed = hooks.events.find((event) => event.name === "agility:obstacle" && event.payload.shortcut === "Strong Tree (Karamja)");
+  assert.equal(crossed?.payload.start?.y, 3142, "the finish event carries the bank tile the crossing started from");
+  assert.equal(geared.state.animations.filter((anim) => anim === 4230).length, 2, "fired at each tree");
+  assert.ok(geared.state.animations.includes(4464) && geared.state.animations.includes(4465), "the recorded swims");
+  assert.ok(geared.state.sounds.includes(2928) && geared.state.sounds.includes(2929), "fire and swim sounds");
+  assert.deepEqual(geared.state.spam.filter((line) => line.includes("successfully grapple")), [
+    "You successfully grapple the tree on the island.",
+    "You successfully grapple the tree on the opposite shore.",
+  ]);
+  const islander = createPlayer(2874, 3136, 0, 53, { skills: { strength: 21, ranged: 42 }, worn: grappleGear() });
+  operate(islander, 17074, tree);
+  assert.deepEqual(tileOf(islander), [2874, 3142, 0], "from the island, one grapple to the north bank");
+  assert.deepEqual(islander.state.spam.filter((line) => line.includes("successfully grapple")), [
+    "You successfully grapple the tree on the island.",
+  ]);
+});
+
+test("the Strong Tree stays grappleable while its ropes are out (17075/17076)", () => {
+  const tree = [2873, 3134, 0];
+  for (const treeId of [17075, 17076]) {
+    const islander = createPlayer(2874, 3136, 0, 53, { skills: { strength: 21, ranged: 42 }, worn: grappleGear() });
+    operate(islander, treeId, tree);
+    assert.deepEqual(tileOf(islander), [2874, 3142, 0], `tree ${treeId} (ropes out) still grapples to the north bank`);
+  }
 });
 
 test("as captured (rsprox 4001, rev 237): a grapple wall fades out 5 ticks into the climb, lands with the fade in, and clears BUSY 2 ticks later", () => {
@@ -2082,6 +2156,74 @@ test("Werewolf deathslide failure pays XP without reporting obstacle completion"
   assert.deepEqual(completions.map(({ player, course }) => [player, course]), [[landed, "werewolf"]]);
 });
 
+test("Werewolf deathslide with a helmet: the Agility Trainer's chathead dialogue refuses (rsprox 1858 t15985-15990; Wiki)", () => {
+  const { NpcDialogue } = PluginManager.getCoreApi();
+  const course = COURSES.find(entry => entry.key === "werewolf");
+  const deathslides = course.obstacles.filter(obstacle => obstacle.index === 11);
+  assert.deepEqual(deathslides.map(obstacle => obstacle.object), [11644, 11645, 11646], "all three zip-line locs");
+  const start = [3529, 9910, 0];
+  const helmet = { getId: () => 1149 };
+  const ringOfCharos = { getId: () => 6465 };
+
+  /** Clicks the deathslide and plays the dialogue the server opens, returning the lines and packets. */
+  function refuse(objectId, objectTile, worn) {
+    const player = createPlayer(...start, 60, { worn });
+    const shown = [];
+    const packets = [];
+    const sender = player.getPacketSender;
+    player.getPacketSender = () => {
+      const chain = sender();
+      for (const method of ["sendChatboxInterface", "sendNpcHeadOnInterface", "sendInterfaceAnimation",
+        "sendString", "sendInterfaceFlagsRange", "sendClientScript", "sendTypedMessage"]) {
+        const send = chain[method] ?? (() => chain);
+        chain[method] = (...args) => {
+          const result = send(...args);
+          packets.push([method, ...args]);
+          return result ?? chain;
+        };
+      }
+      return chain;
+    };
+    player.getDialogueManager = () => ({
+      startDialogues: (chain) => {
+        for (const dialogue of chain.getDialogues().values()) {
+          shown.push(dialogue);
+          dialogue.send(player);
+        }
+      },
+    });
+    operate(player, objectId, objectTile);
+    return { player, shown, packets };
+  }
+
+  const text = "You need to take your headgear off before you try the Deathslide, otherwise you won't be able to get a good enough grip with your teeth.";
+  for (const slide of deathslides) {
+    const tile = slide.object === 11644 ? [3528, 9911, 0] : slide.object === 11645 ? [3527, 9910, 0] : [3529, 9910, 0];
+    const withRing = refuse(slide.object, tile, [helmet, ...Array(11), ringOfCharos]);
+    assert.equal(withRing.shown.length, 1, `${slide.object}: the helmet refusal is the trainer's dialogue, not a game message`);
+    assert.ok(withRing.shown[0] instanceof NpcDialogue);
+    assert.equal(withRing.shown[0].getNpcId(), 5926, "the Agility Trainer (werewolf_trainer_2)");
+    assert.equal(withRing.shown[0].getText(), text);
+    assert.deepEqual(withRing.player.state.messages, [`Agility Trainer|${text}`], `${slide.object}: the dialogue history line only, no game message`);
+    assert.ok(withRing.packets.some(([method, id]) => method === "sendChatboxInterface" && id === 231));
+    assert.ok(withRing.packets.some(([method, npc]) => method === "sendNpcHeadOnInterface" && npc === 5926));
+    assert.ok(withRing.packets.some(([method, uid, anim]) => method === "sendInterfaceAnimation" && uid === ((231 << 16) | 2) && anim === 6551),
+      "the captured wolf chathead animation");
+    assert.equal(withRing.player.state.xp, 0);
+    assert.deepEqual(tileOf(withRing.player), [3528, 9910, 0], `${slide.object}: the route brings them to the slide's tile; they do not slide`);
+    assert.deepEqual(withRing.player.state.animations, []);
+    assert.deepEqual(withRing.player.state.sounds, []);
+
+    const human = refuse(slide.object, tile, [helmet, ...Array(11)]);
+    assert.equal(human.shown.length, 1);
+    assert.ok(human.shown[0] instanceof NpcDialogue);
+    assert.equal(human.shown[0].getNpcId(), 5926);
+    assert.equal(human.shown[0].getText(), "That headgear won't help you here, human! Take it off!");
+    assert.equal(human.player.state.xp, 0);
+    assert.deepEqual(tileOf(human.player), [3528, 9910, 0]);
+  }
+});
+
 test("a failure that still crosses moves the player and hurts them (Wiki: Jutting wall)", () => {
   const random = Math.random;
   try {
@@ -2218,7 +2360,7 @@ test("shortcuts sharing an object id are told apart by their tile", () => {
   const dropTile = [3033, 3390, 1];
   const player = createPlayer(3033, 3389, 1);
   operate(player, ObjectIds.WALL_60, dropTile);
-  assert.deepEqual(tileOf(player), [3033, 3390, 0]);
+  assert.deepEqual(tileOf(player), [3033, 3391, 0]);
 });
 
 test("Shayzien: the shared start goes on into either course, and the beams need the grapple", () => {
@@ -3632,6 +3774,60 @@ test("Varrock's edge: a hop (741, sound 2461), the jump down and the landing wit
   assert.ok(ticks[3].messages.some((message) => message.startsWith("Your Varrock Rooftop lap count is:")));
   assert.equal(ticks[3].xp, 143.7);
   assert.deepEqual(tileOf(player), [3236, 3417, 0]);
+});
+
+test("the Goblin Village tight-gap sidesteps with synth 2451 thrice on the middle tile (rsprox 350)", () => {
+  withDiaries({ complete: ["falador:easy"] }, () => {
+    // [loc tile, start tile, first sidestep anim, middle tile, far tile, finish anim]
+    for (const [at, taken, firstAnim, middle, far, finishAnim] of [
+      [[2928, 3521, 0], [2928, 3520, 0], 752, [2927, 3522, 0], [2926, 3522, 0], 758],
+      [[2927, 3522, 0], [2927, 3523, 0], 753, [2928, 3521, 0], [2928, 3520, 0], 759],
+    ]) {
+      const player = createPlayer(...taken, 14);
+      const ticks = timeline(player, 16468, at);
+      const animTick = ticks.findIndex((entry) => entry.animations.includes(firstAnim));
+      assert.ok(animTick >= 0, `${at}: the sidestep turn plays`);
+      const soundTick = ticks.findIndex((entry) => entry.sounds.includes(2451));
+      assert.equal(soundTick, animTick + 1, `${at}: synth 2451 one tick after the turn, with the middle step (rsprox-350 ticks 127-129, 357-359)`);
+      assert.deepEqual(ticks[soundTick].sounds, [2451], `${at}: only the sidestep sound that tick`);
+      assert.deepEqual(ticks[soundTick].tile, middle, `${at}: on the middle tile with the sound`);
+      assert.deepEqual(ticks[animTick + 2]?.tile, far, `${at}: on the far tile the tick after`);
+      const finishTick = ticks.findIndex((entry, index) => index > animTick && entry.animations.includes(finishAnim));
+      assert.equal(finishTick, animTick + 4, `${at}: the closing animation four ticks after the turn`);
+      assert.deepEqual(tileOf(player), far);
+    }
+  });
+});
+
+test("the ornate railings squeeze with synth 2490 (rsprox 362 ticks 5340, 6219)", () => {
+  for (const [objectId, at, landing] of [
+    [16552, [3424, 3476, 0], [3423, 3476, 0]],
+    [17000, [3425, 3484, 0], [3425, 3483, 0]],
+  ]) {
+    const player = createPlayer(at[0], at[1], at[2], 65);
+    const ticks = timeline(player, objectId, at);
+    const squeezeTick = ticks.findIndex((entry) => entry.animations.includes(746));
+    assert.ok(squeezeTick >= 0, `${at}: the squeeze plays`);
+    assert.deepEqual(ticks[squeezeTick].sounds, [2490], `${at}: synth 2490 with the squeeze`);
+    assert.deepEqual(tileOf(player), landing);
+  }
+});
+
+test("the castle-wall jump downs land with synth 2462 on the leap tick (rsprox 349, 358, 4001)", () => {
+  for (const [objectId, at, landing] of [
+    [17051, [3033, 3390, 1], [3033, 3391, 0]],
+    [17052, [3032, 3388, 1], [3032, 3387, 0]],
+    [17048, [2556, 3074, 1], [2556, 3075, 0]],
+    [17048, [2556, 3073, 1], [2556, 3072, 0]],
+  ]) {
+    const player = createPlayer(...at, 1);
+    const ticks = timeline(player, objectId, at);
+    const leapTick = ticks.findIndex((entry) => entry.animations.includes(2586));
+    assert.ok(leapTick >= 0, `${at}: the leap plays`);
+    assert.deepEqual(ticks[leapTick].sounds, [2462], `${at}: synth 2462 with the leap`);
+    assert.ok(ticks[leapTick + 1]?.animations.includes(2588), `${at}: the landing the tick after`);
+    assert.deepEqual(tileOf(player), landing);
+  }
 });
 
 test("Draynor's first tightrope: a tile a tick from the tick after arriving, creaking every four, paid on the last tile (rsprox 1723)", () => {

@@ -12,10 +12,35 @@ import { PluginManager } from "../../../plugins/PluginManager";
 import { Wilderness } from "../../content/wilderness/Wilderness";
 import { PlayerRights } from "../rights/PlayerRights";
 
+/** A caller holding a choice across a confirmation can track each box and reject stale replies before close. */
+type ConfirmationGuard = {
+    owner: object;
+    shown: () => void;
+    beforeAnswer: () => boolean;
+};
+
 /** Varbit busy: set while a teleport tablet works (OSRS capture). */
 const BUSY_VARBIT = 12393;
 /** Ours: a teleport asked about first whose item went before the yes. */
 const ITEM_GONE = "You no longer have the item you were teleporting with.";
+
+/** Frees a player their teleport held. */
+function release(player: Player): void {
+    if (player.isFinishingDeath?.()) {
+        player.setTeleporting(false); // The death holds the player now, until the respawn.
+        return;
+    }
+    player.getMovementQueue().setBlockMovement(false).reset();
+    player.getClickDelay().reset(0);
+    player.setUntargetable(false);
+    player.setTeleporting(false);
+}
+
+/** A teleport that failed before it landed: the player is free again. */
+function abandon(player: Player): void {
+    release(player);
+    player.getPacketSender().sendVarbit(BUSY_VARBIT, 0);
+}
 
 class TeleportTask extends Task {
     private teleportTick = 0;
@@ -38,7 +63,25 @@ class TeleportTask extends Task {
         this.fromInstance = player.getPrivateArea?.() != null;
     }
 
+    /**
+     * An error ends the teleport, and is still logged by the task manager. That one retries a task that failed: the
+     * step would run again every tick, holding the player for good and using up another tablet or charge each time.
+     */
     execute(): void {
+        try {
+            this.step();
+        } catch (error) {
+            super.stop();
+            // Once they have landed they are free already, and any hold on them is the arrival's own.
+            if (!this.released) {
+                this.released = true;
+                abandon(this.player);
+            }
+            throw error;
+        }
+    }
+
+    private step(): void {
         // The dead stay where they fell, as on a lever or an obelisk's pad: the death goes by that tile.
         if (this.player.isFinishingDeath?.()) {
             this.player.getPacketSender().sendVarbit(BUSY_VARBIT, 0);
@@ -89,15 +132,8 @@ class TeleportTask extends Task {
     /** Ends the teleport's hold on the player; also runs if the task is stopped early. */
     private release(): void {
         if (this.released) return;
-        this.released = true;
-        if (this.player.isFinishingDeath?.()) {
-            this.player.setTeleporting(false); // The death holds the player now, until the respawn.
-            return;
-        }
-        this.player.getMovementQueue().setBlockMovement(false).reset();
-        this.player.getClickDelay().reset(0);
-        this.player.setUntargetable(false);
-        this.player.setTeleporting(false);
+        release(this.player);
+        this.released = true; // Only now: an error in the release still lets go of them (`execute`).
     }
 }
 
@@ -150,6 +186,19 @@ export class TeleportHandler {
      *            tablet that has one (the SpellTeleports plugin), so nothing is used up if the player says no.
      */
     public static teleport(player: Player, targetLocation: Location, teleportType: TeleportType, _wildernessWarning: boolean, onArrival?: () => void, onMiddle?: () => void): void {
+        try {
+            TeleportHandler.start(player, targetLocation, teleportType);
+        } catch (error) {
+            // No task runs yet that would end it.
+            abandon(player);
+            throw error;
+        }
+        TaskManager.submit(new TeleportTask(player, targetLocation, teleportType, onArrival, onMiddle));
+        player.getClickDelay().reset();
+    }
+
+    /** The teleport's first tick: the hold on the player, the animation and the sound. */
+    private static start(player: Player, targetLocation: Location, teleportType: TeleportType): void {
         player.getMovementQueue().setBlockMovement(true).reset();
         this.onTeleporting(player);
         player.performAnimation(teleportType.getStartAnimation());
@@ -166,8 +215,6 @@ export class TeleportHandler {
         }
         if (options.busy) player.getPacketSender().sendVarbit(BUSY_VARBIT, 1);
         TeleportHandler.announceDestination(player, targetLocation);
-        TaskManager.submit(new TeleportTask(player, targetLocation, teleportType, onArrival, onMiddle));
-        player.getClickDelay().reset();
     }
 
     /**
@@ -191,13 +238,14 @@ export class TeleportHandler {
      * as varbit busy).
      */
     public static confirm(player: Player, destination: Location, go: (item?: Item) => void, wildernessLevelLimit: number = 20,
-        { refused, item }: { refused?: () => void; item?: Item | number } = {}): void {
+        { refused, item, guard }: { refused?: () => void; item?: Item | number; guard?: ConfirmationGuard } = {}): void {
         let current = typeof item === "number" ? undefined : item;
         // The id as asked: a container empties a removed item in place.
         const itemId = typeof item === "number" ? item : item?.getId?.();
         const request = {
             player,
             handled: false,
+            guard,
             proceed: () => go(current),
             recheck: () => {
                 if (item !== undefined) {

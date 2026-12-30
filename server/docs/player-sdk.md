@@ -148,9 +148,12 @@ component from the cache's layout, All of them), `craftJewelry`, `enchantItem`, 
 An action that uses, drops, casts on or offers an inventory item (`dropItem`, `useItemOnLoc`, `useItemOnNpc`, `useItemOnItem`, `enchantItem`,
 `offerTradeItems`, the skills above) also takes a string as the item's whole name: `dropItem("Logs")` leaves Oak logs alone, and a RegExp
 is for anything wider. `equipItem` and `eatFood` try the whole name first, then a name that contains it ("Prayer potion" for any dose).
-Groups: `sdk.client.read.getClan(clanType)` (the clan packets: 0 your clan, 1 your Group Ironman group, 2 a guest clan),
+Groups: `sdk.client.read.getChatChannel()` (the chat-channel's tab: its name, owner and members), `sdk.client.read.getClan(clanType)` (the clan packets: 0 your clan, 1 your Group Ironman group, 2 a guest clan),
 `sdk.client.queries.getGroup()` (the group as its tab draws it: leader, who is online, prestige, Hardcore lives) and
 `sdk.client.queries.accountMode()` (the ironman varbit). Group chat arrives in `getChat` as type `clan` with the group's `channel`.
+Steering your own way: `sdk.client.queries.walkMap(box)` (each tile's next steps inside a box: a maze, a floor of hazards) and
+`sdk.client.queries.seaMap(box)` (the open water in one). What is on other ships' decks comes with `ships: true` in `getNearbyNpcs` and
+`getNearbyLocs`, each with `sea`, the tile it is over. `interactPlayer` clicks any option the player menu shows here (`"Challenge"`).
 Trade: `tradeWith`, `offerTradeItems`, `acceptTrade`, `declineTrade`, `trade` (a whole
 trade in one call: request, offer, check what the other side offers, accept both screens),
 `serveTrades` (keep accepting trades that match a rule, for a bot that buys or sells).
@@ -173,7 +176,12 @@ its own floor it uses the long-route planner (`LongRoutePlanner.PlayerSdk.js`, a
 (the goal behind a wall, across water), it travels: `planTravel`'s route, its walking done tile by
 tile and each transport clicked (stairs, ladders, trapdoors, shortcuts, boats), routing around one
 that doesn't take it where the route says. The planner is `plugins/player-sdk/client/navigation/Travel.PlayerSdk.js`,
-shared with `travel_to`. A way that needs what the player hasn't got (Agility for a shortcut, a
+shared with `travel_to`. `actions.planRoute` plans on two worker threads (`runtime/TravelWorkerPool.PlayerSdk.js`; `TRAVEL_WORKER_COUNT` sets how many,
+`TRAVEL_WORKER_DISABLED=1` turns them off); a route the player's client would find blocked, or one a worker cannot answer, is
+planned on the game thread. A long `walkTo` plans its way a hop at a time on the game thread, while it walks, and asks a worker only
+when that finds none. What the game thread does, planning or making the workers' map squares, takes at most `PLAN_MS_PER_TICK` (80)
+ms a tick for all players together.
+A way that needs what the player hasn't got (Agility for a shortcut, a
 quest for a boat) is not taken; when it is the only way, `walkTo` fails with
 `needs_requirements` and lists them. The result's `legs` say what was walked and taken. A
 transport that asks a question (a boat's fare) stops the walk with `dialogue`: answer it, then
@@ -917,7 +925,10 @@ a ceiling only goes down, and the files a script's reads go through hold none of
   past the sender is not seen. Chat is complete: a line a recorded method sends is kept from the call, and every other chat frame (the
   friends chat, clans, Group Ironman, private messages, trade and duel requests, which content sends raw) is decoded from the frame
   (`Frames.decodeChat`), as types `channel`, `clan`, `public`, `private`, `private_out`, `request`, `game` or `typed` (a game line on
-  another chat type). The clan frames (`CLAN_SETTINGS_FULL` / `_DELTA`,
+  another chat type). `from` is `null` for a line without a sender, such as a game message. Otherwise it is the name as the
+  chatbox shows it, with an `<img=N>` tag before the name for each chat icon. Use `from?.replace(/<img=\d+>/g, "") ?? null`
+  to strip the tags and keep senderless lines as `null`. Only compare or reply to a name when one is present.
+  The clan frames (`CLAN_SETTINGS_FULL` / `_DELTA`,
   `CLAN_CHANNEL_FULL` / `_DELTA`) are decoded into the mirror's clans (`Frames.applyClan`).
 * **A watched bot is flushed only once it has a world slot.** A plan's script starts as the bot is spawned, before the world adds it; a
   sync encoded then was for index 0, and the bot never decoded another (it never saw its foe). `PlayerSession.flushClient` now waits for
