@@ -15,6 +15,12 @@ const STATE = `(() => {
     const worn = [...widgetManager.getGroup(387).widgetsByUid.values()].flatMap(({ children }) => children ?? []).filter((part) => part?.itemId > 0).map(({ itemId }) => itemId);
     return { pack: Object.fromEntries(inventory.getSlots().filter(({ itemId }) => itemId > 0).map(({ slot, itemId }) => [slot, itemId])), worn, runs: runMode };
 })()`;
+/** Where the player is. */
+const TILE = `(() => {
+    const { playerEcs, controlledPlayerServerId } = window.osrsClient;
+    const me = playerEcs.getIndexForServerId(controlledPlayerServerId);
+    return [playerEcs.getX(me) >> 7, playerEcs.getY(me) >> 7].join(" ");
+})()`;
 /** Where the inventory's slots are in its panel. */
 const SLOTS = `(() => {
     const { widgetManager } = window.osrsClient;
@@ -45,7 +51,8 @@ const TAP_TO_DROP = "void window.osrsClient.runClientScriptWithInts(7434, [])";
 const MENU = "[...document.querySelectorAll('.menu button')].map((each) => each.innerText.trim())";
 const CANCEL = "(() => { const { x, y, width, height } = [...document.querySelectorAll('.menu button')].at(-1).getBoundingClientRect(); return [x + width / 2, y + height / 2]; })()";
 
-export async function playOnSecondScreen({ run, on, until, say }) {
+/** `travels` is whether to go to one of the bots as well. */
+export async function playOnSecondScreen({ run, on, until, say, travels = false }) {
     await until("the panels on the second screen", async () => await on.run("Boolean(document.querySelector('nav button'))").catch(() => false) && await on.run(COLOURS) > 200, 60_000);
     const { arrangement: { scale, panels, orbs }, ratio, tabs } = await on.run(`({
         arrangement: JSON.parse(document.querySelector("canvas").dataset.arrangement), ratio: devicePixelRatio,
@@ -103,6 +110,15 @@ export async function playOnSecondScreen({ run, on, until, say }) {
     const bots = await make("the bots", async () => { const all = await on.run("[...document.querySelectorAll('.others li')].map((each) => each.innerText.split('\\n'))"); return all.length > 0 && all; }, tabs.Bots);
     assert.ok(bots.every((each) => each.length === 3 && each.every(Boolean)), `each has a name, a place and something to do: ${bots[0]}`);
     await on.shoot("second-screen-bots");
+    if (travels) {
+        const middle = (selector) => on.run(`(() => { const { x, y, width, height } = ${selector}.getBoundingClientRect(); return [x + width / 2, y + height / 2]; })()`);
+        const from = await run(TILE);
+        await make("what can be done with a bot", async () => (await menu()).length === 3, await middle("document.querySelector('.others li button')"));
+        assert.deepEqual(await menu(), [`Go to ${bots[0][0]}`, `Bring here ${bots[0][0]}`, "Cancel"]);
+        await on.touch(await middle("document.querySelector('.menu button')"));
+        const to = await until(`the way to ${bots[0].join(", ")}`, async () => { const now = await run(TILE); return now !== from && now; }, 30_000);
+        say(`second screen: went from ${from} to ${bots[0][0]}, at ${to}`);
+    }
     await on.touch(tabs["Worn equipment"]);
     say(`second screen: wielded the sword, went from ${runs ? "running to walking" : "walking to running"}, opened a menu, moved the net to the last slot, dropped the pot at a tap and saw ${bots.length} bots, the first of them ${bots[0].join(", ")}`);
 }

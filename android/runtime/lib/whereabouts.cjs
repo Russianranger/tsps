@@ -17,9 +17,10 @@ const REACH = 45;
 /** From its ditch to the north, a level deeper every 8 squares, but for the one refuge in it. */
 const WILDERNESS = { west: 2944, east: 3392, south: 3523, north: 3968, levelOne: 3520 };
 const FEROX_ENCLAVE = { west: 3123, east: 3156, south: 3617, north: 3641 };
-/** A game that is played on a copy of its place lies beyond the edge of the map. */
+/** A game that is played on a copy of its place lies beyond the edge of the map, where nobody can follow. It begins on the map, though. */
 const COPIES_FROM = 6400;
-const COPIES = { tempoross: "Tempoross Cove" };
+const COPIES = { tempoross: { name: "Tempoross Cove", begins: [3148, 2840] } };
+const copyOf = (at, script) => (at.x >= COPIES_FROM ? COPIES[script] ?? { name: "Somewhere apart" } : null);
 
 /** What someone does who is not in a fight. The trade of most is in the name; what the script is called says less. */
 const TRADES = {
@@ -32,7 +33,8 @@ const IDLE = { gather: "Gathering", hunt_monsters: "Looking for prey", pk_trip: 
 const within = ({ west, east, south, north }, { x, y }) => x >= west && x < east && y >= south && y < north;
 
 function placeOf(at, script) {
-  if (at.x >= COPIES_FROM) return COPIES[script] ?? "Somewhere apart";
+  const copy = copyOf(at, script);
+  if (copy) return copy.name;
   if (within(FEROX_ENCLAVE, at)) return "Ferox Enclave";
   if (within(WILDERNESS, at)) return `Wilderness, level ${Math.floor((at.y - WILDERNESS.levelOne) / 8) + 1}`;
   const [near] = PLACES.map(([name, x, y, reach = REACH]) => ({ name, reach, far: Math.max(Math.abs(x - at.x), Math.abs(y - at.y)) })).sort((a, b) => a.far - a.reach - (b.far - b.reach));
@@ -50,4 +52,7 @@ function doing({ username, script, foe, error }) {
   return TRADES[username.split(" ")[0]] ?? IDLE[script] ?? "Walking about";
 }
 
-module.exports = { placeOf, doing, inWords: (bot) => ({ ...bot, where: placeOf(bot.at, bot.script), doing: doing(bot) }) };
+/** The bot with where he is and what he does, and with where his place `begins` when a visitor cannot go straight to him. */
+const inWords = (bot) => ({ ...bot, where: placeOf(bot.at, bot.script), doing: doing(bot), begins: copyOf(bot.at, bot.script)?.begins });
+
+module.exports = { placeOf, doing, inWords };

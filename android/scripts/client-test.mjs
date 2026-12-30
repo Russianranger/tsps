@@ -163,6 +163,7 @@ async function visit(name, data, config, play) {
             const finger = (type, ...points) => fingers.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y]) => ({ x, y })) });
             try {
                 await playOnSecondScreen({
+                    travels: true,
                     run: (expression) => page.evaluate(expression), say: console.log,
                     until: (what, look, limitMs) => until(look, Boolean, what, limitMs),
                     on: {

@@ -13,6 +13,8 @@ export interface Someone {
     name: string;
     where: string;
     doing: string;
+    /** Where on the map the place begins that he is in, when nobody can go straight to him: he is on a copy of it. */
+    begins?: [x: number, y: number];
 }
 
 /** What the page that has this window wants of its host, which is the app on the handheld. */
@@ -161,11 +163,11 @@ function Page({ client, page, host, listen }: { client: OsrsClient; page: Window
         return () => clearInterval(timer);
     }, [host, tab, playing]);
 
-    const goTo = ({ name }: Someone) => {
+    const goTo = ({ name, begins }: Someone) => {
         if (!mayTravel) return;
         const target = `<col=ffffff>${name}</col>`;
         setMenu([
-            { option: "Go to", target, choose: () => sendChat(`::teleto ${name}`) },
+            { option: "Go to", target, choose: () => sendChat(begins ? `::tele ${begins.join(" ")} 0` : `::teleto ${name}`) },
             { option: "Bring here", target, choose: () => sendChat(`::teletome ${name}`) },
         ]);
     };

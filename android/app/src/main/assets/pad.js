@@ -112,7 +112,7 @@
                 handle = undefined;
             } else {
                 const { all, mayTravel } = JSON.parse(data);
-                handle?.others(all.map(({ username, where, doing }) => ({ name: username, where, doing })), mayTravel);
+                handle?.others(all.map(({ username, where, doing, begins }) => ({ name: username, where, doing, begins })), mayTravel);
             }
         };
         const waiting = setInterval(() => {

@@ -14,7 +14,7 @@ const { parseEvent, PREFIX } = require("../lib/protocol.cjs");
 const { prepareWorld, writeCacheManifest, keepWorldSettings, worldSettings, rotateLogs, LOG_LIMIT_BYTES } = require("../lib/prepare.cjs");
 const { copyWorld } = require("../lib/copy.cjs");
 const { runTrial, verdictOf } = require("../lib/trial.cjs");
-const { placeOf, doing } = require("../lib/whereabouts.cjs");
+const { placeOf, doing, inWords } = require("../lib/whereabouts.cjs");
 
 const TARGET = "osrs-243_2026-12-09";
 
@@ -303,6 +303,9 @@ test("a bot at a boss is at that boss's place, on the map or on a copy of it", (
   ]) assert.equal(placeOf({ x, y }), name, `${x}, ${y}`);
   assert.equal(placeOf({ x: 8464, y: 1633 }, "tempoross"), "Tempoross Cove");
   assert.equal(placeOf({ x: 8464, y: 1633 }, "roam"), "Somewhere apart");
+  const sailor = { username: "Sailor 1", script: "tempoross", foe: null, error: null };
+  assert.deepEqual(inWords({ ...sailor, at: { x: 8464, y: 1633, z: 0 } }).begins, [3148, 2840], "a visitor goes to where the boat leaves");
+  assert.equal(inWords({ ...sailor, at: { x: 3134, y: 2840, z: 0 } }).begins, undefined);
 });
 
 test("what a bot does is said as people say it", () => {
