@@ -5,10 +5,10 @@
   "category": "combat",
   "requires": {
     "scripts": [
+      "barrows",
       "boss_fighter",
-      "wintertodt",
       "tempoross",
-      "barrows"
+      "wintertodt"
     ]
   },
   "rows": [
