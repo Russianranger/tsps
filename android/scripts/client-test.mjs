@@ -238,6 +238,15 @@ async function visit(name, data, config, play) {
 
 /** What the client's presets come to on a handheld: frames a second at most, and how far it draws. */
 const GRAPHICS = `(() => { const { renderer } = window.osrsClient; return [renderer.getEffectiveFpsLimit(), renderer.resolveEffectiveRenderDistanceTiles(renderer.stats?.frameCount ?? 0)]; })()`;
+/** The hotkey on the left of the screen that has a tap on an item drop it, whether it does, and whether the red that warns of it lies over the open inventory. */
+const TAP_TO_DROP = `(() => {
+    const { widgetManager, varManager } = window.osrsClient;
+    const key = widgetManager.getWidgetsForGroup(892).find(({ actions }) => actions?.includes("Tap-to-drop"));
+    return {
+        shown: Boolean(key) && !widgetManager.isEffectivelyHidden(key.uid), at: key && [key._absX + key._absWidth / 2, key._absY + key._absHeight / 2].map((each) => each / devicePixelRatio),
+        on: varManager.getVarbit(16111) === 1, red: !widgetManager.isEffectivelyHidden((601 << 16) | 112),
+    };
+})()`;
 /** The line of the chat box to type in, which begins with the player's name. */
 const CHAT_LINE = "window.osrsClient.widgetManager.getGroup(162).widgetsByUid.get((162 << 16) | 58).text";
 let copied = null;
@@ -250,6 +259,19 @@ const owner = await visit("owner", data, { townsfolk: 25, hunters: 25, pkers: 25
     await closeWelcome({ run: (expression) => page.evaluate(expression), touch: (x, y) => page.touchscreen.tap(WIDTH * x, HEIGHT * y) });
     await sleep(10_000);
     await shoot("owner-3-later");
+
+    // The hotkeys are kept from whoever is on Tutorial Island, where this one has never been.
+    const hotkey = () => page.evaluate(TAP_TO_DROP);
+    const press = async (what, test) => {
+        await page.touchscreen.tap(...(await hotkey()).at);
+        for (const until = Date.now() + 15_000; !test(await hotkey()); await sleep(250)) assert.ok(Date.now() < until, `${what}: ${JSON.stringify(await hotkey())}`);
+    };
+    assert.ok((await hotkey()).shown, "the bar of hotkeys is there");
+    await page.evaluate("window.tspsGame.panel(3)");
+    await press("the hotkey has a tap drop an item, and the inventory red", ({ on, red }) => on && red);
+    await sleep(1500);
+    await shoot("owner-3-taps-drop");
+    await press("and undoes that", ({ on, red }) => !on && !red);
     const metrics = world.events.filter((event) => event.type === "metrics").at(-1);
     assert.equal(metrics.players, 1, "the server sees one real player");
     console.log(`Server: ${metrics.players} player, ${metrics.bots} bots, tick avg ${metrics.tick.avg} p95 ${metrics.tick.p95} max ${metrics.tick.max} ms`);

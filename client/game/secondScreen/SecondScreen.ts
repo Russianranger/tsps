@@ -9,6 +9,7 @@ import { ClientState } from "../ClientState";
 import { ClickMode, InputManager } from "../InputManager";
 import type { OsrsClient } from "../OsrsClient";
 import { SIDE_MODAL_CHILD, STANDARD_GAMEFRAME_ROOT } from "../widgets/gameframePanes";
+import { RED, dropsAtATap } from "../widgets/tapToDrop";
 import { cancelTouchDrag, touchDragAt } from "../widgets/input/widgetTouchDrag";
 import { collectInputWidgetsAtPoint } from "../widgets/interaction/widgetClickProbe";
 import { WidgetInputController } from "../widgets/WidgetInputController";
@@ -377,7 +378,7 @@ export class SecondScreen {
             gl.scissor(x, canvas.height - y - height, width, height);
             renderer.clear(0, 0, 0, 0);
             const clipped = { ...options, rootClip: { x0: x, y0: y, x1: x + width, y1: y + height } };
-            if (piece.framed) this.drawFrame(manager, clipped, x, y);
+            if (piece.framed) this.drawFrame(manager, clipped, x, y, dropsAtATap(piece.roots, client.varManager));
             for (const root of piece.roots) renderWidgetTreeGL(renderer, root, { ...clipped, rootOffsetX: piece.left, rootOffsetY: piece.top });
             renderer.flush();
             piece.stale = false;
@@ -392,8 +393,8 @@ export class SecondScreen {
         (loose(renderer.canvas).__ui as Loose).__widgetRoots = this.pieces.flatMap(({ roots }) => roots);
     }
 
-    /** The stone round a panel, as phones have it. Nothing in there says where it is on this screen. */
-    private drawFrame(manager: WidgetManager, options: GLRenderOpts, x: number, y: number): void {
+    /** The stone round a panel, as phones have it, and the red over it while a tap drops an item. Nothing in there says where it is on this screen. */
+    private drawFrame(manager: WidgetManager, options: GLRenderOpts, x: number, y: number, red: boolean): void {
         const { renderer, arrangement: { scale } } = this;
         const frame = manager.rootInterface === FRAME.group ? manager.getWidgetByUid((FRAME.group << 16) | FRAME.child) : undefined;
         if (!frame) {
@@ -406,10 +407,13 @@ export class SecondScreen {
         const visible = new Map(inside.map(({ uid, type }) => [uid, (type ?? 0) !== 0])); // all but what it holds
         const parts = [frame, ...inside, ...(frame.children ?? [])].filter((part): part is WidgetNode => !!part);
         const were = parts.map((part) => DRAWN.map((key) => loose(part)[key]));
-        const { hidden } = frame;
+        const warning = manager.getWidgetByUid(RED);
+        const hidden = [frame.hidden, warning?.hidden];
         frame.hidden = false;
+        if (warning) warning.hidden = !red;
         renderWidgetTreeGL(renderer, frame, { ...options, visible, rootOffsetX: x - frame.x * scale, rootOffsetY: y - frame.y * scale });
-        frame.hidden = hidden;
+        frame.hidden = hidden[0];
+        if (warning) warning.hidden = hidden[1];
         parts.forEach((part, index) => DRAWN.forEach((key, at) => { loose(part)[key] = were[index][at]; }));
     }
 

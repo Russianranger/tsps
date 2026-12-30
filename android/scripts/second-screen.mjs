@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** What a new character carries, by the server's numbers for them. */
-const [SWORD, NET] = [1277, 303];
+const [SWORD, NET, POT] = [1277, 303, 1931];
 
 /** What the player has, wears and does, as the game's page knows it. */
 const STATE = `(() => {
@@ -28,6 +28,19 @@ export const COLOURS = `(() => {
     const { x, y } = panels.at(-1);
     return new Set(new Uint32Array(canvas.getContext("2d").getImageData(x, y, 204 * scale, 275 * scale).data.buffer)).size;
 })()`;
+
+/** How much redder than green the inventory is: the stone behind it by 10, and by 90 while a tap on an item drops it. */
+const RED = `(() => {
+    const canvas = document.querySelector("canvas");
+    const { scale, panels } = JSON.parse(canvas.dataset.arrangement);
+    const { x, y } = panels.at(-1);
+    const { data } = canvas.getContext("2d").getImageData(x, y, 204 * scale, 275 * scale);
+    let sum = 0;
+    for (let at = 0; at < data.length; at += 4) sum += data[at] - data[at + 1];
+    return sum / (data.length / 4);
+})()`;
+/** What the hotkey for that runs (cache script 7434). */
+const TAP_TO_DROP = "void window.osrsClient.runClientScriptWithInts(7434, [])";
 
 const MENU = "[...document.querySelectorAll('.menu button')].map((each) => each.innerText.trim())";
 const CANCEL = "(() => { const { x, y, width, height } = [...document.querySelectorAll('.menu button')].at(-1).getBoundingClientRect(); return [x + width / 2, y + height / 2]; })()";
@@ -75,6 +88,13 @@ export async function playOnSecondScreen({ run, on, until, say }) {
 
     await make("the net in the last slot", has(({ pack }) => pack[27] === NET), slots[net], { to: slots[27] });
 
+    await run(TAP_TO_DROP);
+    await until("the red over an inventory that drops at a tap", async () => await on.run(RED) > 50, 15_000);
+    await on.shoot("second-screen-drops");
+    await make("the pot on the ground", has(({ pack }) => !Object.values(pack).includes(POT)), slots[await slotOf(POT)]);
+    await run(TAP_TO_DROP);
+    await until("the stone again", async () => await on.run(RED) < 30, 15_000);
+
     for (const tab of ["Combat", "Prayer", "Magic"]) {
         await make(tab, () => on.run(`document.querySelector('[aria-label="${tab}"]').ariaPressed === "true"`), tabs[tab]);
         await sleep(1200);
@@ -84,5 +104,5 @@ export async function playOnSecondScreen({ run, on, until, say }) {
     assert.ok(bots.every((each) => each.length === 3 && each.every(Boolean)), `each has a name, a place and something to do: ${bots[0]}`);
     await on.shoot("second-screen-bots");
     await on.touch(tabs["Worn equipment"]);
-    say(`second screen: wielded the sword, went from ${runs ? "running to walking" : "walking to running"}, opened a menu, moved the net to the last slot and saw ${bots.length} bots, the first of them ${bots[0].join(", ")}`);
+    say(`second screen: wielded the sword, went from ${runs ? "running to walking" : "walking to running"}, opened a menu, moved the net to the last slot, dropped the pot at a tap and saw ${bots.length} bots, the first of them ${bots[0].join(", ")}`);
 }
