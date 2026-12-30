@@ -94,8 +94,8 @@ main > header h1 {
 .page > .scroll.fill { overflow: auto; margin: -8px; padding: 8px; }
 
 .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; }
-.columns.lean-right { flex: 1; min-height: 0; grid-template-columns: minmax(0, 6fr) minmax(0, 7fr); }
-.columns.lean-right > .fill { height: calc(100% - var(--u) * 2); }
+.columns.lean-right { flex: 1; min-height: 0; grid-template: minmax(0, 1fr) / minmax(0, 6fr) minmax(0, 7fr); }
+.columns.lean-right > .scroll { margin: -8px; padding: 8px; }
 
 .bar-of-actions { display: flex; align-items: center; gap: 10px; }
 .bar-of-actions .grow { flex: 1; min-width: 0; padding-right: 12px; line-height: 1.28; }
@@ -116,9 +116,8 @@ main > header h1 {
     .sign { flex-direction: column; align-items: stretch; gap: 18px; padding: 18px 18px 20px; }
     .sign .actions:not(.stacked) { flex-direction: row; }
     .sign .actions .button { flex: 1; min-width: 0; padding-inline: 12px; }
-    .columns, .columns.lean-right { grid-template-columns: minmax(0, 1fr); }
-    .columns.lean-right { grid-template-rows: auto minmax(0, 1fr); gap: 18px; }
-    .columns.lean-right > .fill { height: auto; }
+    .columns { grid-template-columns: minmax(0, 1fr); }
+    .columns.lean-right { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: 18px; }
     .bar-of-actions { flex-wrap: wrap; }
     .bar-of-actions .grow { flex-basis: 100%; padding-right: 0; }
     .bar-of-actions .forward { flex: 1; }
@@ -134,4 +133,5 @@ main > header h1 {
     main > header { height: 54px; }
     main > header h1 { bottom: 8px; }
     .page { padding-top: 12px; }
+    .columns.lean-right > .stack { gap: 7px; }
 }

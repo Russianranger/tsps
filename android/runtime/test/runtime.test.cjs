@@ -293,6 +293,16 @@ test("a bot is in or near a town, or on a level of the Wilderness", () => {
   assert.equal(placeOf({ x: 3090, y: 3519 }), "Edgeville", "south of the ditch");
   assert.equal(placeOf({ x: 3090, y: 3524 }), "Wilderness, level 1");
   assert.equal(placeOf({ x: 3336, y: 3692 }), "Wilderness, level 22");
+  assert.equal(placeOf({ x: 3135, y: 3632 }), "Ferox Enclave", "a refuge in the Wilderness");
+});
+
+test("a bot at a boss is at that boss's place, on the map or on a copy of it", () => {
+  for (const [name, x, y] of [
+    ["God Wars Dungeon", 2867, 5358], ["Corporeal Beast's lair", 2998, 4252], ["Zalcano's prison", 3029, 6039], ["Wintertodt", 1640, 4018], ["Wintertodt Camp", 1641, 3944],
+    ["Barrows", 3577, 3282], ["Barrows", 3534, 9704], ["Varrock Sewers", 3298, 9867], ["Falador Mole Lair", 1752, 5137], ["Prifddinas", 3295, 6059],
+  ]) assert.equal(placeOf({ x, y }), name, `${x}, ${y}`);
+  assert.equal(placeOf({ x: 8464, y: 1633 }, "tempoross"), "Tempoross Cove");
+  assert.equal(placeOf({ x: 8464, y: 1633 }, "roam"), "Somewhere apart");
 });
 
 test("what a bot does is said as people say it", () => {
@@ -303,4 +313,15 @@ test("what a bot does is said as people say it", () => {
   assert.equal(doing({ ...bot, username: "Miner 1", script: "gather" }), "Mining");
   assert.equal(doing({ ...bot, script: "roam" }), "Walking about");
   assert.equal(doing({ ...bot, error: "No path" }), "No path");
+  for (const [foe, said] of [
+    ["General Graardor", "General Graardor"], ["Sergeant Steelwill", "Sergeant Steelwill"], ["Zalcano", "Zalcano"], ["Scurrius", "Scurrius"], ["Dharok the Wretched", "Dharok the Wretched"],
+    ["Corporeal Beast", "the Corporeal Beast"], ["Giant Mole", "the Giant Mole"], ["Golem", "a Golem"], ["Giant rat", "a Giant rat"],
+  ]) assert.equal(doing({ ...bot, foe: { name: foe, player: false } }), `Fighting ${said}`);
+});
+
+test("each of the boss teams says what it is after", () => {
+  const { rows } = JSON.parse(fs.readFileSync(path.join(__dirname, "../../../server/plugins/bots/plans/offline-bosses.json"), "utf8"));
+  const after = rows.map(({ prefix, script }) => doing({ username: `${prefix} 1234`, script, foe: null, error: null }));
+  assert.equal(new Set(after).size, rows.length, after.join(", "));
+  assert.ok(!after.includes("Walking about"));
 });

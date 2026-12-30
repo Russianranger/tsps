@@ -4,7 +4,7 @@
 // control channel for the app. The Android service starts it as a child process
 // (`node host.cjs --config <file>`); CI starts it the same way on a PC. They talk in lines:
 //
-//   stdin   one JSON command a line: {"cmd":"stop"} {"cmd":"population","townsfolk":50,"hunters":25,"pkers":0}
+//   stdin   one JSON command a line: {"cmd":"stop"} {"cmd":"population","townsfolk":50,"hunters":25,"pkers":0,"bosses":25}
 //           {"cmd":"trial","steps":[0,25,75,150],"settleSeconds":20,"measureSeconds":60}
 //           {"cmd":"trial-cancel"} {"cmd":"bots"} {"cmd":"rename","login":"Wayfarer","name":"Sir Pixel"} {"cmd":"copy"}
 //   stdout  the server's own log, and lines starting with "@tsps " that hold one JSON event each
@@ -43,7 +43,7 @@ function readConfig(argv) {
   const given = JSON.parse(fs.readFileSync(argv[at + 1], "utf8"));
   if (!given.dataDir) throw new Error("The config needs a dataDir");
   return {
-    session: "", worldName: "Offline world", owner: "", ownerPowers: true, townsfolk: 0, hunters: 0, pkers: 0, xpRate: null,
+    session: "", worldName: "Offline world", owner: "", ownerPowers: true, townsfolk: 0, hunters: 0, pkers: 0, bosses: 0, xpRate: null,
     gamePort: 43594, clientPort: 43580, panelPort: 43581, panelToken: "", tutorial: true, ...given,
     engineDir: given.engineDir ?? path.resolve(__dirname, ".."),
   };
@@ -196,8 +196,8 @@ async function main() {
   life.ready = true;
   emit({ type: "ready", bootMs: sinceStart(), gamePort: config.gamePort, clientPort: config.clientPort, panelPort: config.panelPort, ownerPowers: config.ownerPowers });
 
-  const { townsfolk, hunters, pkers } = config;
-  await commands.population({ townsfolk, hunters, pkers }).catch((error) => emit({ type: "command-failed", cmd: "population", message: error.message }));
+  const { townsfolk, hunters, pkers, bosses } = config;
+  await commands.population({ townsfolk, hunters, pkers, bosses }).catch((error) => emit({ type: "command-failed", cmd: "population", message: error.message }));
   let from = Date.now();
   setInterval(() => {
     const now = Date.now();

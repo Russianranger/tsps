@@ -23,7 +23,7 @@ const ABOVE_KEYBOARD = 0.44;
 const LOOKS = [
     ["first", "world=first"], ["stopped", "world=stopped"], ["downloading", "world=downloading"], ["starting", "world=starting"],
     ["running", "world=running&bots=25"], ["stopping", "world=stopping"], ["failed", "world=failed"],
-    ["bots", "world=running&screen=bots"], ["bots-none", "world=running&bots=0&screen=bots"], ["bots-many", "world=running&bots=75&screen=bots"], ["bots-stopped", "world=stopped&screen=bots"], ["trial-empty", "world=running&bots=25&screen=trial"],
+    ["bots", "world=running&screen=bots"], ["bots-none", "world=running&bots=0&screen=bots"], ["bots-many", "world=running&bots=75&screen=bots"], ["bots-bosses", "world=running&bosses=on&screen=bots"], ["bots-stopped", "world=stopped&screen=bots"], ["trial-empty", "world=running&bots=25&screen=trial"],
     ["trial-running", "world=running&bots=50&screen=trial&trial=running"], ["trial-done", "world=running&bots=25&screen=trial&trial=done"],
     ["controls", "world=stopped&screen=controls"], ["controls-choosing", "world=stopped&screen=controls", '[data-button="l2"]'],
     ["log", "world=running&screen=log"], ["settings", "world=stopped&screen=settings"], ["rename", "world=stopped&screen=settings", '[data-action="rename"]'], ["rename-keyboard", "world=stopped&screen=settings", '[data-action="rename"]'],

@@ -375,7 +375,7 @@ class LauncherActivity : PageActivity() {
             .put("dataDir", engine.worldFolder.path)
             .put("owner", chosen.getString("character"))
             .put("panelToken", panelToken())
-            .apply { for (key in listOf("ownerPowers", "tutorial", "townsfolk", "hunters", "pkers", "xpRate", "heapMb")) put(key, chosen.get(key)) }
+            .apply { for (key in listOf("ownerPowers", "tutorial", "townsfolk", "hunters", "pkers", "bosses", "xpRate", "heapMb")) put(key, chosen.get(key)) }
         files.execute {
             // No copy is no reason not to play.
             if (isStopped()) runCatching { backups.beforeStart() }.onFailure { note("The world could not be copied before this update: ${it.message}", wrong = true) }

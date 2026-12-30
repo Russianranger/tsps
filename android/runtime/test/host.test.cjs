@@ -12,7 +12,7 @@ const planOf = (id) => JSON.parse(fs.readFileSync(path.join(PLANS, `${id}.json`)
 /** The plugin on a server with the shipped plans, whose bots log in as they are asked to. Its `copies` are the plans that run. */
 function world() {
   const copies = [];
-  const plans = ["offline-towns", "offline-hunters", "offline-pkers"].map(planOf);
+  const plans = ["offline-towns", "offline-hunters", "offline-pkers", "offline-bosses"].map(planOf);
   const people = () => copies.flatMap(({ plan }) => plan.rows.filter((row) => !row.near).flatMap((row) => Array.from({ length: row.count }, () => row)));
   const person = (fields) => ({ isPlayerBot: () => true, getCombat: () => ({ getTarget: () => null }), ...fields });
   const cow = { isPlayer: () => false, getAsNpc: () => ({ getCurrentDefinition: () => ({ getName: () => "Cow" }) }) };
@@ -44,24 +44,27 @@ function world() {
 
 test("each kind of bot is so many copies of its plan, and only the kinds that were named change", async () => {
   const { host, running } = world();
-  assert.deepEqual(await host.setPopulation({ townsfolk: 50, hunters: 25, pkers: 0 }), { target: { townsfolk: 50, hunters: 25, pkers: 0 }, bots: 75, problems: [] });
+  assert.deepEqual(await host.setPopulation({ townsfolk: 50, hunters: 25, pkers: 0 }), { target: { townsfolk: 50, hunters: 25, pkers: 0, bosses: 0 }, bots: 75, problems: [] });
   assert.deepEqual(running(), ["offline-hunters", "offline-towns", "offline-towns"]);
   await host.setPopulation({ pkers: 25 });
   assert.deepEqual(running(), ["offline-hunters", "offline-pkers", "offline-towns", "offline-towns"]);
   assert.equal(host.population().bots, 100, "a copy of each plan is 25 bots, without those who come to a player");
-  await host.setPopulation({ townsfolk: 0, hunters: 0 });
+  await host.setPopulation({ townsfolk: 0, hunters: 0, bosses: 25 });
+  assert.deepEqual(running(), ["offline-bosses", "offline-pkers"]);
+  assert.equal(host.population().bots, 50, "the boss teams are 25 as well");
+  await host.setPopulation({ bosses: 0 });
   assert.deepEqual(running(), ["offline-pkers"]);
-  assert.deepEqual(host.population().target, { townsfolk: 0, hunters: 0, pkers: 25 });
+  assert.deepEqual(host.population().target, { townsfolk: 0, hunters: 0, pkers: 25, bosses: 0 });
   await assert.rejects(host.setPopulation({ dragons: 25 }), /dragons/);
   await assert.rejects(host.setPopulation({ hunters: "many" }), /hunters many/);
 });
 
-test("a trial's bots are of every kind, in turn", () => {
+test("a trial's bots are of every kind there can be many of, in turn, and the boss teams stay out of it", () => {
   const { host } = world();
-  assert.deepEqual(host.mixOf(0), { townsfolk: 0, hunters: 0, pkers: 0 });
-  assert.deepEqual(host.mixOf(25), { townsfolk: 25, hunters: 0, pkers: 0 });
-  assert.deepEqual(host.mixOf(75), { townsfolk: 25, hunters: 25, pkers: 25 });
-  assert.deepEqual(host.mixOf(100), { townsfolk: 50, hunters: 25, pkers: 25 });
+  assert.deepEqual(host.mixOf(0), { townsfolk: 0, hunters: 0, pkers: 0, bosses: 0 });
+  assert.deepEqual(host.mixOf(25), { townsfolk: 25, hunters: 0, pkers: 0, bosses: 0 });
+  assert.deepEqual(host.mixOf(75), { townsfolk: 25, hunters: 25, pkers: 25, bosses: 0 });
+  assert.deepEqual(host.mixOf(100), { townsfolk: 50, hunters: 25, pkers: 25, bosses: 0 });
 });
 
 test("the list says whom each bot fights", () => {

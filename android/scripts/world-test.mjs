@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Boots the packaged world for real, runs the bot trial the app has, checks that hunters and PKers find their
- * fights, and that the world saves, stops and starts again. Needs the network once, for the game cache (kept in --data).
+ * fights and that the boss teams set out, and that the world saves, stops and starts again. Needs the network once,
+ * for the game cache (kept in --data).
  *
  *   node android/scripts/world-test.mjs --engine android/build/payload --data <folder> [--steps 0,25,75,150]
  *        [--settle 15] [--measure 45] [--out results.json]
@@ -24,7 +25,10 @@ const began = new Date().toISOString();
 const lines = [];
 const log = (line) => lines.push(line);
 const tail = (count) => lines.slice(-count).join("\n");
-const ALL = { townsfolk: 25, hunters: 25, pkers: 25 };
+const ALL = { townsfolk: 25, hunters: 25, pkers: 25, bosses: 25 };
+/** The scripts of the boss teams, and those of their bosses that are not far from where they log in. */
+const TEAMS = ["boss_fighter", "wintertodt", "tempoross", "barrows"];
+const NEAR = ["Wintertodt", "Tempoross Cove"];
 
 async function firstRun() {
     const world = startWorld({ engine, data, heapMb, log, config: { owner: "Tester" } });
@@ -64,6 +68,11 @@ async function firstRun() {
         console.log(`${hunters} hunters fought a monster, ${pkers} PKers a player`);
         assert.ok(hunters >= 20, "hunters find their prey");
         assert.ok(pkers >= 10, "PKers find each other");
+        const teams = [...foes.values()].filter(({ bot }) => TEAMS.includes(bot.script));
+        const there = NEAR.map((place) => teams.filter(({ places }) => places.has(place)).length);
+        console.log(`${teams.length} are in the boss teams; ${NEAR.map((place, index) => `${there[index]} have come to ${place}`).join(", ")}`);
+        assert.ok(teams.length >= ALL.bosses, "the boss teams are there");
+        assert.ok(there.every((count) => count >= 3), "and get to their bosses");
         assert.deepEqual([...foes.values()].map(({ bot }) => bot.error).filter(Boolean), [], "no script fails");
 
         const stop = await world.stop();
@@ -77,7 +86,7 @@ async function firstRun() {
     }
 }
 
-/** Everyone who was there in the next so many seconds, with all they fought, and the bots there at the end. */
+/** Everyone who was there in the next so many seconds, with all they fought and all their places, and the bots there at the end. */
 async function watch(world, seconds) {
     const foes = new Map();
     let bots = [];
@@ -86,8 +95,10 @@ async function watch(world, seconds) {
         world.send({ cmd: "bots" });
         ({ bots } = await world.waitFor((event) => event.type === "bots", 20_000, from));
         for (const bot of bots) {
-            const known = foes.get(bot.username) ?? { seen: new Set() };
-            foes.set(bot.username, { bot, seen: bot.foe ? known.seen.add(bot.foe.name) : known.seen });
+            const known = foes.get(bot.username) ?? { seen: new Set(), places: new Set() };
+            if (bot.foe) known.seen.add(bot.foe.name);
+            known.places.add(bot.where);
+            foes.set(bot.username, { ...known, bot });
         }
     }
     return { bots, foes };
@@ -98,7 +109,7 @@ async function secondRun() {
     const world = startWorld({ engine, data, heapMb, log, config: { owner: "Tester", ...ALL } });
     try {
         const ready = await world.waitFor((event) => event.type === "ready", 3 * 60_000);
-        const metrics = await world.waitFor((event) => event.type === "metrics" && event.bots >= 70, 60_000);
+        const metrics = await world.waitFor((event) => event.type === "metrics" && event.bots >= 95, 60_000);
         console.log(`\nSecond start: ready after ${(ready.bootMs / 1000).toFixed(1)} s, ${metrics.bots} bots, ${metrics.npcs} NPCs`);
         world.closeInput();
         const { code } = await world.exit;

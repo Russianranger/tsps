@@ -59,6 +59,13 @@ try {
     await press("Enter");
     assert.equal(await focused(), "pkers-less", "at its end the button keeps the controller's place");
     await has("75 bots in all");
+    await press("ArrowDown");
+    assert.equal(await focused(), "bosses");
+    await press("Enter");
+    await until(() => document.querySelector('[data-action="bosses"]').ariaChecked === "true" && document.querySelectorAll("tbody tr").length === 100);
+    await has("100 bots in all");
+    await press("Enter");
+    await until(() => document.querySelector('[data-action="bosses"]').ariaChecked === "false" && document.querySelectorAll("tbody tr").length === 75);
     assert.equal(await back(), true, "Back goes to the first screen");
     await until(() => document.querySelector("h1").textContent === "The town is up");
     assert.equal(await back(), false, "and from there out of the app");

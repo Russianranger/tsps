@@ -10,7 +10,8 @@ handheld.
 **[Download the latest version](https://github.com/Russianranger/tsps/releases/latest)** for 64-bit ARM devices with Android 10
 or later. The first start downloads 215 MB of game data; after that it needs no internet.
 
-- Townsfolk, monster hunters and PKers fill the world, and you choose how many of each.
+- Townsfolk, monster hunters and PKers fill the world, and you choose how many of each. With one more switch, teams of bots
+  take on bosses such as General Graardor, the Corporeal Beast and the Wintertodt.
 - Play with a controller or by touch. On a handheld with two screens, such as the AYN Thor, the second one shows your
   inventory, your other side panels and what the bots are up to.
 - Save your characters to a file and restore them from it, on another device too.

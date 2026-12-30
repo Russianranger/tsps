@@ -1,0 +1,136 @@
+{
+  "id": "offline-bosses",
+  "name": "Boss teams",
+  "description": "25 players who take on the bosses of the world together: teams at General Graardor, the Corporeal Beast, Zalcano, the Wintertodt and Tempoross, two at the Barrows and one each at the Giant Mole and Scurrius.",
+  "category": "combat",
+  "requires": {
+    "scripts": [
+      "boss_fighter",
+      "wintertodt",
+      "tempoross",
+      "barrows"
+    ]
+  },
+  "rows": [
+    {
+      "script": "boss_fighter",
+      "count": 4,
+      "params": {
+        "boss": "general-graardor",
+        "skill": "expert",
+        "minFood": 10,
+        "party": 4
+      },
+      "location": {
+        "x": 2862,
+        "y": 5354,
+        "z": 2
+      },
+      "keep": true,
+      "prefix": "Templar"
+    },
+    {
+      "script": "boss_fighter",
+      "count": 5,
+      "params": {
+        "boss": "corporeal-beast",
+        "skill": "expert",
+        "minFood": 12,
+        "party": 5
+      },
+      "location": {
+        "x": 3130,
+        "y": 3631,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "Warlord"
+    },
+    {
+      "script": "boss_fighter",
+      "count": 4,
+      "params": {
+        "boss": "zalcano",
+        "skill": "expert",
+        "minFood": 4,
+        "party": 4
+      },
+      "location": {
+        "x": 3295,
+        "y": 6059,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "Delver"
+    },
+    {
+      "script": "wintertodt",
+      "count": 4,
+      "params": {},
+      "location": {
+        "x": 1631,
+        "y": 3950,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "Stoker"
+    },
+    {
+      "script": "tempoross",
+      "count": 4,
+      "params": {},
+      "location": {
+        "x": 3148,
+        "y": 2840,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "Sailor"
+    },
+    {
+      "script": "barrows",
+      "count": 2,
+      "params": {
+        "skill": "expert"
+      },
+      "location": {
+        "x": 3565,
+        "y": 3306,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "Robber"
+    },
+    {
+      "script": "boss_fighter",
+      "count": 1,
+      "params": {
+        "boss": "giant-mole",
+        "skill": "expert"
+      },
+      "location": {
+        "x": 2946,
+        "y": 3368,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "Digger"
+    },
+    {
+      "script": "boss_fighter",
+      "count": 1,
+      "params": {
+        "boss": "scurrius",
+        "skill": "average",
+        "lair": "public"
+      },
+      "location": {
+        "x": 3253,
+        "y": 3420,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "Ratter"
+    }
+  ]
+}

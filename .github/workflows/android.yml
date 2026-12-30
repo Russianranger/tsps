@@ -107,7 +107,7 @@ jobs:
           key: osrs-game-data-${{ hashFiles('server/target.txt') }}
       - name: Boot, bot trial, save, restart (with the app's own memory setting)
         run: node android/scripts/world-test.mjs --engine engine --data world --heap 2048 --out results/world.json
-      - name: Every hunter and PKer of the plans, on a faster clock
+      - name: Every hunter, boss team and PKer of the plans, on a faster clock
         run: |
           cp -r server/tests engine/server/
           cd engine/server && node --test tests/offline-bots.test.cjs tests/plan-pvp-kit.test.cjs

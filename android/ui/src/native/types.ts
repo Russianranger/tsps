@@ -75,11 +75,12 @@ export interface Bot {
     doing: string;
 }
 
-/** How many bots of each kind. */
+/** How many bots of each kind. The boss teams are there, all 25 of them, or not. */
 export interface Population {
     townsfolk: number;
     hunters: number;
     pkers: number;
+    bosses: number;
 }
 
 export interface World {

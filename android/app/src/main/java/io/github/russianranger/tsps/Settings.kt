@@ -48,6 +48,7 @@ class Settings(private val context: Context) {
         .put("townsfolk", 25)
         .put("hunters", 25)
         .put("pkers", 25)
+        .put("bosses", 0)
         .put("xpRate", 1)
         .put("heapMb", if (Device.memoryMb(context) >= 7_000) 2048 else 1536) // the world alone needs some 770, and each bot 5 or 6 more
         .put("graphics", "auto")
@@ -61,7 +62,7 @@ class Settings(private val context: Context) {
     }
 
     companion object {
-        private val EDITABLE = setOf("character", "ownerPowers", "tutorial", "townsfolk", "hunters", "pkers", "xpRate", "heapMb", "graphics", "webgpu", "secondScreen", "controls")
+        private val EDITABLE = setOf("character", "ownerPowers", "tutorial", "townsfolk", "hunters", "pkers", "bosses", "xpRate", "heapMb", "graphics", "webgpu", "secondScreen", "controls")
         private val OF_THE_DEVICE = setOf("heapMb", "graphics", "webgpu", "secondScreen")
         private val NAME = Regex("[A-Za-z0-9][A-Za-z0-9 _-]{0,11}")
         private const val LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"

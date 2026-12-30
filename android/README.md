@@ -202,7 +202,7 @@ open game is opened anew when it changes. The log says which way the game is dra
 
 ## Bots
 
-There are three kinds, and the launcher's *Bots* screen sets how many of each. Every kind is a plan in
+There are four kinds, and the launcher's *Bots* screen sets how many of each. Every kind is a plan in
 `server/plugins/bots/plans`; the app runs copies of it, 25 bots each, through `bots:control`, as `::bots` runs plans.
 
 - **Townsfolk** (`offline-towns`) walk about, chop, mine and fish in the towns.
@@ -213,10 +213,15 @@ There are three kinds, and the launcher's *Bots* screen sets how many of each. E
   script and kits, and leave when their food is gone (`bot-scripts/PkTrip.script.js`). A PKer can only attack players near
   his own combat level, so wherever a player goes in the Wilderness ten more turn up on top of the 25, from beginners in
   iron to level 126.
+- **Boss teams** (`offline-bosses`) take on bosses with the server's own scripts for them, trip after trip: four go to
+  General Graardor, five to the Corporeal Beast, four each to Zalcano, the Wintertodt and Tempoross, two to the Barrows and
+  one each to the Giant Mole and Scurrius. The launcher has a switch for all 25 of them, which is off to start
+  with: there is one of each boss, so there are never two copies.
 
 To change who they are, where they go and what they wear, edit those files; no code decides it.
 
-The bot trial (`runtime/lib/trial.cjs`) runs the world with 0, 25, 75 and 150 bots, a copy of each plan in turn. For each
+The bot trial (`runtime/lib/trial.cjs`) runs the world with 0, 25, 75 and 150 bots, a copy of each plan but the boss
+teams' in turn. For each
 step it waits until they have settled, then measures a minute of ticks. *Comfortable* means 95 of 100 ticks within 200 ms
 and none past 600; *playable* within 400 ms with at most 1 in 100 late; anything else is *struggling*. The report the app
 shares has the device's free memory, temperature and the game's frame rate for each step.

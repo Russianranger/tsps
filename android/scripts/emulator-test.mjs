@@ -289,6 +289,14 @@ async function main() {
             await launcher.press("[data-action=hunters-less]", "a choice of no hunters", () => launcher.run("document.querySelector('[data-action=hunters-less]').ariaDisabled === 'true'"));
             await until("the hunters to leave", async () => { const names = await listed(); return names.length >= 45 && !names.includes("Hunter"); }, 150_000);
             say(`sent the hunters home: ${(await listed()).length} bots are left`);
+            const bosses = (on) => launcher.press("[data-action=bosses]", `the switch of the boss teams ${on ? "on" : "off"}`, () => launcher.run(`document.querySelector('[data-action=bosses]').ariaChecked === '${on}'`));
+            const teams = async () => (await listed()).filter((name) => ["Templar", "Warlord", "Stoker"].includes(name)).length;
+            await bosses(true);
+            await until("the boss teams", async () => await teams() === 13, 120_000);
+            screenshot("tab-bots-bosses");
+            await bosses(false);
+            await until("the boss teams to leave", async () => await teams() === 0, 150_000);
+            say("the boss teams came and went with their switch");
         }
     }
     say("been through the tabs");

@@ -1,7 +1,7 @@
 // Run after `yarn build`: node --test tests/offline-bots.test.cjs   (needs the game cache)
-// The shipped plans offline-hunters and offline-pkers on the real server, with a clock of their own (600 ms a tick, as fast as
-// it goes) and seeded dice: a bot of every row logs in with its gear, the hunters find their prey and log out when their time
-// is up, and PKers find each other.
+// The shipped plans offline-hunters, offline-bosses and offline-pkers on the real server, with a clock of their own (600 ms a
+// tick, as fast as it goes) and seeded dice: a bot of every row logs in with its gear, the hunters find their prey and log out
+// when their time is up, the boss teams beat their bosses, and PKers find each other.
 "use strict";
 
 const assert = require("node:assert/strict");
@@ -17,6 +17,8 @@ const middleOf = ({ x, y, z }) => ({ x, y, z: z ?? 0 });
 let World;
 let PM;
 let clock = 1_800_000_000_000;
+/** When this tick began, for bots who plan long roads: they do so for part of each tick, by the clock. */
+let began = null;
 /** What each bot has fought since it logged in: monsters by name, and "a player". */
 const fought = new Map();
 
@@ -38,7 +40,7 @@ before(async () => {
   const { RegionManager } = require("../dist/game/collision/RegionManager");
   ({ PluginManager: PM } = require("../dist/plugins/PluginManager"));
   Math.random = seeded(7);
-  Date.now = () => clock;
+  Date.now = () => clock + (began === null ? 0 : Math.min(TICK_MS - 1, Math.round(performance.now() - began)));
   PM.pluginConfigCache = { "Bots:allowedActivities": ["developer"] };
   const { log, info, warn } = console;
   console.log = console.info = console.warn = () => {};
@@ -60,6 +62,7 @@ before(async () => {
 async function play(ticks, enough = () => false) {
   for (let tick = 0; tick < ticks && !enough(); tick++) {
     clock += TICK_MS;
+    if (began !== null) began = performance.now();
     World.process();
     await new Promise((resolve) => setImmediate(resolve));
     for (const [name, foes] of fought) {
@@ -107,6 +110,22 @@ test("every hunter finds its prey, and leaves when its time is up", async () => 
     assert.equal(playerOf(name), undefined, `${name} has logged out`);
   }
   assert.deepEqual(errorsOf([...hunters.keys()]), []);
+});
+
+test("each of the boss teams finds its way to its boss and beats it", async () => {
+  const { rows } = planOf("offline-bosses");
+  assert.equal(rows.reduce((sum, { count }) => sum + count, 0), 25, "as many as the launcher says");
+  for (const { prefix } of rows) assert.ok(prefix.length <= 7, `${prefix} and a number make a name`);
+  began = performance.now();
+  assert.deepEqual(control("plan-deploy", { id: "offline-bosses", source: "test" }).problems, []);
+  // What the scripts say when they have done what they came for.
+  const beaten = () => new Set(control("list").filter(({ run }) => run?.main?.logs.some((line) => /^(Kill \d+:|(Round|Fight) \d+: rewarded)/.test(line))).map(({ username }) => username.split(" ")[0]));
+  let ticks = 0;
+  await play(2500, () => ++ticks % 20 === 0 && beaten().size === rows.length);
+  const done = beaten();
+  assert.deepEqual(rows.map(({ prefix }) => prefix).filter((prefix) => !done.has(prefix)), [], "of these nobody has");
+  began = null;
+  control("plan-stop", { id: "offline-bosses" });
 });
 
 test("PKers of every row come with their gear and find each other", async () => {

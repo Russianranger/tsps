@@ -1,5 +1,5 @@
 // A pretend device, so the interface can be built and looked at in a browser on a PC (npm run ui).
-// ?world=stopped|first|downloading|starting|running|stopping|failed  &bots=0..100 (of each kind)  &trial=running|done
+// ?world=stopped|first|downloading|starting|running|stopping|failed  &bots=0..100 (of each kind)  &bosses=on  &trial=running|done
 // &webgpu=no is a device whose web view has none, as that of the AYN Thor  &offer=file is a backup that has just been chosen
 // &screens=1 is a device with one screen
 
@@ -7,6 +7,10 @@ import { defaultControls } from "../controls";
 import type { Backup, Bot, Character, Command, Hello, NativePort, Population, Settings, Trial, TrialRow, World } from "./types";
 
 const FOLK: Record<keyof Population, [name: string, where: string, doing: string][]> = {
+    bosses: [
+        ["Templar", "God Wars Dungeon", "Fighting General Graardor"], ["Warlord", "Corporeal Beast's lair", "Fighting the Corporeal Beast"], ["Delver", "Prifddinas", "Hunting Zalcano"],
+        ["Stoker", "Wintertodt Camp", "Holding off the Wintertodt"], ["Sailor", "Tempoross Cove", "Sailing against Tempoross"], ["Robber", "Barrows", "Fighting Dharok the Wretched"],
+    ],
     hunters: [
         ["Hunter", "Lumbridge farms", "Fighting a Cow"], ["Hunter", "Al Kharid", "Fighting an Al Kharid warrior"], ["Hunter", "Edgeville Dungeon", "Looking for prey"],
         ["Hunter", "Wilderness, level 22", "Fighting a Green dragon"],
@@ -47,8 +51,8 @@ export function createMock(): NativePort {
     const wanted = query.get("world") ?? "stopped";
     let players = 0;
     const each = Number(query.get("bots") ?? 25);
-    let folk: Population = { townsfolk: each, hunters: each, pkers: each };
-    const total = () => folk.townsfolk + folk.hunters + folk.pkers;
+    let folk: Population = { townsfolk: each, hunters: each, pkers: each, bosses: query.get("bosses") === "on" ? 25 : 0 };
+    const total = () => Object.values(folk).reduce((sum, count) => sum + count, 0);
     let bots = total();
     let settings: Settings = { character: "Wayfarer", ownerPowers: true, tutorial: false, ...folk, xpRate: 1, heapMb: 2048, graphics: "auto", webgpu: false, secondScreen: true, controls: defaultControls };
     const [HOUR, NOW] = [3_600_000, Date.now()];

@@ -8,15 +8,17 @@
 // `bots:control` to run or stop copies of them, as ::bots and the world panel do.
 
 const HOST = Symbol.for("tsps.android.host");
-const PLANS = Object.freeze({ townsfolk: "offline-towns", hunters: "offline-hunters", pkers: "offline-pkers" });
+const PLANS = Object.freeze({ townsfolk: "offline-towns", hunters: "offline-hunters", pkers: "offline-pkers", bosses: "offline-bosses" });
 const KINDS = Object.keys(PLANS);
+/** Kinds the world can have any number of. The boss teams are the others: there is one of each boss to go to. */
+const MANY = Object.freeze(["townsfolk", "hunters", "pkers"]);
 const KEPT_TICKS = 2_000; // 20 minutes of ticks
 const TICK_MS = 600;
 
 let api = null;
 /** How many bots of a kind one copy of its plan logs in, and how many the app asked for. */
-const perCopy = { townsfolk: 25, hunters: 25, pkers: 25 };
-const target = { townsfolk: 0, hunters: 0, pkers: 0 };
+const perCopy = Object.fromEntries(KINDS.map((kind) => [kind, 25]));
+const target = Object.fromEntries(KINDS.map((kind) => [kind, 0]));
 let busy = Promise.resolve();
 const ticks = [];
 let cpu = { at: performance.now(), usage: process.cpuUsage() };
@@ -103,11 +105,11 @@ function bots() {
 
 const population = () => ({ target: { ...target }, bots: counts().bots });
 
-/** `count` bots as a mix of all kinds: a copy of each in turn, the townsfolk first. */
+/** `count` bots as a mix of the kinds there can be many of: a copy of each in turn, the townsfolk first. */
 function mixOf(count) {
   const mix = Object.fromEntries(KINDS.map((kind) => [kind, 0]));
   for (let left = count, turn = 0; left > 0; turn++) {
-    const kind = KINDS[turn % KINDS.length];
+    const kind = MANY[turn % MANY.length];
     mix[kind] += perCopy[kind];
     left -= perCopy[kind];
   }
@@ -134,7 +136,7 @@ async function setCopies(id, wanted) {
   return problems;
 }
 
-/** Sees to it that the world has about this many bots of each kind named: `{ townsfolk, hunters, pkers }`. One change at a time. */
+/** Sees to it that the world has about this many bots of each kind named: `{ townsfolk, hunters, pkers, bosses }`. One change at a time. */
 async function setPopulation(counts) {
   const wanted = Object.entries(counts).map(([kind, count]) => {
     const copies = Math.max(0, Math.round(Number(count) / perCopy[kind]));

@@ -36,7 +36,7 @@ let next = 0;
 let state: AppState = {
     ready: false,
     app: null,
-    settings: { character: "", ownerPowers: true, tutorial: false, townsfolk: 0, hunters: 0, pkers: 0, xpRate: 1, heapMb: 1536, graphics: "auto", webgpu: false, secondScreen: true, controls: { buttons: {}, cursorSpeed: 1, cameraSpeed: 1, invertCamera: false } },
+    settings: { character: "", ownerPowers: true, tutorial: false, townsfolk: 0, hunters: 0, pkers: 0, bosses: 0, xpRate: 1, heapMb: 1536, graphics: "auto", webgpu: false, secondScreen: true, controls: { buttons: {}, cursorSpeed: 1, cameraSpeed: 1, invertCamera: false } },
     characters: null,
     offer: null,
     note: null,
