@@ -318,7 +318,7 @@ const owner = await visit("owner", data, { townsfolk: 25, hunters: 25, pkers: 25
                 await shoot(`owner-6-attacked-${rivals.size}`);
             }
             // PKers come because of him, first two who are hardly stronger than he is. Should none have found him, he goes to those two.
-            const hosts = all.filter(({ username }) => !known.has(username)).slice(0, 2);
+            const hosts = all.filter(({ username, script }) => script === "pk_trip" && !known.has(username)).slice(0, 2);
             if (rivals.size || !hosts.length || Date.now() - since < 45_000) continue;
             since = Date.now();
             const { at } = hosts[visits++ % hosts.length];

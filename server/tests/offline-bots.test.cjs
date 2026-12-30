@@ -112,6 +112,21 @@ test("every hunter finds its prey, and leaves when its time is up", async () => 
   assert.deepEqual(errorsOf([...hunters.keys()]), []);
 });
 
+test("the boss teams have enough in the bank for days", () => {
+  const { expandSetup } = require("../plugins/player-sdk/plan/Plan.PlayerSdk");
+  const usedUp = /potion\(4\)$|^Shark$| rune$| key$| teleport$/;
+  for (const { script, params, setup, prefix } of planOf("offline-bosses").rows) {
+    const [packed, banked] = [new Map(), new Map()];
+    const add = (to, items = []) => { for (const [name, amount = 1] of items.map((item) => [item].flat())) to.set(name, (to.get(name) ?? 0) + amount); };
+    for (const { replace = [], inventory, bank } of expandSetup({ script, params, setup })) {
+      if (replace.includes("inventory")) packed.clear();
+      add(packed, inventory);
+      add(banked, bank);
+    }
+    for (const [name, amount] of packed) if (usedUp.test(name)) assert.ok(banked.get(name) >= 500 * amount, `${prefix}: ${amount} ${name} for each trip, ${banked.get(name)} in the bank`);
+  }
+});
+
 test("each of the boss teams finds its way to its boss and beats it", async () => {
   const { rows } = planOf("offline-bosses");
   assert.equal(rows.reduce((sum, { count }) => sum + count, 0), 25, "as many as the launcher says");

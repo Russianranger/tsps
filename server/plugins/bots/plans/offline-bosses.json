@@ -26,6 +26,42 @@
         "y": 5354,
         "z": 2
       },
+      "setup": {
+        "bank": [
+          [
+            "Ecumenical key",
+            5000
+          ],
+          [
+            "Law rune",
+            20000
+          ],
+          [
+            "Fire rune",
+            20000
+          ],
+          [
+            "Water rune",
+            20000
+          ],
+          [
+            "Air rune",
+            20000
+          ],
+          [
+            "Super combat potion(4)",
+            5000
+          ],
+          [
+            "Prayer potion(4)",
+            20000
+          ],
+          [
+            "Shark",
+            50000
+          ]
+        ]
+      },
       "keep": true,
       "prefix": "Templar"
     },
@@ -43,6 +79,26 @@
         "y": 3631,
         "z": 0
       },
+      "setup": {
+        "bank": [
+          [
+            "Stamina potion(4)",
+            5000
+          ],
+          [
+            "Super combat potion(4)",
+            5000
+          ],
+          [
+            "Prayer potion(4)",
+            20000
+          ],
+          [
+            "Shark",
+            50000
+          ]
+        ]
+      },
       "keep": true,
       "prefix": "Warlord"
     },
@@ -59,6 +115,18 @@
         "x": 3295,
         "y": 6059,
         "z": 0
+      },
+      "setup": {
+        "bank": [
+          [
+            "Stamina potion(4)",
+            5000
+          ],
+          [
+            "Shark",
+            50000
+          ]
+        ]
       },
       "keep": true,
       "prefix": "Delver"
@@ -98,6 +166,26 @@
         "y": 3306,
         "z": 0
       },
+      "setup": {
+        "bank": [
+          [
+            "Barrows teleport",
+            20000
+          ],
+          [
+            "Diamond bolts (e)",
+            50000
+          ],
+          [
+            "Prayer potion(4)",
+            20000
+          ],
+          [
+            "Shark",
+            50000
+          ]
+        ]
+      },
       "keep": true,
       "prefix": "Robber"
     },
@@ -112,6 +200,22 @@
         "x": 2946,
         "y": 3368,
         "z": 0
+      },
+      "setup": {
+        "bank": [
+          [
+            "Super combat potion(4)",
+            5000
+          ],
+          [
+            "Prayer potion(4)",
+            20000
+          ],
+          [
+            "Shark",
+            50000
+          ]
+        ]
       },
       "keep": true,
       "prefix": "Digger"
@@ -128,6 +232,22 @@
         "x": 3253,
         "y": 3420,
         "z": 0
+      },
+      "setup": {
+        "bank": [
+          [
+            "Super combat potion(4)",
+            5000
+          ],
+          [
+            "Prayer potion(4)",
+            20000
+          ],
+          [
+            "Shark",
+            50000
+          ]
+        ]
       },
       "keep": true,
       "prefix": "Ratter"
