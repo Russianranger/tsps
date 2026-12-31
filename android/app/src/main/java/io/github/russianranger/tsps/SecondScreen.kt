@@ -174,12 +174,15 @@ class SecondScreen(
         val page: WebView = context.localWebView()
 
         private var touched = false
-        private val giveBack = Runnable { if (hasFocus && !touched) takeFocusBack() }
+        private var waiting = false
+        private val giveBack = Runnable {
+            waiting = false
+            if (hasFocus && !touched) takeFocusBack()
+        }
 
-        /** In a moment, and not at all if a finger comes until then. */
+        /** In a moment, unless a finger comes until then. */
         fun look() {
-            page.removeCallbacks(giveBack)
-            page.postDelayed(giveBack, NEXT_TOUCH_MS)
+            if (!waiting) waiting = page.postDelayed(giveBack, NEXT_TOUCH_MS)
         }
 
         override fun onCreate(savedInstanceState: Bundle?) {
@@ -222,16 +225,24 @@ class SecondScreen(
         /**
          * The focus goes to the screen that was touched last, or stays on the one that the AYN Thor's own settings say, and the
          * controller goes with it. A window that refused it here would leave it to the home screen behind. So this one takes it,
-         * and hands all that the controller does to the game.
+         * and hands all that the controller does to the game. What comes here says that this is the screen in use.
          */
-        override fun dispatchKeyEvent(event: KeyEvent) = activity.dispatchKeyEvent(event)
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            look()
+            return activity.dispatchKeyEvent(event)
+        }
 
-        override fun dispatchGenericMotionEvent(event: MotionEvent) =
-            if (event.isFromSource(InputDevice.SOURCE_JOYSTICK)) activity.dispatchGenericMotionEvent(event) else super.dispatchGenericMotionEvent(event)
+        override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+            if (!event.isFromSource(InputDevice.SOURCE_JOYSTICK)) return super.dispatchGenericMotionEvent(event)
+            look()
+            return activity.dispatchGenericMotionEvent(event)
+        }
 
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
             touched = event.actionMasked != MotionEvent.ACTION_UP && event.actionMasked != MotionEvent.ACTION_CANCEL
             if (event.actionMasked == MotionEvent.ACTION_DOWN) touches++
+            page.removeCallbacks(giveBack)
+            waiting = false
             if (!touched) look()
             return super.dispatchTouchEvent(event)
         }

@@ -8,8 +8,8 @@ import android.os.SystemClock
  * the panels in front of it are only a window of the game's. So the game comes to the front again when no finger is there.
  *
  * `hasWindow` says whether the game's window has the focus, `touches` how often a finger has come to the second screen. `look` has
- * the second screen call `takeBack` once no finger is there, if its window has the focus. On some devices each screen has one of its
- * own, so that both windows have it all the time.
+ * the second screen call `takeBack` once no finger is there, if its window has the focus. That alone does not make it the screen in
+ * use: there are devices on which each screen has a focus of its own, or the second one has.
  */
 class Focus(
     private val hasWindow: () -> Boolean, private val touches: () -> Int, private val look: () -> Unit,
@@ -41,7 +41,7 @@ class Focus(
         if (!now && touches() != seen) look() // for that touch, unless the finger is still there
     }
 
-    /** The second screen has the focus, and no finger is there. */
+    /** The second screen has the focus, and no finger is there. It has been touched, its window is new, or the controller works it. */
     fun takeBack() {
         if (!front.on || use.on && hasWindow()) return
         val touched = touches() != seen
@@ -61,13 +61,13 @@ class Focus(
         tries = 1
     }
 
-    /** Every few seconds: whether it has stayed, and for what neither a touch nor the panels' window tells of. */
+    /** Every few seconds: whether the game has stayed in front since the last time it came there, or has to come again. */
     fun check() {
         if (use.lasts < STAYS_MS) return
         if (use.on) {
             tries = 0
             seen = touches()
-        } else if (hasWindow() || tries > 0) look()
+        } else if (tries > 0) look()
     }
 
     override fun toString() = "in use for ${use.ms / 1000} of ${front.ms / 1000} s" +
@@ -94,9 +94,7 @@ class Focus(
 
     companion object {
         const val TRIES = 3
-
-        /** What has lasted that long is no passing thing, such as a gesture that is still going on. */
-        const val STAYS_MS = 3_000L
+        private const val STAYS_MS = 3_000L
         private const val TOLD_AT_MOST = 5
     }
 }

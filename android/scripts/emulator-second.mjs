@@ -16,6 +16,9 @@ const displays = () => [...shellOr("dumpsys window displays").matchAll(/Display:
 const isShown = async () => (await Page.list()).some(({ url }) => url === WINDOW);
 /** The display to which Android sends the controller. */
 const focused = () => Number(/mTopFocusedDisplayId=(\d+)/.exec(shellOr("dumpsys window | grep mTopFocusedDisplayId"))?.[1]);
+/** Which window has the focus on each display. Android 13 gives the two of the emulator one focus, Android 15 gives the second one its own. */
+const windows = () => shellOr("dumpsys window displays").split("Display: mDisplayId=").slice(1)
+    .map((part) => `${parseInt(part)}: ${/mCurrentFocus=Window\{\S+ \S+ ([^\s}]+)/.exec(part)?.[1].split("/").at(-1) ?? "none"}`).join(", ");
 /** Touches the first screen, at a fraction of its width and height that is free of the picture of the other one. */
 function touchFirst(x, y) {
     const [width, height] = shell("wm size").match(/(\d+)x(\d+)/).slice(1).map(Number).sort((a, b) => b - a); // it lies on its side
@@ -77,6 +80,7 @@ async function summary(launcher) {
     const had = await last("The game was in use");
     assert.ok(Number(/took the focus back (\d+) times/.exec(had)?.[1]) > 0 && /\d s in top-app on cores [\d,-]+, at \d+ frames/.test(had), had);
     await last("The focus was on the second screen without a touch");
+    await last("The focus stays on the second screen");
     return `${clicks} ${had}`;
 }
 
@@ -123,14 +127,21 @@ export async function playOnTwoScreens(launcher, inTheGame, crash, steps) {
         const own = share();
         assert.match(own, /top-app/);
 
+        say(`second screen: the game took the focus as it opened, and the windows that have it are ${windows()}`);
+
         // A device can insist, as a Thor does that has been told to keep the focus there. Then the game leaves it there after a few tries.
+        const pad = await plugIn("handheld");
         let since = Date.now();
-        await until("a game that leaves the focus there", () => {
-            if (focused() === display) return Date.now() - since > 15_000;
+        await until("a game that leaves the focus there", async () => {
+            if (focused() === display) {
+                await pad.press("r3"); // only that tells the game of it where the second screen has a focus of its own
+                return Date.now() - since > 15_000;
+            }
             underneath();
             since = Date.now();
             return false;
-        }, 90_000, 200);
+        }, 90_000, 200).finally(() => pad.unplug());
+        say(`second screen: the game has left the focus there, and the windows that have it are ${windows()}`);
         await steps(game, ["right trigger", "left trigger", "left stick", "shoulder buttons", "panels", "held Shift", "world map"]);
         assert.equal(focused(), display, "the second screen has had the controller all the time");
         say(`second screen: the controller came in there and worked the game, whose processes ran in ${share()} meanwhile, and in ${own} before`);
