@@ -141,8 +141,7 @@ a panel or the world map, so `game` calls a function of `pad.js` for those inste
 
 If a stick or a trigger does nothing, look in *Log* for the line `Controller:`, or share a problem report: both say what
 the controller is, which axes it has, and which of them the app took for the right stick. When you leave the game, the log
-also says how often the controller has clicked, how many clicks the game's page has heard, and how long the second screen, if
-there is one, had the focus.
+also says how often the controller has clicked and how many clicks the game's page has heard.
 
 ## The second screen
 
@@ -156,9 +155,12 @@ off; a device with one screen has neither the switch nor any of what follows.
   is built in, or else small. A television is left alone.
 - Android gives the focus, and with it the controller, to the screen that was touched last; on a Thor its *Focus Mode* can also
   lock it to one of them. So the window on the second screen takes the controller when it comes there, and hands everything on
-  to the game: one that refused it would leave it to the home screen behind. Once the finger is gone the game gets the focus
-  back, because Android gives the app that has it more of the processor. The keyboard on the screen always belongs to the first
-  one, for the chat.
+  to the game: one that refused it would leave it to the home screen behind. The keyboard on the screen always belongs to the
+  first one, for the chat.
+- [`Focus.kt`](app/src/main/java/io/github/russianranger/tsps/Focus.kt) has the game take the focus back once the finger is gone,
+  and when it is there without one, because Android gives the app in use more of the processor, on many devices more cores as
+  well. A device that insists is left alone after three tries. When you leave the game, the log says for how long it was the app in
+  use, which cores it had meanwhile, and how many frames a second it drew.
 - What it shows is a window that the game's own page opens (`pad.js`), so both screens are one client with one connection.
 - [`client/game/secondScreen`](../client/game/secondScreen) is that window: `SecondScreenPage.tsx` the page, `SecondScreen.ts`
   the panels in it. These are the game's own panels, drawn by its own widget renderer on a second canvas, and only when

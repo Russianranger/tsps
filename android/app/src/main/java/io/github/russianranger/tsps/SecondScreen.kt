@@ -8,7 +8,6 @@ import android.graphics.drawable.ColorDrawable
 import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Message
-import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.Display
 import android.view.InputDevice
@@ -35,7 +34,7 @@ import kotlin.math.hypot
  * The second screen of a handheld that has two, such as the AYN Thor. The game shows its side panels there, for the fingers,
  * and keeps the first screen for the world. It opens a window of its own for them (client/game/secondScreen, by way of
  * pad.js), and here that window gets its place. `focusMoved` hears when the focus comes to that window and when it leaves,
- * and `takeFocusBack` when a finger has brought it there and is gone.
+ * and `takeFocusBack` when it is there and no finger is.
  */
 class SecondScreen(
     private val activity: Activity, private val game: WebView, origin: String,
@@ -63,14 +62,11 @@ class SecondScreen(
     /** Whether the focus is there, and with it all that the controller does. */
     val hasFocus get() = shown?.window?.decorView?.hasWindowFocus() == true
 
-    /** How often the focus has come or gone, how often it has come, and how long it has been there in all. */
+    /** How often the focus has come or gone, and how often a finger has come. */
     var focusMoves = 0
         private set
-    var visits = 0
+    var touches = 0
         private set
-    private var stayedMs = 0L
-    private var cameAt = 0L
-    val focusedMs get() = stayedMs + if (hasFocus) SystemClock.uptimeMillis() - cameAt else 0L
 
     private val displays = activity.getSystemService(DisplayManager::class.java)
     private val changes = object : DisplayManager.DisplayListener {
@@ -150,6 +146,11 @@ class SecondScreen(
         }
     }
 
+    /** Sees to it that the focus does not stay there without a finger. */
+    fun look() {
+        shown?.look()
+    }
+
     fun showBots(bots: JSONArray) {
         if (shown == null || !botsAsked) return
         botsAsked = false
@@ -172,13 +173,13 @@ class SecondScreen(
     private inner class Panels(display: Display) : Presentation(activity, display) {
         val page: WebView = context.localWebView()
 
-        /** When the last finger went. 0 while one is there, and once the focus has gone back for it. */
-        private var leftAt = 0L
-        private val giveBack = Runnable {
-            if (hasFocus && leftAt != 0L) {
-                leftAt = 0L
-                takeFocusBack()
-            }
+        private var touched = false
+        private val giveBack = Runnable { if (hasFocus && !touched) takeFocusBack() }
+
+        /** In a moment, and not at all if a finger comes until then. */
+        fun look() {
+            page.removeCallbacks(giveBack)
+            page.postDelayed(giveBack, NEXT_TOUCH_MS)
         }
 
         override fun onCreate(savedInstanceState: Bundle?) {
@@ -229,24 +230,16 @@ class SecondScreen(
             if (event.isFromSource(InputDevice.SOURCE_JOYSTICK)) activity.dispatchGenericMotionEvent(event) else super.dispatchGenericMotionEvent(event)
 
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-            val gone = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL
-            leftAt = if (gone) SystemClock.uptimeMillis() else 0L
-            page.removeCallbacks(giveBack)
-            if (gone) page.postDelayed(giveBack, NEXT_TOUCH_MS)
+            touched = event.actionMasked != MotionEvent.ACTION_UP && event.actionMasked != MotionEvent.ACTION_CANCEL
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) touches++
+            if (!touched) look()
             return super.dispatchTouchEvent(event)
         }
 
         override fun onWindowFocusChanged(hasFocus: Boolean) {
             super.onWindowFocusChanged(hasFocus)
             focusMoves++
-            val now = SystemClock.uptimeMillis()
-            if (hasFocus) {
-                visits++
-                cameAt = now
-                if (now - leftAt < LATE_MS) page.postDelayed(giveBack, NEXT_TOUCH_MS) // the finger was faster
-            } else {
-                stayedMs += now - cameAt
-            }
+            if (hasFocus) look() // it can come without a finger, as the window opens for one, or after it
             focusMoved()
         }
     }
@@ -262,7 +255,6 @@ class SecondScreen(
 
         /** So soon after one touch there may be another, and the focus stays for it. */
         private const val NEXT_TOUCH_MS = 250L
-        private const val LATE_MS = 3_000L
 
         private const val SMALL_INCHES = 9f
         private const val WIDE = 1.5f

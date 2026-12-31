@@ -8,6 +8,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import org.json.JSONObject
+import java.io.File
 
 /** What the bot trial needs to know about the device it runs on. */
 object Device {
@@ -32,6 +33,13 @@ object Device {
             .put("batteryPercent", battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1)
             .put("batteryCelsius", (battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0)
             .put("charging", (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0)
+    }
+
+    /** What Android lets this process have of the processor: its group, which is "top-app" for the app in use, and the cores for that. */
+    fun share(): String {
+        val group = runCatching { File("/proc/self/cpuset").readText().trim().removePrefix("/") }.getOrDefault("?")
+        val cores = runCatching { File("/proc/self/status").readLines().first { it.startsWith("Cpus_allowed_list:") }.substringAfter(':').trim() }.getOrDefault("?")
+        return "$group on cores $cores"
     }
 
     private fun memory(context: Context) = ActivityManager.MemoryInfo().also {

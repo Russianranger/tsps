@@ -21,6 +21,7 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.roundToInt
 
 /**
  * The game: the real web client, served by the world on this device and signed in through its address. Back goes to
@@ -33,7 +34,6 @@ class GameActivity : PageActivity() {
     private var told = 0
     private var summary = ""
     private var losses = 0
-    private var focusStays = false
     private var shown = false
     private var resumed = false
     private var gone = false
@@ -41,7 +41,11 @@ class GameActivity : PageActivity() {
     private var lastSeen = "nothing"
     private lateinit var gameCamera: Camera
     private lateinit var second: SecondScreen
+    private lateinit var focus: Focus
     private val controllers = LinkedHashSet<String>()
+
+    /** The frame rates seen, by what Android let the game have of the processor meanwhile. */
+    private val frameRates = LinkedHashMap<String, ArrayList<Int>>()
 
     /** Buttons that Android has let go of, and how often the focus had moved by then. */
     private val cancelled = ArrayList<Pair<KeyEvent, Int>>()
@@ -50,7 +54,8 @@ class GameActivity : PageActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        second = SecondScreen(this, page, ORIGIN, { link.command(JSONObject().put("cmd", "bots")) }, ::focusMoved, ::takeFocusBack, ::tell)
+        second = SecondScreen(this, page, ORIGIN, { link.command(JSONObject().put("cmd", "bots")) }, ::focusMoved, { if (!isInMultiWindowMode) focus.takeBack() }, ::tell)
+        focus = Focus(::hasWindowFocus, second::touches, second::look, ::comeToFront, ::tell)
         useControls(intent)
         controller.onFirstUse = {
             controllers.add(it.description)
@@ -121,17 +126,12 @@ class GameActivity : PageActivity() {
 
     override fun hasController() = super.hasController() || second.hasFocus
 
-    /**
-     * A finger on the second screen brings the focus there. Android then takes the home screen behind the panels for the app
-     * in use and gives the game less of the processor. So the game gets the focus back once the finger is gone.
-     */
-    private fun takeFocusBack() {
-        if (!resumed || focusStays) return
-        runCatching { getSystemService(ActivityManager::class.java).appTasks.first { it.taskInfo.taskId == taskId }.moveToFront() }.onFailure {
-            focusStays = true
-            tell("The focus stays on the second screen: $it")
-        }
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        focus.inUse(isTopResumedActivity)
     }
+
+    private fun comeToFront() = getSystemService(ActivityManager::class.java).appTasks.first { it.taskInfo.taskId == taskId }.moveToFront()
 
     /**
      * When the focus goes from one of the game's two windows to the other, by a touch there, Android says of every button
@@ -233,11 +233,13 @@ class GameActivity : PageActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        focus.inFront(true)
         second.inFront = true
     }
 
     override fun onPause() {
         resumed = false
+        focus.inFront(false)
         super.onPause()
     }
 
@@ -264,21 +266,28 @@ class GameActivity : PageActivity() {
 
     /** The client's own frame rate, for the launcher and the bot trial, and what it is played with, for a problem report. */
     private fun measure() {
+        focus.check()
         page.evaluateJavascript(STATS) { stats ->
             if (stats != null && stats != "null") {
                 lastSeen = stats
-                link.reportGame(JSONObject(stats).put("controllers", JSONArray(controllers)).toString())
+                val seen = JSONObject(stats)
+                if (seen.optInt("state") == SIGNED_IN) frameRates.getOrPut(Device.share(), ::ArrayList).add(seen.optInt("fps"))
+                link.reportGame(seen.put("controllers", JSONArray(controllers)).toString())
             }
         }
         clock.postDelayed(::measure, MEASURE_EVERY_MS)
     }
 
-    /** For a problem report: how far the controller's clicks came, and which screen had the focus. Nobody could see otherwise where one was lost. */
+    /**
+     * For a problem report: how far the controller's clicks came, for nobody could see otherwise where one was lost, and what the
+     * game had of the device. That is less while something on the second screen counts as the app in use.
+     */
     private fun sumUp() {
-        val now = "The controller has clicked ${mouse.clicks} times" + if (second.visits == 0) "" else "; the second screen had the focus ${second.visits} times, ${second.focusedMs / 1000} s in all"
-        if (now == summary) return
+        val now = "The controller has clicked ${mouse.clicks} times"
+        if (now != summary) page.evaluateJavascript("window.tspsGame?.clicks") { tell("$now; the game's page heard $it clicks") }
         summary = now
-        page.evaluateJavascript("window.tspsGame?.clicks") { tell("$now; the game's page heard $it clicks") }
+        val had = frameRates.map { (share, rates) -> "${rates.size * MEASURE_EVERY_MS / 1000} s in $share, at ${rates.average().roundToInt()} frames a second" }
+        if (had.isNotEmpty()) tell("The game was $focus; it ran ${had.joinToString(" and ")}")
     }
 
     /** What goes wrong in the client belongs in the world's log, for whoever reads one problem report. */
@@ -297,6 +306,9 @@ class GameActivity : PageActivity() {
         const val GRAPHICS = "graphics"
         private const val ORIGIN = "http://127.0.0.1:43580"
         private const val MEASURE_EVERY_MS = 4_000L
+
+        /** The client's word for a player who is in the world (GameState). */
+        private const val SIGNED_IN = 30
         private const val TOLD_AT_MOST = 150
         private const val LOSSES_TOLD = 5
         private const val TOO_SOON_MS = 120_000L

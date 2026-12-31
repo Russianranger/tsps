@@ -10,7 +10,7 @@ import { playOnSecondScreen } from "./second-screen.mjs";
 
 const DISPLAY = "1240x1080/320";
 const WINDOW = "about:blank";
-/** On a Thor the home screen lies under the panels, and has the controller as soon as they do not take it. Here it is this. */
+/** On a Thor the home screen lies under the panels, and counts as the app in use while that screen has the focus. Here it is this. */
 const UNDERNEATH = "com.android.settings";
 const displays = () => [...shellOr("dumpsys window displays").matchAll(/Display: mDisplayId=(\d+)/g)].map(([, id]) => Number(id));
 const isShown = async () => (await Page.list()).some(({ url }) => url === WINDOW);
@@ -68,12 +68,16 @@ async function typeOnScreen(game, touchSecond) {
     }
 }
 
-/** What the app notes in the log when the game is left: how many clicks the controller made and how many the game's page heard. */
+/** What the app notes in the log when the game is left: how many clicks the controller made and how many the game's page heard, and what the game had of the device. */
 async function summary(launcher) {
-    const said = await until("a word on the clicks in the log", async () => (await launcher.run("window.tsps.lines()")).findLast((line) => line.includes("The controller has clicked")), 10_000, 500);
-    const [made, heard] = /clicked (\d+) times.* heard (\d+) clicks/.exec(said).slice(1).map(Number);
-    assert.ok(made > 0 && heard >= made, said);
-    return said;
+    const last = (text) => until(`"${text}" in the log`, async () => (await launcher.run("window.tsps.lines()")).findLast((line) => line.includes(text)), 10_000, 500);
+    const clicks = await last("The controller has clicked");
+    const [made, heard] = /clicked (\d+) times.* heard (\d+) clicks/.exec(clicks).slice(1).map(Number);
+    assert.ok(made > 0 && heard >= made, clicks);
+    const had = await last("The game was in use");
+    assert.ok(Number(/took the focus back (\d+) times/.exec(had)?.[1]) > 0 && /\d s in top-app on cores [\d,-]+, at \d+ frames/.test(had), had);
+    await last("The focus was on the second screen without a touch");
+    return `${clicks} ${had}`;
 }
 
 /**
@@ -84,6 +88,8 @@ export async function playOnTwoScreens(launcher, inTheGame, crash, steps) {
     shell(`settings put global overlay_display_devices ${DISPLAY}`);
     try {
         const display = await until("the second display", () => displays().find((id) => id !== 0), 20_000, 500);
+        /** Something comes to the front there, under the panels, and so that screen has the focus without a finger. */
+        const underneath = () => shell(`am start -S --display ${display} -a android.settings.SETTINGS -p ${UNDERNEATH}`);
         // Android draws it over a part of the first, where a finger would move it about: the launcher is not worked by touch here.
         const play = async () => {
             await launcher.run('window.tsps.request("play")');
@@ -104,17 +110,27 @@ export async function playOnTwoScreens(launcher, inTheGame, crash, steps) {
         shell(`su 0 kill -9 ${before}`);
         await until("the end of the game", () => processOf(":game") !== before && inFront("LauncherActivity"), 15_000, 300);
         await play();
+        // The other screen has the focus as the panels open there. The game takes it, or it would get less of the processor.
+        await make("something else in use on the second screen", underneath, () => focused() === display);
         const game = await inTheGame();
         let second = await Page.find(WINDOW, 30_000);
+        await until("the focus on the first screen", () => focused() === 0, 15_000, 300);
         const ratio = await second.run("devicePixelRatio");
         assert.equal(await second.run("[innerWidth, innerHeight].map((side) => Math.round(side * devicePixelRatio)).join('x')"), DISPLAY.split("/")[0], "it has the whole display");
         await until("the game's fonts", () => second.run("[...document.fonts].filter(({ status }) => status === 'loaded').length === 2"), 30_000, 500);
-        assert.equal(focused(), 0, "the first screen has the controller before any touch");
         await steps(game, ["right trigger"]);
+        assert.equal(focused(), 0, "the first screen keeps the controller");
         const own = share();
+        assert.match(own, /top-app/);
 
-        // The focus comes to the second screen without a finger, and stays there: a Thor can be told to keep it there.
-        await make("something else under the panels", () => shell(`am start --display ${display} -a android.settings.SETTINGS -p ${UNDERNEATH}`), () => focused() === display);
+        // A device can insist, as a Thor does that has been told to keep the focus there. Then the game leaves it there after a few tries.
+        let since = Date.now();
+        await until("a game that leaves the focus there", () => {
+            if (focused() === display) return Date.now() - since > 15_000;
+            underneath();
+            since = Date.now();
+            return false;
+        }, 90_000, 200);
         await steps(game, ["right trigger", "left trigger", "left stick", "shoulder buttons", "panels", "held Shift", "world map"]);
         assert.equal(focused(), display, "the second screen has had the controller all the time");
         say(`second screen: the controller came in there and worked the game, whose processes ran in ${share()} meanwhile, and in ${own} before`);
